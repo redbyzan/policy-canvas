@@ -1,0 +1,10 @@
+{
+  "policy": "7d506b101c3e86be5b04bf17fc673238b85c2fc0bcf10681c9a4d77559cd5f0b",
+  "component": "unad_chat_composer",
+  "token": "--text-chat",
+  "interaction": "send-and-complete",
+  "commit": "16a610199f85ee81cd6433b3b038da8c2d7f7237",
+  "artifact": "59421d884ce6f2aefca7ce044c7df1a5495def409e23156299bcb56b9bac0f19",
+  "sample": "주간 문의 집계를 정리해 주세요.",
+  "expectedAnswer": "이 요청의 검토를 마쳤습니다."
+}
