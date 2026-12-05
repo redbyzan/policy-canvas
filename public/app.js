@@ -1,7 +1,7 @@
 const element = id => document.getElementById(id);
 const ui = Object.fromEntries(['presence', 'connection', 'model', 'refresh', 'history', 'talk', 'message',
-  'talk-send', 'talk-propose', 'project-subtitle', 'zoom-out', 'zoom-reset', 'zoom-in', 'viewport',
-  'frame-layout', 'frame-title', 'frame-tag', 'product-frame', 'frame-empty', 'frame-note',
+  'talk-send', 'talk-propose', 'project-subtitle', 'board-frame', 'frame-empty', 'editor',
+  'editor-toggle', 'editor-dialogue', 'editor-policy', 'editor-close', 'dialogue', 'gherkin',
   'policy-status', 'policy-empty', 'policy-content', 'policy-title', 'source', 'previous', 'previous-source',
   'step-approval', 'step-review', 'approval-state', 'review-state',
   'run-note', 'sample', 'approve', 'review', 'notice'].map(id => [id, element(id)]));
@@ -12,8 +12,43 @@ let requestKey;
 let busy = false;
 let ready = false;
 let currentRun;
-let zoom = 1;
-let confirmationPending = false;
+let boardReady = false;
+let reportedPass;
+
+function tellBoard(type, detail = {}) {
+  ui['board-frame'].contentWindow?.postMessage({ type, ...detail }, location.origin);
+}
+
+function selectEditor(showPolicy, focus = false) {
+  ui.dialogue.hidden = showPolicy;
+  ui.gherkin.hidden = !showPolicy;
+  ui['editor-dialogue'].setAttribute('aria-pressed', String(!showPolicy));
+  ui['editor-policy'].setAttribute('aria-pressed', String(showPolicy));
+  if (focus) (showPolicy ? ui['editor-policy'] : ui.message).focus({ preventScroll: true });
+}
+
+function openEditor(showPolicy = false) {
+  ui.editor.hidden = false;
+  ui['editor-toggle'].setAttribute('aria-expanded', 'true');
+  selectEditor(showPolicy, true);
+}
+
+function closeEditor(restoreFocus = true) {
+  ui.editor.hidden = true;
+  ui['editor-toggle'].setAttribute('aria-expanded', 'false');
+  if (restoreFocus) ui['editor-toggle'].focus({ preventScroll: true });
+}
+
+ui['editor-toggle'].addEventListener('click', () => {
+  if (ui.editor.hidden) openEditor();
+  else closeEditor();
+});
+ui['editor-dialogue'].addEventListener('click', () => selectEditor(false));
+ui['editor-policy'].addEventListener('click', () => selectEditor(true));
+ui['editor-close'].addEventListener('click', () => closeEditor());
+ui.editor.addEventListener('keydown', event => {
+  if (event.key === 'Escape') closeEditor();
+});
 
 function notice(text, error = false) {
   ui.notice.textContent = text;
@@ -77,16 +112,14 @@ function update() {
   ui['previous-source'].textContent = state.previous || '';
   ui.approve.disabled = busy || !sameProject || isApproved;
   ui.review.disabled = busy || !isApproved;
-  step('approval', isApproved, isApproved ? '이 버전 승인 완료' : draft ? '오른쪽 원문을 검토해 주세요' : '검토할 초안 대기', 1);
+  step('approval', isApproved, isApproved ? '이 버전 승인 완료' : draft ? 'Gherkin 원문을 검토해 주세요' : '검토할 초안 대기', 1);
   step('review', tested, tested ? '같은 대화의 질문과 최종 답변 확인' : currentRun ? '프레임에서 시나리오 실행 중' : '승인 후 시작', 2);
   ui['run-note'].hidden = !currentRun || tested;
   ui.sample.textContent = draft?.manifest.sample || '';
-}
-
-function focusFrame(description, src) {
-  ui['frame-title'].textContent = description;
-  ui['product-frame'].src = src;
-  ui['frame-tag'].textContent = src.includes('?') ? '시나리오 프레임' : '제품 렌더러';
+  if (boardReady) tellBoard('workspace:policy', { draft: draft ? {
+    title: draft.title, source: draft.source, digest: draft.digest, sample: draft.manifest.sample,
+    approved: Boolean(isApproved), tested: Boolean(tested),
+  } : null });
 }
 
 async function perform(progress, action) {
@@ -96,7 +129,7 @@ async function perform(progress, action) {
   update();
   try { await action(); }
   catch (error) { notice(error.message, true); }
-  finally { busy = false; update(); }
+  finally { busy = false; update(); applyReview(); }
 }
 
 async function showModels(refresh = false) {
@@ -138,10 +171,11 @@ ui.talk.addEventListener('submit', event => {
     state = await request('/api/dialogue', { text, intent, model: ui.model.value });
     if (old !== state.draft?.digest && currentRun) {
       currentRun = undefined;
-      focusFrame('기준 화면', '/frame');
+      reportedPass = undefined;
     }
     ui.message.value = '';
     showHistory();
+    if (propose && state.draft) selectEditor(true, true);
     notice(propose && state.draft ? 'Gherkin 원문을 검토해 주세요.' : 'Codex 응답이 도착했습니다.');
   });
 });
@@ -151,60 +185,55 @@ ui.approve.addEventListener('click', () => void perform('Gherkin 원문을 승�
   notice('이 Gherkin 원문과 연결된 화면 명세를 승인했습니다.');
 }));
 
-ui.review.addEventListener('click', () => void perform('승인한 정책으로 검수 프레임을 만드는 중입니다.', async () => {
-  currentRun = await request('/api/run', {});
-  focusFrame('승인한 정책 검수', currentRun.frame);
-  ui['frame-note'].textContent = '시나리오는 제품 프레임에서 직접 실행합니다.';
-  notice('프레임에서 검수 문장을 보내고 응답을 완료해 주세요.');
-}));
+function runPrototype() {
+  if (!boardReady || ui.review.disabled) return;
+  void perform('승인한 정책으로 검수 프레임을 만드는 중입니다.', async () => {
+    currentRun = await request('/api/run', {});
+    closeEditor(false);
+    tellBoard('workspace:run', { run: currentRun });
+    notice('프레임에서 검수 문장을 보내고 응답을 완료해 주세요.');
+  });
+}
+
+ui.review.addEventListener('click', runPrototype);
+ui['board-frame'].addEventListener('load', () => tellBoard('workspace:ping'));
+
+function applyReview() {
+  if (busy || !reportedPass || reportedPass !== currentRun?.token) return;
+  const token = reportedPass;
+  reportedPass = undefined;
+  void perform('프레임 검수 결과를 저장하고 있습니다.', async () => {
+    state = await request('/api/review', { token });
+    currentRun = undefined;
+    notice('프레임 검수 통과. 승인한 정책과 검수 결과를 저장했습니다.');
+  });
+}
 
 addEventListener('message', event => {
-  if (!currentRun || confirmationPending || event.source !== ui['product-frame'].contentWindow ||
-      event.origin !== 'null' || event.data?.type !== 'policy-canvas:pass' ||
-      event.data.token !== currentRun.token) return;
-  const token = currentRun.token;
-  confirmationPending = true;
-  void perform('프레임 검수 결과를 저장하고 있습니다.', async () => {
-    try {
-      state = await request('/api/review', { token });
-      currentRun = undefined;
-      ui['frame-note'].textContent = '같은 대화에서 질문과 최종 답변을 확인했습니다.';
-      notice('프레임 검수 통과. 승인한 정책과 검수 결과를 저장했습니다.');
-    } finally { confirmationPending = false; }
-  });
+  if (event.source !== ui['board-frame'].contentWindow || event.origin !== location.origin) return;
+  switch (event.data?.type) {
+    case 'board:ready': boardReady = true; update(); break;
+    case 'board:open-policy': openEditor(true); break;
+    case 'board:run': runPrototype(); break;
+    case 'board:closed-run': currentRun = undefined; update(); break;
+    case 'board:pass':
+      if (currentRun && event.data.token === currentRun.token) {
+        reportedPass = event.data.token;
+        applyReview();
+      }
+      break;
+  }
 });
-
-function resizeCanvas() {
-  if (!project) return;
-  const base = matchMedia('(max-width: 590px)').matches ? 410 : 960;
-  const baseHeight = 690;
-  const available = ui.viewport.clientWidth - 48;
-  const scale = Math.max(.24, Math.min(1, Math.max(260, available) / base)) * zoom;
-  const frame = ui['product-frame'];
-  const clip = frame.parentElement;
-  ui['frame-layout'].style.width = Math.round(base * scale) + 'px';
-  clip.style.height = Math.round(baseHeight * scale) + 'px';
-  frame.style.width = base + 'px';
-  frame.style.height = baseHeight + 'px';
-  frame.style.transformOrigin = 'left top';
-  frame.style.transform = 'scale(' + scale + ')';
-  ui['zoom-reset'].textContent = zoom === 1 ? '맞춤' : Math.round(scale * 100) + '%';
-  ui['zoom-out'].disabled = zoom <= .6;
-  ui['zoom-in'].disabled = zoom >= 1.8;
-}
-ui['zoom-out'].addEventListener('click', () => { zoom = Math.max(.6, zoom - .2); resizeCanvas(); });
-ui['zoom-in'].addEventListener('click', () => { zoom = Math.min(1.8, zoom + .2); resizeCanvas(); });
-ui['zoom-reset'].addEventListener('click', () => { zoom = 1; resizeCanvas(); });
-new ResizeObserver(resizeCanvas).observe(ui.viewport);
 
 async function start() {
   ({ state, project, requestKey } = await request('/api/workspace'));
-  ui['project-subtitle'].textContent = project ? project.name + ' · ' + project.commit.slice(0, 9) : '제품 프레임 연결 대기';
-  ui['frame-layout'].hidden = !project;
-  ui['frame-empty'].hidden = Boolean(project);
-  if (project) {
-    focusFrame('기준 화면', '/frame');
-    resizeCanvas();
+  ui['project-subtitle'].textContent = project ? project.name : '프로젝트 연결 대기';
+  if (project?.canvas) {
+    ui['board-frame'].hidden = false;
+    ui['board-frame'].src = '/canvas-board';
+    ui['frame-empty'].hidden = true;
+  } else {
+    ui['frame-empty'].textContent = '프로젝트 캔버스 빌드를 연결해 주세요.';
   }
   showHistory();
   update();

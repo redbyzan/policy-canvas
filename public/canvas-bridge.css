@@ -1,0 +1,10 @@
+.fresh-policy-board { width: 950px; }
+.fresh-policy-board .artboard-preview { aspect-ratio: 950 / 690; overflow: hidden; }
+.fresh-policy-board .artboard-preview img { object-fit: cover; object-position: top; }
+.fresh-policy-caption { max-width: 65%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 25px; color: var(--ink); }
+.fresh-policy-sheet { color: var(--ink); }
+.fresh-policy-source { white-space: pre-wrap; overflow-wrap: anywhere; font: 15px/1.65 var(--font); padding: 14px; background: var(--paper); border: 1px solid var(--border); border-radius: var(--radius-surface); }
+.fresh-policy-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.fresh-policy-sample { background: var(--accent-tint); padding: 12px; font-size: 17px; line-height: 1.5; }
+.fresh-policy-nav { margin-block-start: var(--space-4); width: 100%; }
+.fresh-policy-board [hidden], .fresh-policy-sheet [hidden], .fresh-policy-nav[hidden] { display: none !important; }

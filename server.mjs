@@ -22,13 +22,25 @@ const { issue: previousIssue, id: previousWorkspaceId, ...currentWorkspace } = s
 if (previousIssue || previousWorkspaceId) save(currentWorkspace);
 let project = null;
 let asset = '';
+let board = '';
+let demo = '';
 try {
   project = JSON.parse(readFileSync(resolve(projectRoot, 'project.json'), 'utf8'));
   const bundle = readFileSync(resolve(projectRoot, 'chat.html'));
   if (hash(bundle) !== project.artifact) throw new Error('Artifact hash mismatch');
   asset = bundle.toString('utf8');
+  if (project.canvas) {
+    const canvasBundle = readFileSync(resolve(projectRoot, 'canvas.html'));
+    const canvasDemo = readFileSync(resolve(projectRoot, 'chat-demo.html'));
+    if (hash(canvasBundle) !== project.canvas.board || hash(canvasDemo) !== project.canvas.demo) {
+      throw new Error('Canvas artifact hash mismatch');
+    }
+    board = canvasBundle.toString('utf8');
+    demo = canvasDemo.toString('utf8');
+  }
 } catch (error) {
   project = null;
+  asset = '';
   if (error.code !== 'ENOENT') console.error('제품 프레임 해시를 확인해 주세요.');
 }
 if (asset && !asset.includes('<script>')) throw new Error('제품 프레임의 어댑터 위치를 확인해 주세요.');
@@ -92,6 +104,21 @@ createServer(async (req, res) => {
       res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
       res.writeHead(200, { 'Content-Type': type + '; charset=utf-8' });
       return res.end(readFileSync(resolve(publicRoot, file)));
+    }
+    if (req.method === 'GET' && (url.pathname === '/canvas-board' || url.pathname === '/chat-demo.html')) {
+      if (!board || !demo) reject('프로젝트의 캔버스 빌드를 연결해 주세요.', 404);
+      res.setHeader('Content-Security-Policy', "frame-ancestors 'self'");
+      if (url.pathname === '/chat-demo.html') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        return res.end(demo);
+      }
+      const css = readFileSync(resolve(publicRoot, 'canvas-bridge.css'), 'utf8');
+      const script = readFileSync(resolve(publicRoot, 'canvas-bridge.js'), 'utf8');
+      const end = board.lastIndexOf('</body>');
+      const styled = board.slice(0, end) + '<style>' + css + '</style><script>' +
+        script.replace(/<\/script/gi, '<\\/script') + '</script>' + board.slice(end);
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end(styled);
     }
     if (req.method === 'GET' && url.pathname === '/frame') {
       if (!asset) reject('제품 프레임을 연결해 주세요.', 404);

@@ -10,6 +10,7 @@ if (!process.argv[2]) throw new Error('npm run import:chat -- <제품 worktree�
 const source = resolve(process.argv[2]);
 const folder = fileURLToPath(new URL('../.local/project/', import.meta.url));
 const buildFile = resolve(folder, 'chat.html');
+const boardFile = resolve(folder, 'canvas.html');
 const { stdout } = await run('git', ['rev-parse', 'HEAD'], { cwd: source });
 const commit = stdout.trim();
 const status = await run('git', ['status', '--porcelain', '--untracked-files=no', '--', '.'], { cwd: source });
@@ -23,7 +24,14 @@ await mkdir(folder, { recursive: true, mode: 0o700 });
 await run(process.execPath, ['--experimental-strip-types', 'prototypes/unad-agent-ui/export.mts', buildFile], {
   cwd: source, env: { ...process.env, UNAD_AGENT_CHAT_POLICY_PROTOTYPE: '1' }, timeout: 120_000,
 });
-const bundle = await readFile(buildFile);
-const project = { name: '일반 챗봇', commit, artifact: hash(bundle), contract };
+await run(process.execPath, ['--experimental-strip-types',
+  'prototypes/unad-agent-ui/policy-canvas/export.mts', '--served', boardFile], { cwd: source, timeout: 120_000 });
+const [bundle, board, demo] = await Promise.all([
+  readFile(buildFile), readFile(boardFile), readFile(resolve(folder, 'chat-demo.html')),
+]);
+const project = {
+  name: '채팅 UI', commit, artifact: hash(bundle), contract,
+  canvas: { board: hash(board), demo: hash(demo) },
+};
 await writeFile(resolve(folder, 'project.json'), JSON.stringify(project, null, 2) + '\n');
 console.log(`제품 프레임 ${commit.slice(0, 9)} · SHA-256 ${project.artifact.slice(0, 12)} · ${bundle.length} bytes`);

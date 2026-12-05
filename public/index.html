@@ -14,14 +14,24 @@
       <span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>
       <span>정책캔버스</span>
     </a>
-    <div class="project-label"><span class="divider"></span><span>채팅 정책 시범</span></div>
+    <div class="project-label"><span class="divider"></span><span id="project-subtitle">채팅 UI</span></div>
     <div class="local-status"><span class="presence" id="presence"></span><span id="connection">이 Mac의 Codex 확인 중</span></div>
+    <button type="button" id="editor-toggle" class="primary" aria-controls="editor" aria-expanded="false">정책 작성</button>
   </header>
-  <nav class="mobile-nav" aria-label="작업 영역">
-    <a href="#dialogue">정책 대화</a><a href="#canvas">캔버스</a><a href="#gherkin">Gherkin</a>
-  </nav>
   <main class="workspace">
-    <section class="conversation pane" id="dialogue" aria-labelledby="dialogue-heading">
+    <section class="canvas" aria-label="제품 화면 캔버스">
+      <iframe title="채팅 UI 캔버스" id="board-frame" hidden></iframe>
+      <div class="frame-empty" id="frame-empty"><p>제품 캔버스를 불러오고 있습니다.</p></div>
+    </section>
+    <aside class="editor" id="editor" aria-label="새 정책 작업" hidden>
+      <div class="editor-toolbar">
+        <div class="editor-tabs" role="group" aria-label="정책 작업 영역">
+          <button type="button" id="editor-dialogue" aria-controls="dialogue" aria-pressed="true">모델 대화</button>
+          <button type="button" id="editor-policy" aria-controls="gherkin" aria-pressed="false">Gherkin</button>
+        </div>
+        <button type="button" id="editor-close" class="quiet" aria-label="정책 작성 패널 닫기">닫기</button>
+      </div>
+    <section class="conversation" id="dialogue" aria-labelledby="dialogue-heading">
       <h1 id="dialogue-heading">정책 대화</h1>
       <div class="model-row">
         <label for="model">모델</label><select id="model" disabled><option>확인 중</option></select>
@@ -37,23 +47,7 @@
         </div>
       </form>
     </section>
-    <section class="canvas pane" id="canvas" aria-labelledby="canvas-heading">
-      <div class="canvas-header">
-        <div><h2 id="canvas-heading">캔버스</h2><p id="project-subtitle">제품 프레임 확인 중</p></div>
-        <div class="zoom-control" aria-label="캔버스 확대 축소">
-          <button type="button" id="zoom-out" aria-label="축소">−</button><button type="button" id="zoom-reset" aria-label="캔버스 줌 초기화">맞춤</button><button type="button" id="zoom-in" aria-label="확대">+</button>
-        </div>
-      </div>
-      <div class="viewport" id="viewport">
-        <div class="frame-layout" id="frame-layout">
-          <div class="frame-label"><span class="frame-glyph" aria-hidden="true"></span><strong id="frame-title">기준 화면</strong><span id="frame-tag">제품 렌더러</span></div>
-          <div class="frame-clip"><iframe title="제품 화면 프레임" id="product-frame" sandbox="allow-scripts allow-forms"></iframe></div>
-        </div>
-        <p class="frame-empty" id="frame-empty" hidden>제품 프레임을 연결하면 화면을 확인할 수 있습니다.</p>
-      </div>
-      <div class="canvas-footer"><span class="mode-dot" aria-hidden="true"></span><span id="frame-note">제품과 같은 렌더러에서 합성 대화를 엽니다.</span></div>
-    </section>
-    <section class="inspection pane" id="gherkin" aria-labelledby="policy-heading">
+    <section class="inspection" id="gherkin" aria-labelledby="policy-heading" hidden>
       <header class="inspection-heading"><h2 id="policy-heading">Gherkin 정책</h2><span class="badge" id="policy-status">초안 대기</span></header>
       <div class="inspection-body">
         <div class="empty-policy" id="policy-empty">
@@ -79,6 +73,7 @@
         <button type="button" id="review" class="secondary" disabled>프로토타입 만들고 검수</button>
       </div>
     </section>
+    </aside>
   </main>
   <footer class="status-bar" role="status" id="notice">정책캔버스를 여는 중</footer>
 </body>
