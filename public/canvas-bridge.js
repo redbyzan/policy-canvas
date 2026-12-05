@@ -2,268 +2,322 @@
   const byId = id => document.getElementById(id);
   const viewport = byId('policy-canvas-viewport');
   const world = byId('canvas-world');
-  if (!viewport || !world) return;
-  const layout = viewport.closest('.canvas-layout');
-  const compact = matchMedia('(max-width: 1024px), (pointer: coarse) and (max-width: 1440px)');
-  const portrait = matchMedia('(orientation: portrait)');
-
-  const notify = (type, payload = {}) => parent.postMessage({ type, ...payload }, location.origin);
-  const element = (tag, className, text) => {
-    const node = document.createElement(tag);
-    node.className = className;
-    if (text) node.textContent = text;
-    return node;
+  const layout = viewport?.closest('.canvas-layout');
+  if (!world || !layout) return;
+  const catalog = JSON.parse(byId('policy-canvas-data').textContent);
+  const policies = new Map(catalog.policies.map(policy => [policy.id, policy]));
+  const frames = new Map(catalog.frames.map(({ image, ...screen }) => [screen.id, screen]));
+  const nodes = new Map([...world.querySelectorAll('.canvas-artboard')].map(node => [node.dataset.frameId, node]));
+  const pairFor = node => node.parentElement;
+  const arrangementKey = 'policy-canvas.arrangement.' + [...frames.keys()].join('.');
+  let positions = {};
+  try {
+    const saved = JSON.parse(localStorage.getItem(arrangementKey) || '{}');
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) positions = saved;
+  } catch { /* use the original grid */ }
+  for (const [id, node] of nodes) {
+    const position = positions[id];
+    if (Number.isFinite(position?.x) && Number.isFinite(position?.y)) {
+      pairFor(node).style.translate = position.x + 'px ' + position.y + 'px';
+    }
+  }
+  const compact = parent.matchMedia('(max-width: 1024px), (pointer: coarse) and (max-width: 1440px)');
+  const portrait = parent.matchMedia('(orientation: portrait)');
+  const notify = (type, detail = {}) => parent.postMessage({ type, ...detail }, location.origin);
+  const legacyInspector = byId('policy-inspector');
+  const zoom = document.querySelector('.canvas-tools output');
+  const makeButton = (label, onClick) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    button.addEventListener('click', onClick);
+    return button;
   };
-  const button = (label, action) => {
-    const node = element('button', 'secondary', label);
-    node.type = 'button';
-    node.addEventListener('click', action);
-    return node;
-  };
-
-  const pair = element('section', 'screen-pair fresh-policy-pair');
-  const artboard = element('article', 'canvas-artboard fresh-policy-board');
-  artboard.dataset.frameId = 'policy-canvas-draft';
-  const caption = element('div', 'artboard-text');
-  const captionTitle = element('strong', 'fresh-policy-caption', '새 정책 검수');
-  const captionStatus = element('span', '', '일반 챗봇 · 데스크톱');
-  const preview = element('div', 'artboard-preview');
-  const overlay = element('aside', 'policy-sheet fresh-policy-sheet');
-  const title = element('h3', '', '새 정책 원문');
-  const source = element('pre', 'fresh-policy-source');
-  const sample = element('p', 'fresh-policy-sample');
-  const actions = element('div', 'fresh-policy-actions');
-  const nav = button('새 정책 검수', () => selectCanvasFrame(artboard));
-  nav.className = 'secondary fresh-policy-nav';
-  nav.hidden = true;
-  byId('canvas-screens')?.after(nav);
-
-  let draft;
-  let active;
-  let live;
-  let passed = false;
-  let current = world.querySelector('.canvas-artboard');
-  let overview = false;
+  let selected = frames.keys().next().value;
+  let overview = !compact.matches;
   let focusRequest = 0;
-  const open = button('정책 작성·승인', () => notify('board:open-policy'));
-  const run = button('프로토타입', () => notify('board:run'));
-  const stop = button('실행 닫기', () => {
-    stopRun();
-    notify('board:closed-run');
-  });
-  caption.append(captionTitle, captionStatus, run);
-  actions.append(open, stop);
-  overlay.append(title, source, sample, actions);
-  artboard.append(caption, preview);
-  pair.append(artboard, overlay);
-  const placeholder = world.querySelector('[data-frame-id="layout"] .artboard-preview img')?.cloneNode();
-  if (placeholder) {
-    placeholder.alt = '일반 챗봇 기준 화면';
-    preview.append(placeholder);
-  }
-  const previewLink = button('새 정책 검수 화면에 맞춤', () => {
-    selectCanvasFrame(artboard);
-    notify('board:open-policy');
-  });
-  previewLink.className = 'frame-hit';
-  preview.append(previewLink);
+  let preview;
+  let draftTags = {};
 
-  const compactTools = element('div', 'tablet-focus-tools');
-  compactTools.setAttribute('role', 'group');
-  compactTools.setAttribute('aria-label', '태블릿 화면 이동');
-  const screenName = element('span', 'tablet-frame-name');
-  screenName.setAttribute('aria-live', 'polite');
-  const previous = button('이전', () => moveFrame(-1));
+  byId('screens-heading').textContent = '화면';
+  const navigation = byId('canvas-screens');
+  const stage = viewport.parentElement;
+  const tablet = document.createElement('div');
+  tablet.className = 'tablet-tools';
+  tablet.setAttribute('role', 'group');
+  tablet.setAttribute('aria-label', '태블릿 화면 이동');
+  const name = document.createElement('span');
+  name.setAttribute('aria-live', 'polite');
+  const move = step => {
+    const ids = [...frames.keys()];
+    const target = ids[ids.indexOf(selected) + step];
+    if (target) select(target, true);
+  };
+  const previous = makeButton('이전', () => move(-1));
   previous.setAttribute('aria-label', '이전 화면');
-  const next = button('다음', () => moveFrame(1));
+  const next = makeButton('다음', () => move(1));
   next.setAttribute('aria-label', '다음 화면');
-  const fit = button('한 화면 맞춤', () => selectCanvasFrame(current, true));
-  const readPolicy = button('정책 읽기', () => {
-    if (current === artboard) notify('board:open-policy');
-    else current?.querySelector('.frame-hit')?.click();
-  });
-  compactTools.append(screenName, previous, next, fit, readPolicy);
-  document.querySelector('.stage-heading')?.append(compactTools);
+  tablet.append(name, previous, next);
+  stage.append(tablet);
 
-  function updateFocusTools() {
-    const frames = [...world.querySelectorAll('.canvas-artboard')];
-    const index = frames.indexOf(current);
-    const name = current?.querySelector('.canvas-frame-title, .fresh-policy-caption')?.textContent;
-    screenName.textContent = overview ? '전체 화면' : name || '';
-    previous.disabled = index <= 0;
-    next.disabled = index < 0 || index >= frames.length - 1;
+  function wheel(values) {
+    viewport.dispatchEvent(new WheelEvent('wheel', { cancelable: true, ...values }));
   }
 
-  function moveFrame(offset) {
-    const frames = [...world.querySelectorAll('.canvas-artboard')];
-    const target = frames[frames.indexOf(current) + offset];
-    if (target) selectCanvasFrame(target);
+  function boundsOf(targets) {
+    const boxes = targets.map(target => target.getBoundingClientRect());
+    const left = Math.min(...boxes.map(box => box.left));
+    const top = Math.min(...boxes.map(box => box.top));
+    return { left, top, width: Math.max(...boxes.map(box => box.right)) - left,
+      height: Math.max(...boxes.map(box => box.bottom)) - top };
   }
 
-  function closeLegacyPanel() {
-    if (layout?.dataset.panel === 'screens') byId('canvas-screen-toggle')?.click();
-    if (layout?.dataset.panel === 'inspector') document.querySelector('#policy-inspector .inspector-heading button')?.click();
-  }
-
-  function selectCanvasFrame(target, fitHeight = !compact.matches) {
-    if (!target?.isConnected) return;
-    closeLegacyPanel();
-    current = target;
-    overview = false;
-    updateFocusTools();
-    const request = ++focusRequest;
-    const wheel = values => viewport.dispatchEvent(new WheelEvent('wheel', { cancelable: true, ...values }));
+  function fitFrames(targets, fullHeight) {
+    if (!targets.length) return;
+    const ticket = ++focusRequest;
     requestAnimationFrame(() => {
-      if (request !== focusRequest) return;
+      if (ticket !== focusRequest) return;
       const view = viewport.getBoundingClientRect();
-      const bounds = target.getBoundingClientRect();
-      if (view.width <= 0 || view.height <= 0 || !bounds.width || !bounds.height) return;
+      const frame = boundsOf(targets);
+      if (!view.width || !view.height || !frame.width || !frame.height) return;
       const scale = parseFloat(viewport.style.getPropertyValue('--camera-zoom')) || 1;
-      const width = bounds.width / scale;
-      const height = bounds.height / scale;
-      const scaleLimit = fitHeight ? (view.height - 48) / height : 1;
-      const targetScale = Math.max(.03, Math.min(1, (view.width - 48) / width, scaleLimit));
-      wheel({ ctrlKey: true, clientX: view.left + view.width / 2, clientY: view.top + view.height / 2,
-        deltaY: -300 * Math.log(targetScale / scale) });
-      // The imported camera paints asynchronously. Measure the scaled frame before panning.
+      const height = view.height - (compact.matches ? 96 : 48);
+      const limit = fullHeight ? height / (frame.height / scale) : 1;
+      const nextZoom = Math.max(.03, Math.min(1, (view.width - 48) / (frame.width / scale), limit));
+      wheel({
+        ctrlKey: true, deltaY: -300 * Math.log(nextZoom / scale),
+        clientX: view.left + view.width / 2, clientY: view.top + view.height / 2,
+      });
       requestAnimationFrame(() => requestAnimationFrame(() => {
-        if (request !== focusRequest) return;
-        const area = viewport.getBoundingClientRect();
-        const frame = target.getBoundingClientRect();
-        const visibleHeight = Math.min(area.height - 48, frame.height);
+        if (ticket !== focusRequest) return;
+        const currentView = viewport.getBoundingClientRect();
+        const currentFrame = boundsOf(targets);
+        const room = currentView.height - (compact.matches ? 68 : 0);
+        const visible = Math.min(room - 48, currentFrame.height);
         wheel({
-          deltaX: frame.left + frame.width / 2 - (area.left + area.width / 2),
-          deltaY: frame.top - (area.top + (area.height - visibleHeight) / 2),
+          deltaX: currentFrame.left + currentFrame.width / 2 - (currentView.left + currentView.width / 2),
+          deltaY: currentFrame.top - (currentView.top + (room - visible) / 2),
         });
-        viewport.focus({ preventScroll: true });
       }));
     });
   }
 
-  byId('canvas-fit')?.addEventListener('click', () => {
-    focusRequest++;
-    if (!compact.matches) return;
+  function focus(id, fullHeight = false) {
+    const target = nodes.get(id);
+    fitFrames(target ? [target] : [], fullHeight);
+  }
+
+  function overviewMode() {
     overview = true;
-    updateFocusTools();
-  });
-  byId('canvas-screens')?.addEventListener('click', event => {
+    fitFrames([...nodes.values()], true);
+    refreshSelection();
+  }
+
+  function closeNavigation() {
+    if (layout.dataset.panel === 'screens') byId('canvas-screen-toggle').click();
+  }
+
+  function refreshSelection() {
+    const ids = [...frames.keys()];
+    const index = ids.indexOf(selected);
+    name.textContent = overview ? '전체 화면' : frames.get(selected)?.title ?? '';
+    previous.disabled = index <= 0;
+    next.disabled = index >= ids.length - 1;
+    for (const [id, node] of nodes) node.toggleAttribute('data-workspace-selected', id === selected);
+    for (const row of navigation.querySelectorAll('[data-choice-key]')) {
+      const active = row.dataset.choiceKey === selected;
+      row.toggleAttribute('data-workspace-current', active);
+      row.querySelector('button')?.setAttribute('aria-pressed', String(active));
+    }
+  }
+
+  function select(id, fit = false) {
+    if (!frames.has(id)) return;
+    closeNavigation();
+    selected = id;
+    overview = false;
+    refreshSelection();
+    notify('board:selected', { id });
+    if (fit) focus(id);
+  }
+
+  function endPreview() {
+    if (!preview) return;
+    preview.frame.remove();
+    preview.image.hidden = false;
+    preview.hit.hidden = false;
+    preview.controls.replaceChildren();
+    delete preview.node.dataset.live;
+    preview = undefined;
+  }
+
+  function startReview(run, sample) {
+    const node = nodes.get(run?.frameId);
+    if (!node || !/^[a-f0-9]{48}$/.test(run.token) || run.frame !== '/frame?run=' + run.token) return;
+    endPreview();
+    world.querySelector('.canvas-artboard[data-live] .inline-actions > button:last-child')?.click();
+    const media = node.querySelector('.artboard-preview');
+    const image = media.querySelector('img');
+    const hit = media.querySelector('.frame-hit');
+    const controls = node.querySelector('.inline-controls');
+    const frame = document.createElement('iframe');
+    const close = makeButton('실행 닫기', () => {
+      endPreview();
+      notify('board:closed-run', { token: run.token });
+    });
+    const status = document.createElement('span');
+    status.textContent = '검수 문장 «' + sample + '»을 보내고 응답 완료를 누르세요.';
+    controls.append(status, close);
+    frame.className = 'inline-frame';
+    frame.title = frames.get(run.frameId).title + ' · 승인 정책 검수';
+    frame.setAttribute('sandbox', 'allow-scripts allow-forms');
+    frame.src = run.frame;
+    image.hidden = true;
+    hit.hidden = true;
+    node.dataset.live = 'true';
+    media.append(frame);
+    preview = { ...run, frame, node, image, hit, controls, status };
+    select(run.frameId);
+    focus(run.frameId, true);
+  }
+
+  function startOriginal(id, scenarioId) {
+    const screen = frames.get(id);
+    const rule = screen?.policyIds.map(key => policies.get(key)).find(item =>
+      item.scenarios.some(scenario => scenario.frameId === id && scenario.id === scenarioId));
+    const node = nodes.get(id);
+    if (!rule || !node) return;
+    if (preview) {
+      notify('board:closed-run', { token: preview.token });
+      endPreview();
+    }
+    node.parentElement.querySelector(`[data-policy-id="${CSS.escape(rule.id)}"]`)?.click();
+    legacyInspector.querySelector(`[data-scenario-id="${CSS.escape(scenarioId)}"]`)?.click();
+    select(id);
+  }
+
+  function requestNavigation() {
     if (!compact.matches) return;
+    byId('canvas-screen-toggle').click();
+    notify('board:screens', { open: layout.dataset.panel === 'screens' });
+  }
+
+  function publish() {
+    const frameList = [...frames.values()].map(frame => ({
+      ...frame, policies: frame.policyIds.map(id => {
+        const rule = policies.get(id);
+        return {
+          id, title: rule.title, markdown: rule.markdown,
+          scenarios: rule.scenarios.filter(scenario => scenario.frameId === frame.id)
+            .map(({ id, title }) => ({ id, title })),
+        };
+      }),
+    }));
+    notify('board:ready', { frames: frameList, selected, zoom: zoom.value, compact: compact.matches });
+  }
+
+  function refreshTags() {
+    for (const [id, node] of nodes) {
+      const label = node.querySelector('.artboard-text span');
+      if (label) label.dataset.policyState = draftTags[id] ?? '';
+    }
+  }
+
+  let drag;
+  let suppressClick = false;
+  world.addEventListener('pointerdown', event => {
+    if (event.pointerType !== 'mouse' || event.button !== 0 || event.shiftKey) return;
+    const title = event.target.closest('.canvas-frame-title');
+    if (!title) return;
+    const node = title.closest('.canvas-artboard');
+    const id = node.dataset.frameId;
+    const position = positions[id];
+    focusRequest++;
+    drag = { title, node, id, pointer: event.pointerId, startX: event.clientX, startY: event.clientY,
+      originX: Number.isFinite(position?.x) ? position.x : 0, originY: Number.isFinite(position?.y) ? position.y : 0 };
+    title.setPointerCapture(event.pointerId);
+    event.stopPropagation();
+  }, true);
+  world.addEventListener('pointermove', event => {
+    if (drag?.pointer !== event.pointerId) return;
+    const x = event.clientX - drag.startX;
+    const y = event.clientY - drag.startY;
+    if (!drag.moved && Math.hypot(x, y) < 6) return;
+    drag.moved = true;
+    const scale = parseFloat(viewport.style.getPropertyValue('--camera-zoom')) || 1;
+    positions[drag.id] = { x: Math.round(drag.originX + x / scale), y: Math.round(drag.originY + y / scale) };
+    const position = positions[drag.id];
+    const pair = pairFor(drag.node);
+    pair.style.translate = position.x + 'px ' + position.y + 'px';
+    pair.classList.add('frame-dragging');
+  });
+  function finishDrag(event) {
+    if (drag?.pointer !== event.pointerId) return;
+    const completed = drag;
+    drag = undefined;
+    if (!completed.moved) return;
+    pairFor(completed.node).classList.remove('frame-dragging');
+    suppressClick = true;
+    setTimeout(() => { suppressClick = false; }, 250);
+    try { localStorage.setItem(arrangementKey, JSON.stringify(positions)); } catch { /* retain this session's layout */ }
+    select(completed.id);
+  }
+  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) world.addEventListener(event, finishDrag);
+
+  world.addEventListener('click', event => {
+    const control = event.target.closest('.frame-hit, .canvas-frame-title');
+    const id = control?.closest('.canvas-artboard')?.dataset.frameId;
+    if (!id) return;
+    event.stopPropagation();
+    if (suppressClick) return;
+    select(id, compact.matches);
+  }, true);
+  navigation.addEventListener('click', event => {
     const entry = event.target.closest('[data-choice-key]');
     if (!entry) return;
-    const target = [...world.querySelectorAll('.canvas-artboard')].find(frame => frame.dataset.frameId === entry.dataset.choiceKey);
-    if (!target) return;
-    event.preventDefault();
     event.stopPropagation();
-    selectCanvasFrame(target);
+    select(entry.dataset.choiceKey, true);
+    notify('board:screens', { open: false });
   }, true);
-  byId('policy-inspector')?.addEventListener('click', event => {
-    if (compact.matches && event.isTrusted && event.target.closest('.inspector-heading button')) {
-      selectCanvasFrame(current);
-    }
-  });
-  byId('canvas-inspector-toggle')?.addEventListener('click', event => {
-    if (!compact.matches || !current) return;
-    if (current === artboard) {
-      event.stopImmediatePropagation();
-      notify('board:open-policy');
-    } else if (!current.hasAttribute('data-current')) current.querySelector('.frame-hit')?.click();
-  }, true);
-  new MutationObserver(entries => {
-    if (!compact.matches) return;
-    const selected = entries.findLast(entry => entry.target.hasAttribute('data-current'))?.target;
-    if (selected) {
-      current = selected;
-      overview = false;
-      updateFocusTools();
-    }
-  }).observe(world, { subtree: true, attributes: true, attributeFilter: ['data-current'] });
 
-  function setupCompact() {
-    compactTools.hidden = !compact.matches;
+  new MutationObserver(refreshSelection).observe(navigation, { childList: true, subtree: true });
+  new MutationObserver(() => notify('board:zoom', { value: zoom.value })).observe(zoom, { childList: true, subtree: true, characterData: true });
+
+  function setup() {
     document.body.toggleAttribute('data-compact-canvas', compact.matches);
-    if (compact.matches) requestAnimationFrame(() => selectCanvasFrame(current));
-    else byId('canvas-fit')?.click();
+    tablet.hidden = !compact.matches;
+    notify('board:compact', { compact: compact.matches });
+    if (compact.matches) {
+      overview = false;
+      requestAnimationFrame(() => focus(selected));
+    } else overviewMode();
+    refreshSelection();
   }
-  function restoreOnRotate() {
-    if (compact.matches && !overview && !layout?.dataset.panel) selectCanvasFrame(current, Boolean(live));
-  }
-  compact.addEventListener('change', setupCompact);
-  portrait.addEventListener('change', restoreOnRotate);
-  if (compact.matches) setupCompact();
-  else compactTools.hidden = true;
-
-  function stopRun() {
-    active = undefined;
-    passed = false;
-    live?.remove();
-    live = undefined;
-    if (placeholder) placeholder.hidden = false;
-    previewLink.hidden = false;
-    sample.hidden = true;
-    stop.hidden = true;
-    delete artboard.dataset.live;
-  }
-
-  function render(next) {
-    if (!next?.source || typeof next.source !== 'string') {
-      stopRun();
-      pair.remove();
-      nav.hidden = true;
-      draft = undefined;
-      if (current === artboard) selectCanvasFrame(world.querySelector('.canvas-artboard'));
-      updateFocusTools();
-      return;
-    }
-    if (draft?.digest !== next.digest) stopRun();
-    draft = next;
-    captionTitle.textContent = next.title;
-    captionStatus.textContent = active ? (passed ? '검수 통과' : '검수 실행 중') :
-      next.approved ? (next.tested ? '검수 통과' : '승인됨') : '기준 화면 · 승인 대기';
-    source.textContent = next.source;
-    run.disabled = !next.approved;
-    nav.hidden = false;
-    if (!pair.isConnected) {
-      world.append(pair);
-      if (!compact.matches) requestAnimationFrame(() => byId('canvas-fit')?.click());
-    }
-    updateFocusTools();
-  }
-
-  function start(value) {
-    if (!draft?.approved || !value || !/^\/frame\?run=[0-9a-f]{48}$/.test(value.frame) ||
-        !/^[0-9a-f]{48}$/.test(value.token) || value.frame !== '/frame?run=' + value.token) return;
-    stopRun();
-    active = value;
-    live = element('iframe', 'inline-frame');
-    live.title = '승인한 정책 검수 화면';
-    live.setAttribute('sandbox', 'allow-scripts allow-forms');
-    live.src = value.frame;
-    preview.append(live);
-    if (placeholder) placeholder.hidden = true;
-    previewLink.hidden = true;
-    stop.hidden = false;
-    sample.hidden = false;
-    sample.textContent = '검수 문장 «' + draft.sample + '»을 전송한 뒤 응답 완료를 누르세요.';
-    artboard.dataset.live = 'true';
-    captionStatus.textContent = '검수 실행 중';
-    selectCanvasFrame(artboard, true);
-  }
+  compact.addEventListener('change', setup);
+  portrait.addEventListener('change', () => {
+    if (compact.matches && !overview) focus(selected, Boolean(preview));
+  });
 
   addEventListener('message', event => {
-    if (live && event.source === live.contentWindow && event.origin === 'null' &&
-        event.data?.type === 'policy-canvas:pass' && event.data.token === active?.token) {
-      passed = true;
-      captionStatus.textContent = '검수 통과';
-      sample.hidden = true;
-      notify('board:pass', { token: active.token });
+    if (preview && event.source === preview.frame.contentWindow && event.origin === 'null' &&
+        event.data?.type === 'policy-canvas:pass' && event.data.token === preview.token) {
+      preview.status.textContent = '질문과 최종 답변이 같은 대화에 표시됐습니다.';
+      notify('board:pass', { token: preview.token });
       return;
     }
     if (event.source !== parent || event.origin !== location.origin) return;
-    switch (event.data?.type) {
-      case 'workspace:ping': notify('board:ready'); break;
-      case 'workspace:policy': render(event.data.draft); break;
-      case 'workspace:run': start(event.data.run); break;
+    const action = event.data;
+    switch (action?.type) {
+      case 'workspace:ping': publish(); break;
+      case 'workspace:focus': focus(selected, true); break;
+      case 'workspace:all': overviewMode(); break;
+      case 'workspace:zoom': byId(action.increment > 0 ? 'canvas-zoom-in' : 'canvas-zoom-out')?.click(); break;
+      case 'workspace:screens': requestNavigation(); break;
+      case 'workspace:example': startOriginal(action.id, action.scenario); break;
+      case 'workspace:run': startReview(action.run, action.sample); break;
+      case 'workspace:state': draftTags = action.tags; refreshTags(); break;
     }
   });
-  notify('board:ready');
+  setup();
+  publish();
 })();

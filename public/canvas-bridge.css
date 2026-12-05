@@ -1,68 +1,54 @@
-.fresh-policy-board { width: 950px; }
-.fresh-policy-board .artboard-preview { aspect-ratio: 950 / 690; overflow: hidden; }
-.fresh-policy-board .artboard-preview img { object-fit: cover; object-position: top; }
-.fresh-policy-caption { max-width: 65%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 25px; color: var(--ink); }
-.fresh-policy-sheet { color: var(--ink); }
-.fresh-policy-source { white-space: pre-wrap; overflow-wrap: anywhere; font: 15px/1.65 var(--font); padding: 14px; background: var(--paper); border: 1px solid var(--border); border-radius: var(--radius-surface); }
-.fresh-policy-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.fresh-policy-sample { background: var(--accent-tint); padding: 12px; font-size: 17px; line-height: 1.5; }
-.fresh-policy-nav { margin-block-start: var(--space-4); width: 100%; }
-.fresh-policy-board [hidden], .fresh-policy-sheet [hidden], .fresh-policy-nav[hidden] { display: none !important; }
-.tablet-focus-tools { display: none; }
-
-[data-compact-canvas] .canvas-header { min-height: 54px; padding: 6px 12px; }
-[data-compact-canvas] .canvas-layout { grid-template-columns: minmax(0, 1fr); }
-[data-compact-canvas] .canvas-navigation {
-  display: none;
-  position: absolute;
-  z-index: 3;
-  inset: 0 auto 0 0;
-  width: min(305px, 76vw);
-  overscroll-behavior: contain;
-  border: 1px solid var(--border);
-  box-shadow: 0 8px 30px var(--shadow);
+body.policy-canvas {
+  --ink: #222d2a;
+  --muted: #566761;
+  --subtle: #566761;
+  --accent: #24644f;
+  --accent-tint: #e6f1ea;
+  --paper: #fff;
+  --border: #e1e7e3;
+  --border-strong: #bdcac1;
+  --canvas: #edf0ec;
+  display: block;
 }
-[data-compact-canvas] .canvas-layout[data-panel="screens"] .canvas-navigation,
-[data-compact-canvas] #canvas-screen-toggle { display: block; }
-[data-compact-canvas] #canvas-fit-selection { display: none; }
-[data-compact-canvas] .stage-heading {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 4px 8px;
-  padding: 5px 10px;
+.policy-canvas .canvas-header,
+.policy-canvas .stage-heading,
+.policy-canvas .policy-sheet,
+.policy-canvas #policy-inspector,
+.policy-canvas .artboard-text .frame-launch { display: none !important; }
+.policy-canvas .canvas-layout { height: 100%; grid-template-columns: 172px minmax(0,1fr); }
+.policy-canvas .canvas-navigation { padding: 14px 8px; }
+.policy-canvas:not([data-compact-canvas]) .canvas-navigation { display: block; position: static; width: auto; box-shadow: none; }
+.policy-canvas .pane-heading { padding: 0 6px; margin-bottom: 10px; }
+.policy-canvas .pane-heading h2 { font-size: 13px; }
+.policy-canvas #canvas-screens .choice-list-button { padding-inline: 8px; min-height: 43px; }
+.policy-canvas #canvas-screens .choice-list-button strong { font-size: 12px; }
+.policy-canvas #canvas-screens .choice-list-button span { font-size: 11px; line-height: 1.4; }
+.policy-canvas [data-workspace-current] .choice-list-button { background: var(--accent-tint); }
+.policy-canvas .canvas-stage { position: relative; display: grid; grid-template-rows: minmax(0,1fr); }
+.policy-canvas .canvas-viewport { outline: none; background-image: radial-gradient(#b3bdb2 .75px, transparent .75px); background-size: 18px 18px; }
+.policy-canvas .canvas-viewport:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.policy-canvas .canvas-world { gap: 65px 56px; }
+.policy-canvas .screen-pair { display: block; --frame-caption-height: 84px; }
+.policy-canvas .screen-pair.frame-dragging { z-index: 1; user-select: none; }
+.policy-canvas .artboard-text { grid-template-columns: 1fr; }
+.policy-canvas .artboard-text .canvas-frame-title { font-size: clamp(16px,calc(15px / var(--camera-zoom,1)),48px); }
+@media (pointer: fine) {
+  .policy-canvas .artboard-text .canvas-frame-title { cursor: grab; }
+  .policy-canvas .frame-dragging .canvas-frame-title { cursor: grabbing; }
 }
-[data-compact-canvas] .stage-heading p { display: none; }
-[data-compact-canvas] .tablet-focus-tools:not([hidden]) {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  padding-top: 3px;
-  border-top: 1px solid var(--border);
-  grid-column: 1 / -1;
+.policy-canvas .artboard-text span { font-size: clamp(11px,calc(10px / var(--camera-zoom,1)),27px); }
+.policy-canvas .canvas-artboard[data-workspace-selected] .artboard-preview { outline: 4px solid var(--accent); }
+.policy-canvas .artboard-text span[data-policy-state]:not([data-policy-state=""])::after {
+  content: " · " attr(data-policy-state);
+  color: var(--accent);
 }
-[data-compact-canvas] .tablet-frame-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 15px;
-  font-weight: 700;
-}
-[data-compact-canvas] .tablet-focus-tools button,
-[data-compact-canvas] .compact-controls button { min-height: 44px; flex-shrink: 0; }
-[data-compact-canvas] .canvas-inspector {
-  inset: auto 0 0;
-  width: 100%;
-  max-height: 58%;
-}
-[data-compact-canvas] .canvas-inspector:has(.inspector-policy) { height: min(58%, 580px); }
-[data-compact-canvas] .inspector-copy,
-[data-compact-canvas] .policy-case-body,
-[data-compact-canvas] .policy-case-body li { font-size: 16px; line-height: 1.6; }
-@media (max-width: 500px) {
-  [data-compact-canvas] .tablet-focus-tools button { padding-inline: 6px; font-size: 12px; }
-  [data-compact-canvas] .tablet-frame-name { font-size: 13px; }
-  [data-compact-canvas] .canvas-identity { gap: 7px; }
-}
+.policy-canvas .canvas-layout[data-panel="inspector"] .screen-pair { opacity: 1; }
+.policy-canvas .inline-controls:not(:empty) { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; color: var(--ink); }
+.policy-canvas .inline-controls > span { font-size: 15px; }
+.tablet-tools { display: none; }
+[data-compact-canvas].policy-canvas .canvas-layout { grid-template-columns: minmax(0,1fr); }
+[data-compact-canvas].policy-canvas .canvas-navigation { display: none; position: absolute; inset: 0 auto 0 0; width: min(78vw,260px); z-index: 3; box-shadow: 0 5px 20px #20362d29; }
+[data-compact-canvas].policy-canvas .canvas-layout[data-panel="screens"] .canvas-navigation { display: block; }
+[data-compact-canvas] .tablet-tools { display: flex; align-items: center; gap: 7px; position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 22px); width: max-content; padding: 4px 6px 4px 10px; background: white; border: 1px solid var(--border); border-radius: 7px; box-shadow: 0 2px 12px #20362d1c; }
+.tablet-tools span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; }
+.tablet-tools button { min-height: 43px; flex-shrink: 0; }

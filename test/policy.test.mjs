@@ -21,3 +21,11 @@ test('정책에 없는 토큰과 개행 삽입, 모호한 표현을 거부한다
     { ...proposal, title: '답변을 확인할 수 있다' },
   ]) assert.throws(() => draftFrom(invalid, project));
 });
+
+test('같은 정책 문구도 연결한 화면에 따라 다른 승인 원본을 만든다', () => {
+  const layout = draftFrom(proposal, project, { id: 'layout' });
+  const composer = draftFrom(proposal, project, { id: 'composer' });
+  assert.equal(layout.source, composer.source);
+  assert.notEqual(layout.digest, composer.digest);
+  assert.equal(composer.manifest.frameId, 'composer');
+});

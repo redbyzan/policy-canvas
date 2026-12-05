@@ -10,71 +10,91 @@
 </head>
 <body>
   <header class="top">
-    <a class="identity" href="/" aria-label="정책캔버스 홈">
-      <span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>
-      <span>정책캔버스</span>
-    </a>
-    <div class="project-label"><span class="divider"></span><span id="project-subtitle">채팅 UI</span></div>
-    <div class="local-status"><span class="presence" id="presence"></span><span id="connection">이 Mac의 Codex 확인 중</span></div>
-    <button type="button" id="editor-toggle" class="primary" aria-controls="editor" aria-expanded="false">정책 작성</button>
+    <a class="identity" href="/" aria-label="정책캔버스 홈"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>정책캔버스</a>
+    <span class="project-label" id="project-subtitle">채팅 UI</span>
+    <nav class="toolbar" aria-label="캔버스 도구">
+      <button id="screens-toggle" type="button" class="tool" aria-expanded="false">화면</button>
+      <div class="zoom" role="group" aria-label="캔버스 배율">
+        <button id="zoom-out" type="button" class="tool" aria-label="축소">−</button>
+        <output id="zoom" aria-label="캔버스 배율">—</output>
+        <button id="zoom-in" type="button" class="tool" aria-label="확대">+</button>
+      </div>
+      <button id="fit-all" type="button" class="tool">전체 맞춤</button>
+      <button id="fit-screen" type="button" class="tool">선택 맞춤</button>
+      <button id="properties-toggle" type="button" class="tool" aria-controls="inspector" aria-expanded="false">속성</button>
+    </nav>
   </header>
   <main class="workspace">
     <section class="canvas" aria-label="제품 화면 캔버스">
-      <iframe title="채팅 UI 캔버스" id="board-frame" hidden></iframe>
-      <div class="frame-empty" id="frame-empty"><p>제품 캔버스를 불러오고 있습니다.</p></div>
+      <iframe title="제품 화면 캔버스" id="board-frame" hidden></iframe>
+      <div class="frame-empty" id="frame-empty">제품 캔버스를 불러오고 있습니다.</div>
+      <div class="canvas-status" id="notice" role="status" hidden></div>
     </section>
-    <aside class="editor" id="editor" aria-label="새 정책 작업" hidden>
-      <div class="editor-toolbar">
-        <div class="editor-tabs" role="group" aria-label="정책 작업 영역">
-          <button type="button" id="editor-dialogue" aria-controls="dialogue" aria-pressed="true">모델 대화</button>
-          <button type="button" id="editor-policy" aria-controls="gherkin" aria-pressed="false">Gherkin</button>
+    <aside class="inspector" id="inspector" aria-label="선택한 화면 속성">
+      <header class="selection">
+        <div><p id="screen-type" class="eyebrow"></p><h1 id="screen-title">화면 속성</h1></div>
+        <button type="button" class="tool" id="properties-close" aria-label="속성 닫기">닫기</button>
+      </header>
+      <nav class="tabs" aria-label="화면 작업">
+        <button type="button" id="tab-screen" aria-controls="panel-screen" aria-pressed="true">화면</button>
+        <button type="button" id="tab-policy" aria-controls="panel-policy" aria-pressed="false">정책</button>
+        <button type="button" id="tab-ai" aria-controls="panel-ai" aria-pressed="false">AI 대화</button>
+      </nav>
+      <section id="panel-screen" class="panel">
+        <div class="panel-scroll">
+          <p id="screen-notes" class="screen-notes"></p>
+          <dl class="specs">
+            <div><dt>프레임 크기</dt><dd id="screen-size">—</dd></div>
+            <div><dt>제품 버전</dt><dd id="screen-version">—</dd></div>
+          </dl>
+          <div class="section">
+            <h2>프로토타입</h2>
+            <label class="sr-only" for="scenario">기존 검수 시나리오</label>
+            <select id="scenario"></select>
+            <button type="button" id="run-example" class="secondary" disabled>프로토타입 실행</button>
+          </div>
+          <div class="section" id="components" hidden>
+            <h2>디자인 시스템</h2>
+            <dl class="specs" id="spec-components"></dl>
+          </div>
         </div>
-        <button type="button" id="editor-close" class="quiet" aria-label="정책 작성 패널 닫기">닫기</button>
-      </div>
-    <section class="conversation" id="dialogue" aria-labelledby="dialogue-heading">
-      <h1 id="dialogue-heading">정책 대화</h1>
-      <div class="model-row">
-        <label for="model">모델</label><select id="model" disabled><option>확인 중</option></select>
-        <button type="button" id="refresh" class="quiet" title="모델 다시 확인" aria-label="모델 다시 확인">↻</button>
-      </div>
-      <div id="history" class="conversation-history" role="log" aria-label="정책 대화 기록"></div>
-      <form id="talk" class="composer">
-        <label for="message">요구사항이나 수정 사항</label>
-        <textarea id="message" maxlength="3500" rows="3" placeholder="사용자가 언제 어떤 결과를 보아야 하나요?"></textarea>
-        <div class="actions">
-          <button type="submit" id="talk-send" class="secondary" disabled>대화하기</button>
-          <button type="submit" id="talk-propose" class="primary" disabled>초안 작성</button>
+        <div class="panel-footer"><button type="button" id="open-policy" class="primary" disabled>연결된 정책</button></div>
+      </section>
+      <section id="panel-policy" class="panel" hidden>
+        <div class="panel-scroll">
+          <h2>이 화면의 정책</h2>
+          <div id="linked-policies" class="linked-policies"></div>
+          <div class="section" id="policy-read" hidden>
+            <h2 id="policy-doc-title"></h2>
+            <p id="policy-doc-intro" class="screen-notes"></p>
+            <details id="policy-raw"><summary>승인 원문</summary><pre id="policy-doc" aria-label="승인 정책 원문"></pre></details>
+          </div>
+          <div class="section" id="draft-content" hidden>
+            <div class="subhead"><h2>AI와 작성한 정책</h2><span class="badge" id="policy-status"></span></div>
+            <pre id="source" aria-label="Gherkin 원문"></pre>
+            <details id="previous" hidden><summary>이전 원문</summary><pre id="previous-source"></pre></details>
+            <p id="review-note"></p>
+          </div>
         </div>
-      </form>
-    </section>
-    <section class="inspection" id="gherkin" aria-labelledby="policy-heading" hidden>
-      <header class="inspection-heading"><h2 id="policy-heading">Gherkin 정책</h2><span class="badge" id="policy-status">초안 대기</span></header>
-      <div class="inspection-body">
-        <div class="empty-policy" id="policy-empty">
-          <p>대화에서 요구사항을 정리한 뒤 <strong>초안 작성</strong>을 누르세요.</p>
+        <div class="panel-footer">
+          <button type="button" id="approve" class="primary" hidden>Gherkin 승인</button>
+          <button type="button" id="review" class="secondary" hidden>승인한 프로토타입 검수</button>
+          <button type="button" id="write-with-ai" class="secondary" disabled>AI와 정책 작성</button>
         </div>
-        <div id="policy-content" hidden>
-          <h3 id="policy-title"></h3>
-          <pre class="policy-source" aria-label="Gherkin 원문" id="source"></pre>
-          <details class="prior" id="previous" hidden><summary>이전 원문 보기</summary><pre id="previous-source" class="policy-source"></pre></details>
+      </section>
+      <section id="panel-ai" class="panel ai-panel" hidden>
+        <div class="model-row">
+          <label for="model">모델</label><select id="model" disabled><option>확인 중</option></select>
+          <button type="button" id="refresh" class="tool" aria-label="모델 다시 확인">↻</button>
         </div>
-        <ol class="checklist" aria-label="진행 단계">
-          <li><span class="step" id="step-approval" aria-hidden="true">1</span><div><b>원문 승인</b><small id="approval-state">검토할 초안 대기</small></div></li>
-          <li><span class="step" id="step-review" aria-hidden="true">2</span><div><b>프레임 검수</b><small id="review-state">승인 후 시작</small></div></li>
-        </ol>
-        <div id="run-note" class="run-note" hidden>
-          <b>프레임의 일반 챗봇 화면</b>
-          <p>아래 검수 문장을 입력한 뒤 <strong>보내기</strong>와 <strong>응답 완료</strong>를 차례로 누르세요.</p>
-          <p class="sample" id="sample"></p>
-        </div>
-      </div>
-      <div class="inspection-actions">
-        <button type="button" id="approve" class="primary" disabled>Gherkin 원문 승인</button>
-        <button type="button" id="review" class="secondary" disabled>프로토타입 만들고 검수</button>
-      </div>
-    </section>
+        <div id="history" class="history" role="log" aria-label="정책 대화 기록"></div>
+        <form id="talk" class="panel-footer">
+          <label class="sr-only" for="message">요구사항이나 수정 사항</label>
+          <textarea id="message" maxlength="3500" rows="3" placeholder="이 화면에서 어떤 동작이 필요합니까?"></textarea>
+          <div class="form-actions"><button type="submit" id="talk-send" class="secondary" disabled>대화하기</button><button type="submit" id="talk-propose" class="primary" disabled>Gherkin 초안</button></div>
+        </form>
+      </section>
     </aside>
   </main>
-  <footer class="status-bar" role="status" id="notice">정책캔버스를 여는 중</footer>
 </body>
 </html>

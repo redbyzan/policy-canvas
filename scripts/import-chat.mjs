@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { contract, hash } from '../lib/policy.mjs';
 
@@ -29,9 +29,11 @@ await run(process.execPath, ['--experimental-strip-types',
 const [bundle, board, demo] = await Promise.all([
   readFile(buildFile), readFile(boardFile), readFile(resolve(folder, 'chat-demo.html')),
 ]);
+const { componentBoards } = await import(pathToFileURL(resolve(source, 'prototypes/unad-agent-ui/policy-canvas/design-map.ts')));
 const project = {
   name: '채팅 UI', commit, artifact: hash(bundle), contract,
   canvas: { board: hash(board), demo: hash(demo) },
+  components: componentBoards.map(({ title, catalog, frames }) => ({ title, catalog, frames })),
 };
 await writeFile(resolve(folder, 'project.json'), JSON.stringify(project, null, 2) + '\n');
 console.log(`제품 프레임 ${commit.slice(0, 9)} · SHA-256 ${project.artifact.slice(0, 12)} · ${bundle.length} bytes`);
