@@ -8,3 +8,61 @@
 .fresh-policy-sample { background: var(--accent-tint); padding: 12px; font-size: 17px; line-height: 1.5; }
 .fresh-policy-nav { margin-block-start: var(--space-4); width: 100%; }
 .fresh-policy-board [hidden], .fresh-policy-sheet [hidden], .fresh-policy-nav[hidden] { display: none !important; }
+.tablet-focus-tools { display: none; }
+
+[data-compact-canvas] .canvas-header { min-height: 54px; padding: 6px 12px; }
+[data-compact-canvas] .canvas-layout { grid-template-columns: minmax(0, 1fr); }
+[data-compact-canvas] .canvas-navigation {
+  display: none;
+  position: absolute;
+  z-index: 3;
+  inset: 0 auto 0 0;
+  width: min(305px, 76vw);
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 30px var(--shadow);
+}
+[data-compact-canvas] .canvas-layout[data-panel="screens"] .canvas-navigation,
+[data-compact-canvas] #canvas-screen-toggle { display: block; }
+[data-compact-canvas] #canvas-fit-selection { display: none; }
+[data-compact-canvas] .stage-heading {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 8px;
+  padding: 5px 10px;
+}
+[data-compact-canvas] .stage-heading p { display: none; }
+[data-compact-canvas] .tablet-focus-tools:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding-top: 3px;
+  border-top: 1px solid var(--border);
+  grid-column: 1 / -1;
+}
+[data-compact-canvas] .tablet-frame-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 700;
+}
+[data-compact-canvas] .tablet-focus-tools button,
+[data-compact-canvas] .compact-controls button { min-height: 44px; flex-shrink: 0; }
+[data-compact-canvas] .canvas-inspector {
+  inset: auto 0 0;
+  width: 100%;
+  max-height: 58%;
+}
+[data-compact-canvas] .canvas-inspector:has(.inspector-policy) { height: min(58%, 580px); }
+[data-compact-canvas] .inspector-copy,
+[data-compact-canvas] .policy-case-body,
+[data-compact-canvas] .policy-case-body li { font-size: 16px; line-height: 1.6; }
+@media (max-width: 500px) {
+  [data-compact-canvas] .tablet-focus-tools button { padding-inline: 6px; font-size: 12px; }
+  [data-compact-canvas] .tablet-frame-name { font-size: 13px; }
+  [data-compact-canvas] .canvas-identity { gap: 7px; }
+}

@@ -3,6 +3,9 @@
   const viewport = byId('policy-canvas-viewport');
   const world = byId('canvas-world');
   if (!viewport || !world) return;
+  const layout = viewport.closest('.canvas-layout');
+  const compact = matchMedia('(max-width: 1024px), (pointer: coarse) and (max-width: 1440px)');
+  const portrait = matchMedia('(orientation: portrait)');
 
   const notify = (type, payload = {}) => parent.postMessage({ type, ...payload }, location.origin);
   const element = (tag, className, text) => {
@@ -30,7 +33,7 @@
   const source = element('pre', 'fresh-policy-source');
   const sample = element('p', 'fresh-policy-sample');
   const actions = element('div', 'fresh-policy-actions');
-  const nav = button('새 정책 검수', () => focus());
+  const nav = button('새 정책 검수', () => selectCanvasFrame(artboard));
   nav.className = 'secondary fresh-policy-nav';
   nav.hidden = true;
   byId('canvas-screens')?.after(nav);
@@ -39,6 +42,9 @@
   let active;
   let live;
   let passed = false;
+  let current = world.querySelector('.canvas-artboard');
+  let overview = false;
+  let focusRequest = 0;
   const open = button('정책 작성·승인', () => notify('board:open-policy'));
   const run = button('프로토타입', () => notify('board:run'));
   const stop = button('실행 닫기', () => {
@@ -56,33 +62,135 @@
     preview.append(placeholder);
   }
   const previewLink = button('새 정책 검수 화면에 맞춤', () => {
-    focus();
+    selectCanvasFrame(artboard);
     notify('board:open-policy');
   });
   previewLink.className = 'frame-hit';
   preview.append(previewLink);
 
-  function ready() { notify('board:ready'); }
-  function focus() {
-    if (!pair.isConnected) return;
-    const layout = viewport.closest('.canvas-layout');
-    if (layout?.dataset.panel) byId('canvas-fit')?.click();
+  const compactTools = element('div', 'tablet-focus-tools');
+  compactTools.setAttribute('role', 'group');
+  compactTools.setAttribute('aria-label', '태블릿 화면 이동');
+  const screenName = element('span', 'tablet-frame-name');
+  screenName.setAttribute('aria-live', 'polite');
+  const previous = button('이전', () => moveFrame(-1));
+  previous.setAttribute('aria-label', '이전 화면');
+  const next = button('다음', () => moveFrame(1));
+  next.setAttribute('aria-label', '다음 화면');
+  const fit = button('한 화면 맞춤', () => selectCanvasFrame(current, true));
+  const readPolicy = button('정책 읽기', () => {
+    if (current === artboard) notify('board:open-policy');
+    else current?.querySelector('.frame-hit')?.click();
+  });
+  compactTools.append(screenName, previous, next, fit, readPolicy);
+  document.querySelector('.stage-heading')?.append(compactTools);
+
+  function updateFocusTools() {
+    const frames = [...world.querySelectorAll('.canvas-artboard')];
+    const index = frames.indexOf(current);
+    const name = current?.querySelector('.canvas-frame-title, .fresh-policy-caption')?.textContent;
+    screenName.textContent = overview ? '전체 화면' : name || '';
+    previous.disabled = index <= 0;
+    next.disabled = index < 0 || index >= frames.length - 1;
+  }
+
+  function moveFrame(offset) {
+    const frames = [...world.querySelectorAll('.canvas-artboard')];
+    const target = frames[frames.indexOf(current) + offset];
+    if (target) selectCanvasFrame(target);
+  }
+
+  function closeLegacyPanel() {
+    if (layout?.dataset.panel === 'screens') byId('canvas-screen-toggle')?.click();
+    if (layout?.dataset.panel === 'inspector') document.querySelector('#policy-inspector .inspector-heading button')?.click();
+  }
+
+  function selectCanvasFrame(target, fitHeight = !compact.matches) {
+    if (!target?.isConnected) return;
+    closeLegacyPanel();
+    current = target;
+    overview = false;
+    updateFocusTools();
+    const request = ++focusRequest;
+    const wheel = values => viewport.dispatchEvent(new WheelEvent('wheel', { cancelable: true, ...values }));
     requestAnimationFrame(() => {
+      if (request !== focusRequest) return;
       const view = viewport.getBoundingClientRect();
-      const bounds = artboard.getBoundingClientRect();
+      const bounds = target.getBoundingClientRect();
       if (view.width <= 0 || view.height <= 0 || !bounds.width || !bounds.height) return;
-      const centerX = (bounds.left + bounds.right) / 2;
-      const centerY = (bounds.top + bounds.bottom) / 2;
       const scale = parseFloat(viewport.style.getPropertyValue('--camera-zoom')) || 1;
       const width = bounds.width / scale;
       const height = bounds.height / scale;
-      const targetScale = Math.max(.03, Math.min(1, (view.width - 48) / width, (view.height - 48) / height));
-      const wheel = values => viewport.dispatchEvent(new WheelEvent('wheel', { cancelable: true, ...values }));
-      wheel({ ctrlKey: true, clientX: centerX, clientY: centerY, deltaY: -300 * Math.log(targetScale / scale) });
-      wheel({ deltaX: centerX - view.left - view.width / 2, deltaY: centerY - view.top - view.height / 2 });
-      viewport.focus({ preventScroll: true });
+      const scaleLimit = fitHeight ? (view.height - 48) / height : 1;
+      const targetScale = Math.max(.03, Math.min(1, (view.width - 48) / width, scaleLimit));
+      wheel({ ctrlKey: true, clientX: view.left + view.width / 2, clientY: view.top + view.height / 2,
+        deltaY: -300 * Math.log(targetScale / scale) });
+      // The imported camera paints asynchronously. Measure the scaled frame before panning.
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (request !== focusRequest) return;
+        const area = viewport.getBoundingClientRect();
+        const frame = target.getBoundingClientRect();
+        const visibleHeight = Math.min(area.height - 48, frame.height);
+        wheel({
+          deltaX: frame.left + frame.width / 2 - (area.left + area.width / 2),
+          deltaY: frame.top - (area.top + (area.height - visibleHeight) / 2),
+        });
+        viewport.focus({ preventScroll: true });
+      }));
     });
   }
+
+  byId('canvas-fit')?.addEventListener('click', () => {
+    focusRequest++;
+    if (!compact.matches) return;
+    overview = true;
+    updateFocusTools();
+  });
+  byId('canvas-screens')?.addEventListener('click', event => {
+    if (!compact.matches) return;
+    const entry = event.target.closest('[data-choice-key]');
+    if (!entry) return;
+    const target = [...world.querySelectorAll('.canvas-artboard')].find(frame => frame.dataset.frameId === entry.dataset.choiceKey);
+    if (!target) return;
+    event.preventDefault();
+    event.stopPropagation();
+    selectCanvasFrame(target);
+  }, true);
+  byId('policy-inspector')?.addEventListener('click', event => {
+    if (compact.matches && event.isTrusted && event.target.closest('.inspector-heading button')) {
+      selectCanvasFrame(current);
+    }
+  });
+  byId('canvas-inspector-toggle')?.addEventListener('click', event => {
+    if (!compact.matches || !current) return;
+    if (current === artboard) {
+      event.stopImmediatePropagation();
+      notify('board:open-policy');
+    } else if (!current.hasAttribute('data-current')) current.querySelector('.frame-hit')?.click();
+  }, true);
+  new MutationObserver(entries => {
+    if (!compact.matches) return;
+    const selected = entries.findLast(entry => entry.target.hasAttribute('data-current'))?.target;
+    if (selected) {
+      current = selected;
+      overview = false;
+      updateFocusTools();
+    }
+  }).observe(world, { subtree: true, attributes: true, attributeFilter: ['data-current'] });
+
+  function setupCompact() {
+    compactTools.hidden = !compact.matches;
+    document.body.toggleAttribute('data-compact-canvas', compact.matches);
+    if (compact.matches) requestAnimationFrame(() => selectCanvasFrame(current));
+    else byId('canvas-fit')?.click();
+  }
+  function restoreOnRotate() {
+    if (compact.matches && !overview && !layout?.dataset.panel) selectCanvasFrame(current, Boolean(live));
+  }
+  compact.addEventListener('change', setupCompact);
+  portrait.addEventListener('change', restoreOnRotate);
+  if (compact.matches) setupCompact();
+  else compactTools.hidden = true;
 
   function stopRun() {
     active = undefined;
@@ -102,6 +210,8 @@
       pair.remove();
       nav.hidden = true;
       draft = undefined;
+      if (current === artboard) selectCanvasFrame(world.querySelector('.canvas-artboard'));
+      updateFocusTools();
       return;
     }
     if (draft?.digest !== next.digest) stopRun();
@@ -114,8 +224,9 @@
     nav.hidden = false;
     if (!pair.isConnected) {
       world.append(pair);
-      requestAnimationFrame(() => byId('canvas-fit')?.click());
+      if (!compact.matches) requestAnimationFrame(() => byId('canvas-fit')?.click());
     }
+    updateFocusTools();
   }
 
   function start(value) {
@@ -135,7 +246,7 @@
     sample.textContent = '검수 문장 «' + draft.sample + '»을 전송한 뒤 응답 완료를 누르세요.';
     artboard.dataset.live = 'true';
     captionStatus.textContent = '검수 실행 중';
-    requestAnimationFrame(focus);
+    selectCanvasFrame(artboard, true);
   }
 
   addEventListener('message', event => {
@@ -149,10 +260,10 @@
     }
     if (event.source !== parent || event.origin !== location.origin) return;
     switch (event.data?.type) {
-      case 'workspace:ping': ready(); break;
+      case 'workspace:ping': notify('board:ready'); break;
       case 'workspace:policy': render(event.data.draft); break;
       case 'workspace:run': start(event.data.run); break;
     }
   });
-  ready();
+  notify('board:ready');
 })();
