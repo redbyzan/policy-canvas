@@ -1,12 +1,11 @@
 import { createServer } from 'node:http';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCodexConnector } from './lib/codex.mjs';
-import { buildPrompt, draftFrom, hash, issueContent } from './lib/policy.mjs';
+import { buildPrompt, draftFrom, hash } from './lib/policy.mjs';
 import { frameScript, isolatedStorage } from './lib/frame.mjs';
-import { sendIssue } from './lib/github.mjs';
 
 const port = Number(process.env.POLICY_CANVAS_PORT || 18473);
 const origin = 'http://127.0.0.1:' + port;
@@ -14,11 +13,13 @@ const publicRoot = fileURLToPath(new URL('./public/', import.meta.url));
 const projectRoot = fileURLToPath(new URL('./.local/project/', import.meta.url));
 const stateDirectory = resolve(process.env.POLICY_CANVAS_STATE || fileURLToPath(new URL('./.local/state/', import.meta.url)));
 const statePath = resolve(stateDirectory, 'workspace.json');
-const workspace = { id: randomUUID(), history: [], revision: 0 };
+const workspace = { history: [], revision: 0 };
 let state = workspace;
 mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
 try { state = JSON.parse(readFileSync(statePath, 'utf8')); }
 catch (error) { if (error.code !== 'ENOENT') throw error; }
+const { issue: previousIssue, id: previousWorkspaceId, ...currentWorkspace } = state;
+if (previousIssue || previousWorkspaceId) save(currentWorkspace);
 let project = null;
 let asset = '';
 try {
@@ -139,7 +140,7 @@ createServer(async (req, res) => {
         if (propose && result.proposal) {
           const draft = draftFrom(result.proposal, project);
           if (draft.digest !== state.draft?.digest) {
-            next = { ...next, previous: state.draft?.source, draft, approved: null, review: null, issue: null };
+            next = { ...next, previous: state.draft?.source, draft, approved: null, review: null };
             reviewToken = null;
           }
         }
@@ -156,19 +157,6 @@ createServer(async (req, res) => {
             !sameProject() || !currentApproval()) reject('승인된 프레임에서 시나리오를 다시 실행해 주세요.', 409);
         reviewToken = null;
         save({ ...state, revision: state.revision + 1, review: { digest: state.draft.digest, at: new Date().toISOString() } });
-      } else if (url.pathname === '/api/issue') {
-        if (!sameProject() || !currentApproval() || state.review?.digest !== state.draft.digest) {
-          reject('승인한 정책의 프레임에서 검수를 완료해 주세요.', 409);
-        }
-        if (!state.issue) {
-          const key = hash(state.id + ':' + state.draft.digest);
-          const sent = await sendIssue(issueContent(state, key), key);
-          const { number, html_url: url } = sent;
-          if (!Number.isInteger(number) || url !== 'https://github.com/redbyzan/policy-canvas/issues/' + number) {
-            reject('GitHub 개발 요청 주소가 예상한 저장소와 일치하지 않습니다.', 502);
-          }
-          save({ ...state, revision: state.revision + 1, issue: { number, url } });
-        }
       } else reject('요청한 동작을 찾지 못했습니다.', 404);
       return respond(res, 200, state);
     } finally { busy = false; }

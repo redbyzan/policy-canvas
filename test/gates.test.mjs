@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-test('HTTP에서 승인 전에 프레임 생성, 검수, 개발 요청을 차단한다', { timeout: 10000 }, async () => {
+test('HTTP에서 승인 전에 프레임 생성과 검수를 차단하고 개발 요청 라우트를 제공하지 않는다', { timeout: 10000 }, async () => {
   const state = await mkdtemp(join(tmpdir(), 'policy-canvas-test-'));
   const listener = createServer();
   listener.listen(0, '127.0.0.1');
@@ -27,10 +27,11 @@ test('HTTP에서 승인 전에 프레임 생성, 검수, 개발 요청을 차단
       method: 'POST', headers: { Origin: source, 'Content-Type': 'application/json', 'X-Policy-Session': workspace.requestKey },
       body: JSON.stringify({ revision: workspace.state.revision }),
     });
-    for (const action of ['approve', 'run', 'review', 'issue']) {
+    for (const action of ['approve', 'run', 'review']) {
       assert.equal((await send(action)).status, 409, action);
     }
-    assert.equal((await send('issue', 'https://example.test')).status, 403);
+    assert.equal((await send('issue')).status, 404);
+    assert.equal((await send('review', 'https://example.test')).status, 403);
     const spoofed = await new Promise((resolve, reject) => get(origin + '/api/workspace', {
       headers: { Host: 'example.test' },
     }, response => {

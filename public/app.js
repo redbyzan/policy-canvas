@@ -3,8 +3,8 @@ const ui = Object.fromEntries(['presence', 'connection', 'model', 'refresh', 'hi
   'talk-send', 'talk-propose', 'project-subtitle', 'zoom-out', 'zoom-reset', 'zoom-in', 'viewport',
   'frame-layout', 'frame-title', 'frame-tag', 'product-frame', 'frame-empty', 'frame-note',
   'policy-status', 'policy-empty', 'policy-content', 'policy-title', 'source', 'previous', 'previous-source',
-  'step-approval', 'step-review', 'step-issue', 'approval-state', 'review-state', 'issue-state',
-  'run-note', 'sample', 'approve', 'review', 'issue', 'issue-link', 'notice'].map(id => [id, element(id)]));
+  'step-approval', 'step-review', 'approval-state', 'review-state',
+  'run-note', 'sample', 'approve', 'review', 'notice'].map(id => [id, element(id)]));
 
 let state = { history: [] };
 let project;
@@ -62,7 +62,7 @@ function step(name, done, text, index) {
 }
 
 function update() {
-  const { draft, approved, review, issue } = state;
+  const { draft, approved, review } = state;
   const sameProject = draft && project?.artifact === draft.manifest.artifact;
   const isApproved = sameProject && draft.digest === approved?.digest;
   const tested = isApproved && draft.digest === review?.digest;
@@ -77,12 +77,8 @@ function update() {
   ui['previous-source'].textContent = state.previous || '';
   ui.approve.disabled = busy || !sameProject || isApproved;
   ui.review.disabled = busy || !isApproved;
-  ui.issue.disabled = busy || !tested || Boolean(issue) || confirmationPending;
   step('approval', isApproved, isApproved ? '이 버전 승인 완료' : draft ? '오른쪽 원문을 검토해 주세요' : '검토할 초안 대기', 1);
   step('review', tested, tested ? '같은 대화의 질문과 최종 답변 확인' : currentRun ? '프레임에서 시나리오 실행 중' : '승인 후 시작', 2);
-  step('issue', issue, issue ? 'GitHub 이슈 #' + issue.number : '검수 후 전송', 3);
-  ui['issue-link'].hidden = !issue;
-  if (issue) ui['issue-link'].href = issue.url;
   ui['run-note'].hidden = !currentRun || tested;
   ui.sample.textContent = draft?.manifest.sample || '';
 }
@@ -173,15 +169,10 @@ addEventListener('message', event => {
       state = await request('/api/review', { token });
       currentRun = undefined;
       ui['frame-note'].textContent = '같은 대화에서 질문과 최종 답변을 확인했습니다.';
-      notice('프레임 검수 통과. GitHub 개발 요청을 보낼 수 있습니다.');
+      notice('프레임 검수 통과. 승인한 정책과 검수 결과를 저장했습니다.');
     } finally { confirmationPending = false; }
   });
 });
-
-ui.issue.addEventListener('click', () => void perform('비공개 GitHub 저장소에 개발 요청을 보내고 있습니다.', async () => {
-  state = await request('/api/issue', {});
-  notice('GitHub 개발 요청 #' + state.issue.number + '을 보냈습니다.');
-}));
 
 function resizeCanvas() {
   if (!project) return;

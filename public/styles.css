@@ -90,7 +90,6 @@ iframe { display: block; width: 100%; min-height: 390px; height: min(65vh, 690px
 .run-note p { margin-top: 6px; overflow-wrap: anywhere; }
 .run-note .sample { background: var(--paper); padding: 6px; user-select: all; }
 .inspection-actions { display: grid; gap: 7px; padding: 12px 16px 16px; border-top: 1px solid var(--line); }
-.issue-link { padding: 3px; text-align: center; font-size: 13px; font-weight: 650; }
 .status-bar { min-height: 32px; border-top: 1px solid var(--line); padding: 7px 24px; color: var(--muted); background: var(--paper); font-size: 12px; }
 .status-bar.error { color: var(--warning); }
 .mobile-nav { display: none; }
