@@ -1,5 +1,6 @@
 node_modules/
 apps/web/dist/
+apps/api/dist/
 .local/
 .playwright-cli/
 .DS_Store

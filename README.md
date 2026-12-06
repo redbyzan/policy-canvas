@@ -9,7 +9,7 @@ Node.js 22.13 이상, ChatGPT 구독으로 로그인한 Codex CLI 또는 데스�
 1. 이 폴더에서 `npm ci`를 실행합니다.
 2. UI 시범 기준이 된 제품 워크트리의 커밋은 `16a610199f85ee81cd6433b3b038da8c2d7f7237`입니다. 해당 워크트리의 `unad-agent`에서 `npm ci`를 실행해 원래 제품 빌드 도구를 준비합니다.
 3. `npm run import:chat -- /path/to/product-worktree/unad-agent`로 제품 카탈로그, 디자인 토큰과 기존 화면 캔버스 빌드를 연결합니다. 빌드 산출물은 로컬 `.local/project`에 저장합니다.
-4. `npm start` 후 [로컬 정책 캔버스](http://127.0.0.1:18473/)를 엽니다. 왼쪽 목록 또는 가운데 캔버스에서 제품 화면을 선택합니다. 빈 공간을 드래그하면 캔버스가 이동하고, 데스크톱에서 프레임 제목을 끌면 해당 화면의 위치가 이동합니다.
+4. `npm run build`로 API와 검토 시범 화면을 빌드하고 `npm start` 후 [로컬 정책 캔버스](http://127.0.0.1:18473/)를 엽니다. 왼쪽 목록 또는 가운데 캔버스에서 제품 화면을 선택합니다. 빈 공간을 드래그하면 캔버스가 이동하고, 데스크톱에서 프레임 제목을 끌면 해당 화면의 위치가 이동합니다.
 
 태블릿은 첫 화면을 읽기 크기로 열고 **이전**, **다음**과 **화면** 목록으로 탐색합니다. **속성**을 열면 선택한 화면의 정보, 정책과 AI 대화가 보입니다.
 
@@ -27,9 +27,9 @@ Node.js 22.13 이상, ChatGPT 구독으로 로그인한 Codex CLI 또는 데스�
 
 `npm ci && npm run typecheck && npm run build`를 실행한 뒤 기존 `npm start`로 기동합니다. [모바일 AI FDE 검토 시범](http://127.0.0.1:18473/review-pilot?screen=agent-phone-thread-fde)에서 선택 화면의 승인 정보와 Gherkin 원문을 읽습니다. 수정 초안을 검토하는 동안에는 앞서 승인한 원문을 계속 표시합니다.
 
-시범은 Node 서버와 같은 출처의 `GET /api/review-pilot?screen=<frame-id>`를 사용합니다. 응답은 선택한 화면과 승인 원문 필드를 포함합니다. **기존 작업 화면으로 돌아가기**에서 같은 화면의 캔버스로 돌아가 편집·승인합니다. 기존 진입 주소 `/`는 별도 빌드 없이 이용합니다.
+시범은 API와 같은 출처의 `GET /api/review-pilot?screen=<frame-id>`를 사용합니다. 응답은 선택한 화면과 승인 원문 필드를 포함합니다. **기존 작업 화면으로 돌아가기**에서 같은 화면의 캔버스로 돌아가 편집·승인합니다. 기존 진입 주소 `/`만 사용할 때는 `npm run build --workspace @policy-canvas/api`로 API만 빌드합니다.
 
-`apps/web`은 React 화면, `packages/contracts`는 Node 서버와 브라우저의 읽기 응답 검증을 담당합니다. npm 워크스페이스와 루트 잠금 파일을 사용합니다.
+`apps/web`은 React 화면, `apps/api`는 Express·TypeScript 서버, `packages/contracts`는 서버와 브라우저의 읽기 응답 검증을 담당합니다. npm 워크스페이스와 루트 잠금 파일을 사용합니다. `npm start`와 `node server.mjs`는 빌드한 API를 실행합니다. API는 기존 포트에서 HTML과 API를 함께 제공하고 기기 게이트웨이는 기존 진입점으로 실행합니다.
 
 ## 로컬 시범의 범위
 
