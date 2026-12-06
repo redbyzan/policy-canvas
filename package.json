@@ -8,15 +8,15 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "build": "npm run build --workspace @policy-canvas/web",
-    "typecheck": "npm run typecheck --workspace @policy-canvas/web",
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
     "start": "node server.mjs",
     "import:chat": "node scripts/import-chat.mjs",
+    "pretest": "npm run build --workspace @policy-canvas/api",
     "test": "node --test test/*.test.mjs",
     "import:agent": "node scripts/import-agent-screens.mjs"
   },
   "dependencies": {
-    "@policy-canvas/contracts": "0.1.0",
     "@cucumber/gherkin": "42.0.1",
     "@cucumber/messages": "34.2.1"
   }

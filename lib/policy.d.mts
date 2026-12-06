@@ -1,0 +1,87 @@
+export interface Frame {
+  id: string;
+  title: string;
+  surface: string;
+  device?: string;
+  notes?: string;
+  imageUrl?: string;
+  width?: number;
+  height?: number;
+  commit?: string;
+  artifact?: string;
+  capture?: boolean;
+  policyIds: string[];
+}
+
+export interface Policy {
+  id: string;
+  title: string;
+  markdown: string;
+  status?: string;
+  source?: string;
+  scenarios?: unknown[];
+}
+
+export interface ProjectInventory {
+  commit: string;
+  policyCommit: string;
+  screens: number;
+  total: number;
+  registeredPolicies: number;
+  registeredWithoutScreen: unknown[];
+  withoutPolicy: number;
+}
+
+export interface Project {
+  artifact: string;
+  commit: string;
+  name?: string;
+  canvas?: { board: string; demo: string };
+  contract?: typeof contract;
+  inventory?: ProjectInventory;
+}
+
+export interface PolicySource {
+  id: string;
+  title: string;
+  markdown: string;
+  digest: string;
+}
+
+export interface DraftManifest {
+  interaction: string;
+  artifact: string;
+  commit: string;
+  frameId?: string;
+  component?: string;
+  token?: string;
+  sample?: string;
+  expectedAnswer?: string;
+  base?: Pick<PolicySource, 'id' | 'digest'>;
+}
+
+export interface Draft {
+  title: string;
+  source: string;
+  manifest: DraftManifest;
+  digest: string;
+  input?: Record<string, string>;
+  base?: PolicySource;
+}
+
+export interface Message {
+  role: 'user' | 'assistant';
+  text: string;
+  model?: string;
+  recommendedPolicyId?: string | null;
+  draftReady?: boolean;
+}
+
+export const contract: { component: string; token: string; interaction: string };
+export const documentFields: readonly string[];
+export const documentInteraction: string;
+export const expectedAnswer: string;
+export function hash(value: string | Buffer): string;
+export function draftFrom(proposal: unknown, project: Project | null, frame?: Frame): Draft;
+export function documentDraftFrom(proposal: unknown, project: Project | null, frame: Frame, base?: PolicySource): Draft;
+export function buildPrompt(history: Message[], intent: 'chat' | 'propose', draft: Draft | undefined, frame: Frame, documentOnly?: boolean, context?: object): string;

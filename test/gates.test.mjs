@@ -60,6 +60,14 @@ test('HTTP에서 승인 전에 프레임 생성과 검수를 차단하고 개발
     for (const action of ['approve', 'run', 'review']) {
       assert.equal((await send(action)).status, 409, action);
     }
+    const frame = await fetch(origin + '/frame');
+    assert.equal(frame.status, 200);
+    assert.equal(frame.headers.get('content-security-policy'),
+      "sandbox allow-scripts allow-forms; frame-ancestors 'self'; form-action 'none'");
+    assert.match(await frame.text(), /\['localStorage', 'sessionStorage'\]/);
+    assert.equal((await fetch(origin + '/frame?run=expired')).status, 409);
+    const page = await fetch(origin + '/');
+    assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/);
     assert.equal((await send('issue')).status, 404);
     assert.equal((await send('review-pilot?screen=target')).status, 404);
     assert.equal((await fetch(origin + '/api/review-pilot?screen=__proto__')).status, 400);
@@ -123,5 +131,27 @@ test('기존 원문을 재사용하고 확인한 초안만 승인하며, 수정 
     assert.equal(snapshot.screens.target.approved, null);
     assert.deepEqual(await readPilot(), approvedPilot);
     assert.deepEqual((await getWorkspace()).state, JSON.parse(await readFile(join(state, 'workspace.json'), 'utf8')));
+  });
+});
+
+
+test('동일 리비전으로 초안을 동시에 저장하면 한 요청만 기록한다', { timeout: 10000 }, async () => {
+  await withServer(async ({ send, getWorkspace, state }) => {
+    const input = { title: '채팅 최신 응답', scenario: '이전 메시지를 읽는 중 새 응답이 도착한다',
+      given: '사용자가 이전 메시지를 읽고 있다', when: '같은 대화에 응답이 도착한다',
+      then: '입력창 위에 최신 응답 보기를 표시한다' };
+    const responses = await Promise.all([
+      send('draft', { input }),
+      send('draft', { input: { ...input, then: '대화 제목 아래에 최신 응답 보기를 표시한다' } }),
+    ]);
+    assert.deepEqual(responses.map(response => response.status).sort(), [200, 409]);
+    const [accepted, rejected] = await Promise.all([
+      responses.find(response => response.ok).json(),
+      responses.find(response => !response.ok).json(),
+    ]);
+    assert.deepEqual(rejected, { error: '새로운 정책 변경이 있습니다. 페이지를 새로 열어 주세요.' });
+    assert.equal(accepted.revision, 1);
+    assert.deepEqual((await getWorkspace()).state, accepted);
+    assert.deepEqual(JSON.parse(await readFile(join(state, 'workspace.json'), 'utf8')), accepted);
   });
 });
