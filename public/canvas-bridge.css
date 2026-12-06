@@ -38,6 +38,8 @@ body.policy-canvas {
 }
 .policy-canvas .artboard-text span { font-size: clamp(11px,calc(10px / var(--camera-zoom,1)),27px); }
 .policy-canvas .canvas-artboard[data-workspace-selected] .artboard-preview { outline: 4px solid var(--accent); }
+.policy-canvas .canvas-artboard[data-workspace-target] .canvas-frame-title { color: var(--accent); }
+.policy-canvas .canvas-artboard[data-workspace-reference]:not([data-workspace-selected]) .artboard-preview { outline: 3px dashed var(--accent); }
 .policy-canvas .artboard-text span[data-policy-state]:not([data-policy-state=""])::after {
   content: " · " attr(data-policy-state);
   color: var(--accent);
@@ -52,3 +54,10 @@ body.policy-canvas {
 [data-compact-canvas] .tablet-tools { display: flex; align-items: center; gap: 7px; position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 22px); width: max-content; padding: 4px 6px 4px 10px; background: white; border: 1px solid var(--border); border-radius: 7px; box-shadow: 0 2px 12px #20362d1c; }
 .tablet-tools span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; }
 .tablet-tools button { min-height: 43px; flex-shrink: 0; }
+.policy-canvas .screen-filters { display: grid; gap: 7px; padding: 0 5px 8px; color: var(--muted); font-size: 12px; }
+.policy-canvas .screen-filters :is([type="search"], select) { width: 100%; min-width: 0; min-height: 33px; padding: 0 7px; border: 1px solid var(--border); border-radius: var(--radius-control); color: var(--ink); background: var(--paper); font: inherit; }
+.policy-canvas .screen-filters label { display: flex; align-items: center; gap: 4px; line-height: 1.4; }
+.policy-canvas .screen-filters p { margin: 0; }
+.policy-canvas #canvas-screens [hidden] { display: none; }
+[data-compact-canvas].policy-canvas .screen-filters :is([type="search"], select) { min-height: 44px; font-size: 16px; }
+.policy-canvas .artboard-text span[data-policy-state="정책 미연결"]::after { color: var(--muted); }

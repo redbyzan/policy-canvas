@@ -1,38 +1,68 @@
 import { once } from 'node:events';
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { get } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { contract, hash } from '../lib/policy.mjs';
 
-test('HTTP에서 승인 전에 프레임 생성과 검수를 차단하고 개발 요청 라우트를 제공하지 않는다', { timeout: 10000 }, async () => {
+async function withServer(run) {
   const state = await mkdtemp(join(tmpdir(), 'policy-canvas-test-'));
+  const project = join(state, 'fixture');
+  const html = '<script></script>';
+  const catalog = { frames: [
+    { id: 'target', title: '모바일 AI FDE', surface: 'AI FDE', capture: true, policyIds: [] },
+    { id: 'reference', title: '일반 챗봇', surface: '일반 챗봇', policyIds: ['chat-scroll'] },
+  ], policies: [
+    { id: 'chat-scroll', title: '채팅 읽기 위치', markdown: '읽던 위치를 유지한다.', scenarios: [] },
+  ] };
+  const canvas = '<script type="application/json" id="policy-canvas-data">' + JSON.stringify(catalog) + '</script>';
+  await mkdir(project);
+  await Promise.all([
+    writeFile(join(project, 'project.json'), JSON.stringify({ commit: 'a'.repeat(40), artifact: hash(html), contract,
+      canvas: { board: hash(canvas), demo: hash(html) } })),
+    writeFile(join(project, 'chat.html'), html),
+    writeFile(join(project, 'chat-demo.html'), html),
+    writeFile(join(project, 'canvas.html'), canvas),
+  ]);
   const listener = createServer();
   listener.listen(0, '127.0.0.1');
   await once(listener, 'listening');
   const port = listener.address().port;
   await new Promise(resolve => listener.close(resolve));
   const child = spawn(process.execPath, ['server.mjs'], {
-    env: { ...process.env, POLICY_CANVAS_PORT: String(port), POLICY_CANVAS_STATE: state },
+    env: { ...process.env, POLICY_CANVAS_PORT: String(port), POLICY_CANVAS_STATE: state, POLICY_CANVAS_PROJECT: project },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   try {
     await Promise.race([once(child.stdout, 'data'), once(child, 'exit').then(() => { throw new Error('서버가 시작되지 않았습니다.'); })]);
     const origin = 'http://127.0.0.1:' + port;
-    const workspace = await (await fetch(origin + '/api/workspace')).json();
-    const send = (path, source = origin, body = {}) => fetch(origin + '/api/' + path, {
+    const getWorkspace = async () => (await fetch(origin + '/api/workspace')).json();
+    const workspace = await getWorkspace();
+    const send = (path, body = {}, source = origin) => fetch(origin + '/api/' + path, {
       method: 'POST', headers: { Origin: source, 'Content-Type': 'application/json', 'X-Policy-Session': workspace.requestKey },
-      body: JSON.stringify({ revision: workspace.state.revision, ...body }),
+      body: JSON.stringify({ revision: workspace.state.revision, frameId: 'target', ...body }),
     });
+    await run({ send, origin, workspace, getWorkspace, state });
+  } finally {
+    const closed = once(child, 'exit');
+    child.kill();
+    await closed;
+    await rm(state, { recursive: true, force: true });
+  }
+}
+
+test('HTTP에서 승인 전에 프레임 생성과 검수를 차단하고 개발 요청 라우트를 제공하지 않는다', { timeout: 10000 }, async () => {
+  await withServer(async ({ send, origin }) => {
     for (const action of ['approve', 'run', 'review']) {
       assert.equal((await send(action)).status, 409, action);
     }
     assert.equal((await send('issue')).status, 404);
-    assert.equal((await send('review', origin, { frameId: '__proto__' })).status, 409);
-    assert.equal((await send('review', 'https://example.test')).status, 403);
+    assert.equal((await send('review', { frameId: '__proto__' })).status, 409);
+    assert.equal((await send('review', {}, 'https://example.test')).status, 403);
     const spoofed = await new Promise((resolve, reject) => get(origin + '/api/workspace', {
       headers: { Host: 'example.test' },
     }, response => {
@@ -40,10 +70,41 @@ test('HTTP에서 승인 전에 프레임 생성과 검수를 차단하고 개발
       resolve(response.statusCode);
     }).on('error', reject));
     assert.equal(spoofed, 421);
-  } finally {
-    const closed = once(child, 'exit');
-    child.kill();
-    await closed;
-    await rm(state, { recursive: true, force: true });
-  }
+  });
+});
+
+test('기존 원문을 재사용하고 확인한 초안만 승인하며, 수정 중 기존 승인본을 보존한다', { timeout: 10000 }, async () => {
+  await withServer(async ({ send, workspace, getWorkspace, state }) => {
+    const policy = workspace.policies[0];
+    const input = { title: '채팅 최신 응답', scenario: '이전 메시지를 읽는 중 새 응답이 도착한다',
+      given: '사용자가 이전 메시지를 읽고 있다', when: '같은 대화에 응답이 도착한다',
+      then: '입력창 위에 최신 응답 보기를 표시한다' };
+    const valid = async (action, body) => {
+      const response = await send(action, body);
+      assert.equal(response.status, 200, action);
+      return response.json();
+    };
+    assert.equal((await send('link-policy', { policyId: policy.id, digest: 'bad' })).status, 409);
+    let snapshot = await valid('link-policy', { policyId: policy.id, digest: policy.digest });
+    assert.equal(snapshot.screens.target.links[0].markdown, policy.markdown);
+    assert.equal(snapshot.screens.reference, undefined);
+    assert.equal((await valid('link-policy', { revision: snapshot.revision, policyId: policy.id, digest: policy.digest })).revision, snapshot.revision);
+    assert.equal((await send('dialogue', { revision: snapshot.revision, references: ['target'], intent: 'chat', text: '검수' })).status, 422);
+    snapshot = await valid('draft', { revision: snapshot.revision, input });
+    const draft = snapshot.screens.target.draft;
+    const revision = snapshot.revision;
+    const digest = draft.digest;
+    assert.equal((await send('approve', { revision, digest })).status, 409);
+    const inspection = await valid('inspect-draft', { revision, digest });
+    assert.equal(inspection.source, draft.source);
+    snapshot = await valid('draft', { revision, input: { ...input, then: '대화 제목 아래에 최신 응답 보기를 표시한다' } });
+    const replacement = snapshot.screens.target.draft.digest;
+    assert.equal((await send('approve', { revision: snapshot.revision, digest: replacement, inspection: inspection.inspection })).status, 409);
+    const reviewed = await valid('inspect-draft', { revision: snapshot.revision, digest: replacement });
+    snapshot = await valid('approve', { revision: snapshot.revision, digest: replacement, inspection: reviewed.inspection });
+    snapshot = await valid('draft', { revision: snapshot.revision, input });
+    assert.equal(snapshot.screens.target.active.draft.digest, replacement);
+    assert.equal(snapshot.screens.target.approved, null);
+    assert.deepEqual((await getWorkspace()).state, JSON.parse(await readFile(join(state, 'workspace.json'), 'utf8')));
+  });
 });

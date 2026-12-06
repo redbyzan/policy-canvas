@@ -3,11 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "start": "node server.mjs",
     "import:chat": "node scripts/import-chat.mjs",
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "import:agent": "node scripts/import-agent-screens.mjs"
   },
   "dependencies": {
     "@cucumber/gherkin": "42.0.1",

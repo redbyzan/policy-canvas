@@ -1,20 +1,37 @@
 const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(element => [element.id, element]));
 const board = ui['board-frame'];
 const workspace = document.querySelector('.workspace');
+const portraitTouch = matchMedia('(orientation: portrait) and (pointer: coarse) and (max-width: 1440px)');
 const panels = ['screen', 'policy', 'ai'];
 const frames = new Map();
 const messageDrafts = new Map();
+const historyPositions = new Map();
+const dialogueErrors = new Map();
+const policies = new Map();
+const referenceFrames = new Map();
+const revisionBases = new Map();
 let state = { revision: 0, screens: {} };
 let project;
 let requestKey;
 let selected;
+let target;
 let policyId;
+let candidateId;
+let reviewMode = 'changes';
+let reviewFrame;
+let inspection;
+let inspectionFailure;
 let tab = 'screen';
 let ready = false;
 let busy = false;
 let currentRun;
 let reportedPass;
 let noticeTimer;
+let verifiedDevice = false;
+let boardTimer;
+let boardReopening = false;
+let editingFrame;
+let dialoguePending;
 
 function boardAction(type, detail = {}) {
   board.contentWindow?.postMessage({ type, ...detail }, location.origin);
@@ -33,44 +50,100 @@ async function request(path, body) {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Policy-Session': requestKey },
     body: JSON.stringify({ revision: state.revision, frameId: selected, ...body }),
   } : undefined);
+  if (response.status === 401) throw new Error('이 브라우저에서 기기를 다시 연결해 주세요.');
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || '요청이 완료되지 않았습니다.');
   return data;
 }
 
 function setProperties(open) {
+  if (!open && tab === 'ai' && workspace.hasAttribute('data-properties')) saveHistoryPosition();
+  if (!open && workspace.hasAttribute('data-source-focus')) setSourceFocus(false);
   workspace.toggleAttribute('data-properties', open);
-  ui['properties-toggle'].setAttribute('aria-expanded', String(open));
+  updatePanelControls();
+}
+
+function updatePanelControls() {
+  const compactCanvas = document.body.hasAttribute('data-compact');
+  const expanded = workspace.hasAttribute('data-properties');
+  ui['ai-toggle'].setAttribute('aria-expanded', String(tab === 'ai' && (!compactCanvas || expanded)));
+  ui['properties-toggle'].setAttribute('aria-expanded', String(tab !== 'ai' && expanded));
+}
+
+function updatePanelHeading() {
+  const frame = frames.get(tab === 'screen' ? selected : policyTarget());
+  ui['screen-title'].textContent = tab === 'ai' ? (reviewFrame ? '정책 검토' : 'AI 정책 대화') : frame?.title ?? '화면 속성';
+  ui['screen-type'].textContent = frame ? frame.surface + ' · ' + frame.device : '';
+  ui['screen-type'].hidden = tab === 'ai' || !frame;
 }
 
 function openTab(next, reveal = true) {
+  if (tab === 'ai' && next !== 'ai') saveHistoryPosition();
   tab = next;
+  if (next !== 'screen' && !target) target = selected;
+  workspace.toggleAttribute('data-policy-work', tab !== 'screen');
+  updatePanelHeading();
   for (const candidate of panels) {
     ui['panel-' + candidate].hidden = candidate !== next;
     ui['tab-' + candidate].setAttribute('aria-pressed', String(next === candidate));
   }
   if (reveal) setProperties(true);
-  if (next === 'ai') ui.history.scrollTop = ui.history.scrollHeight;
+  else updatePanelControls();
+  renderWork();
+  if (next === 'ai') {
+    renderHistory();
+    restoreHistoryPosition();
+  }
 }
 
-function work(id = selected) { return state.screens[id] ?? { history: [] }; }
+function policyTarget() { return target ?? selected; }
+function work(id = policyTarget()) { return state.screens[id] ?? { history: [] }; }
+function framePolicies(id) {
+  return [...(frames.get(id)?.policies ?? []), ...(work(id).links ?? [])];
+}
 
-function approved(id = selected) {
-  const value = work(id);
-  return Boolean(value.draft && project?.artifact === value.draft.manifest.artifact &&
-    (value.draft.manifest.frameId ?? 'layout') === id && value.approved?.digest === value.draft.digest);
+function currentDraft(id = policyTarget()) {
+  const draft = work(id).draft;
+  if (!project || !draft || (draft.manifest.frameId ?? 'layout') !== id) return false;
+  const frame = frames.get(id);
+  if (draft.manifest.interaction === 'document-review') {
+    return Boolean(frame && draft.manifest.artifact === (frame.artifact || project.artifact) &&
+      draft.manifest.commit === (frame.commit || project.commit));
+  }
+  return project.artifact === draft.manifest.artifact;
+}
+
+function approved(id = policyTarget()) {
+  const record = work(id);
+  return currentDraft(id) && record.approved?.digest === record.draft.digest;
+}
+
+function historyAtEnd() {
+  return ui.history.scrollHeight - ui.history.clientHeight - ui.history.scrollTop < 44;
+}
+
+function saveHistoryPosition() {
+  if (!policyTarget() || !ui.history.clientHeight) return;
+  historyPositions.set(policyTarget(), historyAtEnd() ? null : ui.history.scrollTop);
+}
+
+function restoreHistoryPosition() {
+  const frame = policyTarget();
+  requestAnimationFrame(() => {
+    if (policyTarget() === frame && tab === 'ai') ui.history.scrollTop = historyPositions.get(frame) ?? ui.history.scrollHeight;
+  });
 }
 
 function renderHistory() {
-  const record = work();
-  if (!record.history.length) {
+  const { history } = work();
+  if (!history.length) {
     const intro = document.createElement('p');
     intro.className = 'intro';
-    intro.textContent = '선택한 화면에서 바꿀 동작을 설명해 주세요.';
-    ui.history.replaceChildren(intro);
+    intro.textContent = '어떤 상황에서 어떤 동작을 해야 하는지 알려 주세요.';
+    ui.transcript.replaceChildren(intro);
     return;
   }
-  ui.history.replaceChildren(...record.history.map(item => {
+  ui.transcript.replaceChildren(...history.map(item => {
     const message = document.createElement('article');
     message.dataset.role = item.role;
     const label = document.createElement('b');
@@ -80,35 +153,204 @@ function renderHistory() {
     message.append(label, content);
     return message;
   }));
-  ui.history.scrollTop = ui.history.scrollHeight;
+}
+
+function renderComposer() {
+  const frameId = policyTarget();
+  const frame = frames.get(frameId);
+  const record = work();
+  const { draft } = record;
+  const confirmed = approved();
+  const valid = currentDraft();
+  const reviewing = Boolean(draft && reviewFrame === frameId);
+  const pending = dialoguePending?.frameId === frameId && dialoguePending;
+  const error = dialogueErrors.get(frameId);
+  ui['tab-ai'].textContent = ui['ai-toggle'].textContent = reviewing ? '정책 검토' : 'AI 대화';
+  ui['ai-toggle'].disabled = !frame;
+  ui['talk-send'].disabled = busy || !ready || !frame || !ui.message.value.trim();
+  ui['ai-progress'].hidden = !pending && !error;
+  ui['ai-progress'].classList.toggle('error', Boolean(error));
+  ui['ai-progress'].textContent = error || (pending?.intent === 'propose' ? 'Gherkin 초안을 작성하고 있습니다.' : 'Codex가 답변하고 있습니다.');
+  ui['talk-propose'].hidden = record.history.at(-1)?.draftReady !== true;
+  ui['talk-propose'].disabled = busy || !ready || !frame;
+  ui['talk-propose'].textContent = draft ? '수정 초안 작성' : 'Gherkin 초안 작성';
+  const recommendation = policies.get(record.history.at(-1)?.recommendedPolicyId);
+  ui['ai-recommendation'].hidden = !recommendation;
+  ui['ai-recommendation-title'].textContent = recommendation?.title ?? '';
+  ui['panel-ai'].toggleAttribute('data-reviewing', reviewing);
+  ui['ai-model-row'].hidden = ui.history.hidden = ui.talk.hidden = reviewing;
+  ui['ai-draft'].hidden = !reviewing;
+  ui['open-ai-draft'].hidden = !draft;
+  ui['open-ai-draft'].disabled = busy;
+  ui['open-ai-draft'].textContent = confirmed ? '승인 원문 검토' : '초안 검토';
+  const inspected = inspectionFor(frameId);
+  const base = draft?.base ?? (record.previous ? { markdown: record.previous } : null);
+  ui['ai-draft-title'].textContent = draft?.title ?? '';
+  ui['ai-draft-version'].textContent = draft?.digest ? '원문 버전 ' + draft.digest.slice(0, 8) : '';
+  ui['ai-draft-source'].textContent = inspected?.source ?? (confirmed || !valid ? draft?.source ?? '' : '');
+  ui['ai-draft-status'].textContent = confirmed ? 'Gherkin 승인됨' : valid ? 'Gherkin 초안' : '제품 버전 변경';
+  ui['ai-draft-base'].hidden = !base;
+  ui['ai-draft-base-title'].textContent = base?.title ? '수정 기준 · ' + base.title : '직전 원문';
+  ui['ai-draft-base-source'].textContent = base?.markdown ?? '';
+  const before = new Set(base?.markdown.split(/\r?\n/).map(line => line.trim().replace(/^-\s+/, '')) ?? []);
+  ui['ai-draft-diff'].textContent = draft?.source.split('\n').map(line => line.trim())
+    .filter(line => /^(조건|만일|그러면|그리고) /.test(line) && !before.has(line))
+    .map(line => '+ ' + line).join('\n') || '검수 단계의 문구가 같습니다.';
+  for (const mode of ['changes', 'source', 'preview']) {
+    ui['ai-show-' + mode].setAttribute('aria-pressed', String(mode === reviewMode));
+  }
+  ui['ai-draft-changes'].hidden = reviewMode !== 'changes';
+  const sourceSelected = reviewMode === 'source';
+  const sourceUnavailable = valid && !confirmed && !inspected;
+  const failure = inspectionFailure?.frameId === frameId && inspectionFailure;
+  const sourceFailed = failure?.digest === draft?.digest && failure?.revision === state.revision;
+  ui['ai-draft-source'].hidden = !sourceSelected || sourceUnavailable;
+  ui['ai-source-feedback'].hidden = !reviewing || !sourceSelected || !sourceUnavailable;
+  ui['ai-source-message'].textContent = sourceFailed ? failure.message
+    : busy ? 'Gherkin 원문을 불러오는 중입니다.' : '승인할 Gherkin 원문을 불러오세요.';
+  ui['retry-ai-source'].hidden = busy;
+  const canExpandSource = tab === 'ai' && reviewing && sourceSelected && !sourceUnavailable && ui['ai-draft-source'].textContent;
+  ui['ai-source-expand'].hidden = !canExpandSource;
+  if (!canExpandSource && workspace.hasAttribute('data-source-focus')) setSourceFocus(false);
+  ui['ai-preview-actions'].hidden = reviewMode !== 'preview';
+  const baseRule = policies.get(draft?.base?.id);
+  const nearby = [frameId, ...(referenceFrames.get(frameId) ?? [])];
+  const baseScenario = baseRule?.scenarios.find(candidate => nearby.includes(candidate.frameId)) ?? baseRule?.scenarios[0];
+  ui['ai-run-base'].hidden = !baseScenario;
+  ui['ai-run-base'].dataset.scenario = baseScenario?.id ?? '';
+  ui['ai-run-base'].dataset.frameId = baseScenario?.frameId ?? '';
+  ui['ai-revise'].disabled = busy || !frame;
+  ui['ai-approve'].hidden = !valid || confirmed;
+  ui['ai-approve'].disabled = busy || !inspected;
+  ui['ai-approval-hint'].hidden = !valid || confirmed || Boolean(inspected);
+  ui['ai-approval-hint'].textContent = sourceFailed
+    ? '원문을 다시 불러온 뒤 승인하세요.' : '승인하려면 Gherkin 원문을 먼저 여세요.';
+  const revisionBase = revisionBases.get(frameId);
+  ui['revision-base'].hidden = !revisionBase;
+  ui['revision-base-name'].textContent = revisionBase?.title ?? '';
+}
+
+function setDraftReview(open) {
+  if (open) saveHistoryPosition();
+  reviewFrame = open ? policyTarget() : undefined;
+  updatePanelHeading();
+  renderComposer();
+  if (open) ui['ai-draft-title'].focus({ preventScroll: true });
+  else restoreHistoryPosition();
+}
+
+function setSourceFocus(expanded) {
+  workspace.toggleAttribute('data-source-focus', expanded);
+  ui['ai-source-expand'].setAttribute('aria-expanded', String(expanded));
+  ui['ai-source-expand'].textContent = expanded ? '캔버스와 함께 보기' : '원문 확대';
+}
+
+function activePolicy(id) {
+  const record = work(id);
+  const accepted = approved(id) ? record.draft : record.active?.draft;
+  if (accepted) return { id: 'workspace:approved', title: accepted.title, markdown: accepted.source, scenarios: [] };
+}
+
+function inspectionFor(id = policyTarget()) {
+  if (inspection && inspection.frameId === id && inspection.revision === state.revision &&
+      inspection.digest === work(id).draft?.digest) return inspection;
+}
+
+function renderContext() {
+  const id = policyTarget();
+  const refs = referenceFrames.get(id) ?? [];
+  ui['work-context'].hidden = tab === 'screen' || !id;
+  ui['ai-target-name'].textContent = frames.get(id)?.title ?? '';
+  ui['selection-actions'].hidden = selected === id || !selected;
+  ui['other-selection'].textContent = frames.get(selected)?.title ?? '';
+  ui['add-reference'].disabled = refs.includes(selected) || refs.length >= 5;
+  ui['switch-target'].disabled = busy;
+  ui['reference-list'].replaceChildren(...refs.map(ref => {
+    const name = frames.get(ref).title;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = name + ' ×';
+    button.setAttribute('aria-label', name + ' 참고 제거');
+    button.addEventListener('click', () => {
+      referenceFrames.set(id, refs.filter(item => item !== ref));
+      renderWork();
+    });
+    return button;
+  }));
+  boardAction('workspace:context', { target: tab === 'screen' ? null : id, references: refs });
+}
+
+function policySummary(policy) {
+  return policy?.markdown.split(/\r?\n/).find(line => line.trim() && !/^[#`@-]/.test(line)) || '';
 }
 
 function setPolicy(id) {
+  if (policyId !== id) ui['policy-raw'].open = false;
   policyId = id;
-  const policy = frames.get(selected)?.policies.find(value => value.id === id);
+  const policy = framePolicies(policyTarget()).find(value => value.id === id) ??
+    (id === 'workspace:approved' ? activePolicy(policyTarget()) : undefined);
   ui['policy-read'].hidden = !policy;
   ui['policy-doc-title'].textContent = policy?.title || '';
   ui['policy-doc'].textContent = policy?.markdown || '';
-  ui['policy-doc-intro'].textContent = policy?.markdown.split(/\r?\n/).find(line => line.trim() && !line.startsWith('#') && !line.startsWith('`')) || '';
-  ui['policy-raw'].open = false;
+  ui['policy-doc-intro'].textContent = policySummary(policy);
+  ui['policy-raw-title'].textContent = policy?.status === '등록 정책' ? '저장소 등록 원문' : '승인 원문';
+  ui['policy-doc-source'].hidden = !policy?.source;
+  ui['policy-doc-source'].textContent = policy?.source ?? '';
+  ui['revise-policy'].disabled = !policy || busy;
+  const scenarios = policy?.scenarios ?? [];
+  ui['policy-scenarios'].hidden = !scenarios.length;
+  ui['policy-scenarios'].replaceChildren(...scenarios.map(scenario => {
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'secondary';
+    action.textContent = scenario.title;
+    action.addEventListener('click', () => runExample(scenario.id, policyTarget()));
+    return action;
+  }));
   for (const choice of ui['linked-policies'].querySelectorAll('button')) {
     choice.setAttribute('aria-pressed', String(choice.dataset.policyId === id));
   }
 }
 
-function renderFrame() {
-  const frame = frames.get(selected);
-  if (!frame) return;
-  ui['screen-title'].textContent = frame.title;
-  ui['screen-type'].textContent = frame.surface + ' · ' + frame.device;
-  ui['screen-notes'].textContent = frame.notes;
-  ui['screen-size'].textContent = frame.width + ' × ' + frame.height;
-  ui['screen-version'].textContent = project.commit.slice(0, 9);
-  const scenarios = frame.policies.flatMap(policy => policy.scenarios);
-  ui.scenario.replaceChildren(...(scenarios.length ? scenarios.map(item => new Option(item.title, item.id)) :
-    [new Option('등록된 검수 시나리오 없음', '')]));
-  ui.scenario.disabled = !scenarios.length;
-  ui['linked-policies'].replaceChildren(...frame.policies.map(rule => {
+function renderCandidates() {
+  const targetId = policyTarget();
+  const attached = new Set(framePolicies(targetId).map(policy => policy.id));
+  const related = new Set([targetId, ...(referenceFrames.get(targetId) ?? [])].flatMap(id => frames.get(id)?.policyIds ?? []));
+  const surface = frames.get(targetId)?.surface;
+  const matchingSurface = new Set([...frames.values()].filter(frame => frame.surface === surface).flatMap(frame => frame.policyIds));
+  const recommended = work().history.at(-1)?.recommendedPolicyId;
+  const search = ui['policy-search'].value.trim().normalize('NFC').toLowerCase();
+  const score = policy => (policy.id === recommended ? 4 : related.has(policy.id) ? 3 : matchingSurface.has(policy.id) ? 2 : 0);
+  const results = [...policies.values()].filter(policy => !attached.has(policy.id) && (search ?
+    (policy.title + ' ' + policy.markdown).normalize('NFC').toLowerCase().includes(search) : score(policy) > 0))
+    .sort((left, right) => score(right) - score(left)).slice(0, search ? 20 : 4);
+  ui['policy-matches'].replaceChildren(...results.map(policy => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = policy.title;
+    button.setAttribute('aria-pressed', String(policy.id === candidateId));
+    button.addEventListener('click', () => {
+      if (candidateId !== policy.id) ui['candidate-raw'].open = false;
+      candidateId = policy.id;
+      renderCandidates();
+    });
+    return button;
+  }));
+  const policy = policies.get(candidateId);
+  ui['policy-no-matches'].hidden = Boolean(results.length || policy);
+  ui['candidate-detail'].hidden = !policy || attached.has(candidateId);
+  ui['candidate-title'].textContent = policy?.title ?? '';
+  ui['candidate-intro'].textContent = policySummary(policy);
+  ui['candidate-source'].textContent = policy?.markdown ?? '';
+  ui['link-existing'].disabled = busy || !policy || !targetId;
+}
+
+function renderPolicy() {
+  const id = policyTarget();
+  const links = framePolicies(id);
+  const accepted = activePolicy(id);
+  if (accepted) links.push(accepted);
+  ui['linked-policies'].replaceChildren(...links.map(rule => {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = rule.title;
@@ -116,38 +358,71 @@ function renderFrame() {
     button.addEventListener('click', () => setPolicy(policyId === rule.id ? undefined : rule.id));
     return button;
   }));
-  setPolicy(undefined);
-  renderHistory();
+  setPolicy(policyId);
+  renderCandidates();
+}
+
+function renderFrame() {
+  const frame = frames.get(selected);
+  if (!frame) return;
+  updatePanelHeading();
+  ui['screen-notes'].textContent = frame.notes;
+  ui['screen-size'].textContent = frame.width + ' × ' + frame.height;
+  ui['screen-version'].textContent = (frame.commit || project.commit).slice(0, 9);
+  const scenarios = frame.policies.flatMap(policy => policy.scenarios);
+  ui.scenario.replaceChildren(...(scenarios.length ? scenarios.map(item => new Option(item.title, item.id)) :
+    [new Option('등록된 검수 시나리오 없음', '')]));
+  ui.scenario.disabled = !scenarios.length;
+  if (tab === 'ai') renderHistory();
   renderWork();
 }
 
 function renderWork() {
-  const frame = frames.get(selected);
+  const id = policyTarget();
+  const frame = frames.get(id);
   const record = work();
   const draft = record.draft;
-  const valid = draft && project?.artifact === draft.manifest.artifact;
+  const valid = currentDraft();
+  const editing = Boolean(frame && editingFrame === id);
   const confirmed = approved();
   const tested = confirmed && record.review?.digest === draft.digest;
-  ui['open-policy'].disabled = !frame;
-  ui['run-example'].disabled = !frame || !ui.scenario.value || busy;
+  const inspected = inspectionFor();
+  const selectedWork = work(selected);
+  const buttonLabel = target && target !== selected ? '작업 정책' :
+    framePolicies(selected).length || activePolicy(selected) ? '정책 검수' : selectedWork.draft ? '정책 초안' : '정책 생성';
+  for (const button of [ui['open-policy'], ui['screen-policy-action']]) {
+    button.disabled = !selected;
+    button.textContent = buttonLabel;
+  }
+  ui['screen-policy-action'].hidden = !selected;
+  ui['no-linked-policy'].hidden = Boolean(framePolicies(id).length || activePolicy(id) || editing);
+  ui['policy-editor'].hidden = !editing;
+  ui['save-policy-draft'].disabled = busy;
+  ui['edit-policy-draft'].hidden = !draft?.input || confirmed || editing;
+  ui['run-example'].disabled = !selected || !ui.scenario.value || busy;
   ui['write-with-ai'].disabled = !frame;
-  ui['talk-send'].disabled = busy || !ready || !frame;
-  ui['talk-propose'].disabled = busy || !ready || frame?.surface !== '일반 챗봇';
-  ui['talk-propose'].title = frame?.surface === '일반 챗봇' ? '' : '시범 Gherkin 작성 범위는 일반 챗봇입니다.';
-  ui['draft-content'].hidden = !draft;
-  ui.source.textContent = draft?.source || '';
+  ui['write-manually'].disabled = !frame || busy;
+  renderContext();
+  renderPolicy();
+  renderComposer();
+  ui['draft-content'].hidden = !draft || editing;
+  ui.source.hidden = !inspected && !confirmed && valid;
+  ui.source.textContent = inspected?.source ?? (confirmed || !valid ? draft?.source ?? '' : '');
+  ui['read-draft'].hidden = !valid || confirmed || Boolean(inspected);
+  ui['read-draft'].disabled = busy;
   ui['policy-status'].textContent = tested ? '검수 통과' : confirmed ? '승인됨' : valid ? '초안' : '제품 버전 변경';
   ui.previous.hidden = !record.previous;
   ui['previous-source'].textContent = record.previous || '';
   ui['review-note'].textContent = tested ? '같은 대화의 질문과 최종 답변을 확인했습니다.' : '';
-  ui.approve.hidden = !valid || confirmed;
-  ui.approve.disabled = busy;
-  ui.review.hidden = !confirmed;
+  ui.approve.hidden = !valid || confirmed || editing;
+  ui.approve.disabled = busy || !inspected;
+  ui.review.hidden = !confirmed || draft.manifest.interaction !== 'send-and-complete';
   ui.review.disabled = busy;
   ui['spec-components'].replaceChildren();
   const specifications = new Map((project?.components ?? []).filter(entry => entry.frames.includes(selected))
     .map(entry => [entry.title, entry.catalog]));
-  if (draft) {
+  if (frames.get(selected)?.component) specifications.set('제품 컴포넌트', frames.get(selected).component);
+  if (draft?.manifest?.token) {
     if (![...specifications.values()].includes(draft.manifest.component)) specifications.set('공용 컴포넌트', draft.manifest.component);
     specifications.set('디자인 토큰', draft.manifest.token);
   }
@@ -162,8 +437,9 @@ function renderWork() {
     ui['spec-components'].append(row);
   }
   boardAction('workspace:state', { tags: Object.fromEntries(Object.entries(state.screens)
-    .filter(([, item]) => item.draft).map(([id, item]) => [id, approved(id) ?
-      (item.review?.digest === item.draft.digest ? '검수 통과' : '정책 승인') : '정책 초안'])) });
+    .filter(([, item]) => item.draft || item.links?.length).map(([id, item]) => [id, approved(id) ?
+      (item.review?.digest === item.draft.digest ? '검수 통과' : '정책 승인') :
+      item.active || framePolicies(id).length ? '정책 연결' : '정책 초안'])) });
 }
 
 async function perform(text, action) {
@@ -197,52 +473,270 @@ async function loadModels(refresh = false) {
 
 ui.refresh.addEventListener('click', () => loadModels(true).catch(error => notice(error.message, true)));
 ui.model.addEventListener('change', () => localStorage.setItem('policy-canvas.model', ui.model.value));
-ui.message.addEventListener('input', () => messageDrafts.set(selected, ui.message.value));
+ui.message.addEventListener('input', () => {
+  messageDrafts.set(policyTarget(), ui.message.value);
+  renderComposer();
+});
+ui.message.addEventListener('keydown', event => {
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+  if (matchMedia('(pointer: coarse)').matches) return;
+  event.preventDefault();
+  if (!ui['talk-send'].disabled) ui.talk.requestSubmit(ui['talk-send']);
+});
 ui['screens-toggle'].addEventListener('click', () => boardAction('workspace:screens'));
 ui['zoom-out'].addEventListener('click', () => boardAction('workspace:zoom', { increment: -1 }));
 ui['zoom-in'].addEventListener('click', () => boardAction('workspace:zoom', { increment: 1 }));
 ui['fit-all'].addEventListener('click', () => boardAction('workspace:all'));
 ui['fit-screen'].addEventListener('click', () => boardAction('workspace:focus'));
-ui['properties-toggle'].addEventListener('click', () => setProperties(!workspace.hasAttribute('data-properties')));
+ui['properties-toggle'].addEventListener('click', () => {
+  if (tab === 'ai') openTab('screen');
+  else setProperties(!workspace.hasAttribute('data-properties'));
+});
 ui['properties-close'].addEventListener('click', () => setProperties(false));
-ui['open-policy'].addEventListener('click', () => openTab('policy'));
-ui['write-with-ai'].addEventListener('click', () => { openTab('ai'); ui.message.focus({ preventScroll: true }); });
+ui['ai-toggle'].addEventListener('click', () => {
+  if (ui['ai-toggle'].getAttribute('aria-expanded') !== 'true') return openTab('ai');
+  if (document.body.hasAttribute('data-compact')) setProperties(false);
+  else openTab('screen', false);
+});
+function openEditor() {
+  const frame = frames.get(policyTarget());
+  if (!frame) return;
+  if (editingFrame !== frame.id) {
+    const input = work().draft?.input ?? { title: frame.title };
+    for (const field of ui['policy-editor'].querySelectorAll('input')) field.value = input[field.name] ?? '';
+    editingFrame = frame.id;
+  }
+  openTab('policy');
+  renderWork();
+  ui['policy-editor'].elements.namedItem('scenario').focus();
+}
+
+function openPolicyAction() {
+  const frame = frames.get(policyTarget());
+  if (!frame) return;
+  openTab('policy');
+  const links = framePolicies(frame.id);
+  const rule = links.find(policy => policy.scenarios.length) ?? links[0] ?? activePolicy(frame.id);
+  if (rule) {
+    setPolicy(rule.id);
+    ui['policy-raw'].open = true;
+  }
+}
+
+for (const button of [ui['open-policy'], ui['screen-policy-action']]) button.addEventListener('click', openPolicyAction);
+ui['edit-policy-draft'].addEventListener('click', openEditor);
+ui['write-manually'].addEventListener('click', openEditor);
+ui['policy-search'].addEventListener('input', () => {
+  candidateId = undefined;
+  renderCandidates();
+});
+ui['add-reference'].addEventListener('click', () => {
+  const id = policyTarget();
+  const refs = referenceFrames.get(id) ?? [];
+  if (!selected || selected === id || refs.includes(selected) || refs.length >= 5) return;
+  referenceFrames.set(id, [...refs, selected]);
+  renderWork();
+});
+ui['switch-target'].addEventListener('click', () => {
+  if (!selected || busy) return;
+  saveHistoryPosition();
+  target = selected;
+  editingFrame = undefined;
+  inspection = undefined;
+  reviewFrame = undefined;
+  reviewMode = 'changes';
+  candidateId = undefined;
+  setPolicy(undefined);
+  ui['policy-search'].value = '';
+  loadComposer();
+  openTab(tab);
+});
+ui['ai-view-candidate'].addEventListener('click', () => {
+  const id = work().history.at(-1)?.recommendedPolicyId;
+  if (!policies.has(id)) return;
+  if (framePolicies(policyTarget()).some(policy => policy.id === id)) {
+    openTab('policy');
+    setPolicy(id);
+    ui['policy-read'].scrollIntoView({ block: 'nearest' });
+    return;
+  }
+  candidateId = id;
+  ui['candidate-raw'].open = false;
+  openTab('policy');
+  ui['candidate-detail'].scrollIntoView({ block: 'nearest' });
+});
+ui['link-existing'].addEventListener('click', () => {
+  const frameId = policyTarget();
+  const policy = policies.get(candidateId);
+  if (!frameId || !policy) return;
+  void perform('기존 정책을 연결하고 있습니다.', async () => {
+    state = await request('/api/link-policy', { frameId, policyId: policy.id, digest: policy.digest });
+    candidateId = undefined;
+    setPolicy(policy.id);
+    notice('이 화면에 기존 정책을 연결했습니다.');
+  });
+});
+ui['revise-policy'].addEventListener('click', () => {
+  const id = policyTarget();
+  const base = framePolicies(id).find(policy => policy.id === policyId) ??
+    (policyId === 'workspace:approved' ? activePolicy(id) : undefined);
+  if (!base) return;
+  revisionBases.set(id, base);
+  reviewFrame = undefined;
+  openTab('ai');
+  ui.message.placeholder = '이 정책에서 바꿀 조건이나 기대 결과를 알려 주세요.';
+  ui.message.focus({ preventScroll: true });
+});
+ui['clear-base'].addEventListener('click', () => {
+  revisionBases.delete(policyTarget());
+  renderComposer();
+});
+ui['cancel-policy-editor'].addEventListener('click', () => {
+  editingFrame = undefined;
+  renderWork();
+});
+ui['policy-editor'].addEventListener('submit', event => {
+  event.preventDefault();
+  const frameId = policyTarget();
+  if (editingFrame !== frameId) return;
+  const input = Object.fromEntries(new FormData(ui['policy-editor']));
+  void perform('Gherkin 초안을 저장하고 있습니다.', async () => {
+    state = await request('/api/draft', { frameId, input });
+    if (editingFrame === frameId) editingFrame = undefined;
+    notice('이 화면의 Gherkin 초안을 저장했습니다.');
+  });
+});
+ui['write-with-ai'].addEventListener('click', () => {
+  reviewFrame = undefined;
+  openTab('ai');
+  ui.message.focus({ preventScroll: true });
+});
 for (const panel of panels) ui['tab-' + panel].addEventListener('click', () => openTab(panel));
 
-ui['run-example'].addEventListener('click', () => {
+function runExample(scenario, id = selected) {
+  if (!scenario || busy) return;
   setProperties(false);
-  boardAction('workspace:example', { id: selected, scenario: ui.scenario.value });
+  boardAction('workspace:example', { id, scenario });
   notice('선택한 프레임에서 프로토타입을 엽니다.');
-});
+}
+ui['run-example'].addEventListener('click', () => runExample(ui.scenario.value));
+
+function sendDialogue(intent) {
+  const frameId = policyTarget();
+  const model = ui.model.value;
+  const text = intent === 'chat' ? ui.message.value.trim() : '';
+  if (busy || !ready || !frameId || (intent === 'chat' && !text)) return;
+  dialoguePending = { frameId, intent };
+  dialogueErrors.delete(frameId);
+  saveHistoryPosition();
+  void perform('', async () => {
+    restoreHistoryPosition();
+    try {
+      state = await request('/api/dialogue', { text, intent, model, frameId, references: referenceFrames.get(frameId),
+        basePolicyId: revisionBases.get(frameId)?.id });
+      if (intent === 'chat' && (messageDrafts.get(frameId) ?? '').trim() === text) messageDrafts.delete(frameId);
+      if (policyTarget() === frameId) {
+        if (intent === 'chat') ui.message.value = messageDrafts.get(frameId) ?? '';
+        if (intent === 'propose' && work().draft) {
+          editingFrame = undefined;
+          reviewMode = 'changes';
+        }
+        renderHistory();
+      }
+    } catch (error) {
+      dialogueErrors.set(frameId, error.message);
+    } finally {
+      dialoguePending = undefined;
+      if (policyTarget() === frameId) restoreHistoryPosition();
+    }
+  });
+}
 
 ui.talk.addEventListener('submit', event => {
   event.preventDefault();
-  const intent = event.submitter === ui['talk-propose'] ? 'propose' : 'chat';
-  const frameId = selected;
-  const text = ui.message.value.trim();
-  if (!text && intent === 'chat') return ui.message.focus();
-  void perform('Codex가 선택한 화면의 정책을 검토하고 있습니다.', async () => {
-    state = await request('/api/dialogue', { text, intent, model: ui.model.value, frameId });
-    if ((messageDrafts.get(frameId) ?? '').trim() === text) messageDrafts.delete(frameId);
-    if (selected === frameId) {
-      ui.message.value = messageDrafts.get(frameId) ?? '';
-      renderHistory();
-      if (intent === 'propose' && work().draft) openTab('policy');
+  sendDialogue('chat');
+});
+ui['talk-propose'].addEventListener('click', () => sendDialogue('propose'));
+ui['open-ai-draft'].addEventListener('click', () => {
+  reviewMode = 'changes';
+  ui['ai-draft-body'].scrollTop = 0;
+  setDraftReview(true);
+});
+ui['close-ai-draft'].addEventListener('click', () => {
+  setDraftReview(false);
+  ui['open-ai-draft'].focus({ preventScroll: true });
+});
+function inspectDraft() {
+  const frameId = policyTarget();
+  const { draft } = work(frameId);
+  if (busy || !draft || !currentDraft(frameId) || approved(frameId) || inspectionFor(frameId)) return;
+  const inReview = tab === 'ai' && reviewFrame === frameId;
+  const revision = state.revision;
+  inspectionFailure = undefined;
+  void perform('', async () => {
+    try {
+      const viewed = await request('/api/inspect-draft', { frameId, digest: draft.digest });
+      inspection = { ...viewed, frameId, revision, digest: draft.digest };
+    } catch (error) {
+      if (!inReview) throw error;
+      const message = error instanceof TypeError ? '연결을 확인한 뒤 원문을 다시 불러오세요.' : error.message;
+      inspectionFailure = { frameId, revision, digest: draft.digest, message };
     }
-    notice(intent === 'propose' && work(frameId).draft ? '선택한 화면에 정책 초안을 연결했습니다.' : 'Codex 응답이 도착했습니다.');
   });
+}
+ui['read-draft'].addEventListener('click', inspectDraft);
+ui['retry-ai-source'].addEventListener('click', inspectDraft);
+ui['ai-source-expand'].addEventListener('click', () => {
+  if (portraitTouch.matches) setSourceFocus(!workspace.hasAttribute('data-source-focus'));
+});
+portraitTouch.addEventListener('change', () => {
+  if (portraitTouch.matches || !workspace.hasAttribute('data-source-focus')) return;
+  setSourceFocus(false);
+  ui['ai-show-source'].focus({ preventScroll: true });
+});
+addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || !workspace.hasAttribute('data-source-focus')) return;
+  setSourceFocus(false);
+  ui['ai-source-expand'].focus({ preventScroll: true });
+});
+for (const mode of ['changes', 'source', 'preview']) {
+  ui['ai-show-' + mode].addEventListener('click', () => {
+    reviewMode = mode;
+    renderComposer();
+    ui['ai-draft-body'].scrollTop = 0;
+    if (mode === 'source') inspectDraft();
+  });
+}
+ui['ai-focus-target'].addEventListener('click', () => boardAction('workspace:show-screen', { id: policyTarget() }));
+ui['ai-run-base'].addEventListener('click', () => {
+  const { scenario, frameId } = ui['ai-run-base'].dataset;
+  runExample(scenario, frameId);
+});
+ui['ai-revise'].addEventListener('click', () => {
+  const id = policyTarget();
+  const base = approved(id) ? activePolicy(id) : work(id).draft?.base;
+  if (base) revisionBases.set(id, base);
+  setDraftReview(false);
+  ui.message.placeholder = '초안에서 수정할 부분을 적어 주세요.';
+  ui.message.focus({ preventScroll: true });
 });
 
-ui.approve.addEventListener('click', () => {
-  const frameId = selected;
+function approveDraft() {
+  const frameId = policyTarget();
+  const digest = work(frameId).draft?.digest;
+  const viewed = inspectionFor(frameId);
+  if (!digest || !viewed) return;
   void perform('선택한 화면의 정책을 승인하고 있습니다.', async () => {
-    state = await request('/api/approve', { digest: work(frameId).draft.digest, frameId });
+    state = await request('/api/approve', { digest, frameId, inspection: viewed.inspection });
     notice('이 화면에 승인한 Gherkin을 연결했습니다.');
   });
-});
+}
+
+ui.approve.addEventListener('click', approveDraft);
+ui['ai-approve'].addEventListener('click', approveDraft);
 
 ui.review.addEventListener('click', () => {
-  const frameId = selected;
+  const frameId = policyTarget();
   void perform('선택한 화면에서 검수를 준비하고 있습니다.', async () => {
     currentRun = await request('/api/run', { frameId });
     setProperties(false);
@@ -261,17 +755,23 @@ function recordReview() {
   });
 }
 
+function loadComposer() {
+  const id = policyTarget();
+  ui.message.value = messageDrafts.get(id) ?? '';
+  ui.message.placeholder = '이 화면에서 정할 동작을 설명해 주세요.';
+}
+
 function select(id) {
   if (!frames.has(id) || id === selected) return;
   selected = id;
-  ui.message.value = messageDrafts.get(id) ?? '';
+  if (!target) loadComposer();
   renderFrame();
-  if (tab === 'ai') openTab('screen', false);
 }
 
 function compact(value) {
   document.body.toggleAttribute('data-compact', Boolean(value));
   if (!value) setProperties(false);
+  else updatePanelControls();
 }
 
 board.addEventListener('load', () => boardAction('workspace:ping'));
@@ -285,6 +785,17 @@ addEventListener('message', event => {
       compact(item.compact);
       select(item.selected);
       ui.zoom.value = item.zoom || '—';
+      break;
+    case 'board:visible':
+      clearTimeout(boardTimer);
+      ui['frame-empty'].hidden = true;
+      if (!verifiedDevice && location.hostname === 'canvas.reord.kr') {
+        verifiedDevice = true;
+        fetch('/_device/ready', { method: 'POST' }).catch(() => { verifiedDevice = false; });
+      }
+      break;
+    case 'board:image-error':
+      if (!ui['frame-empty'].hidden) canvasLoadError('첫 화면을 불러오지 못했습니다.');
       break;
     case 'board:compact': compact(item.compact); break;
     case 'board:zoom': ui.zoom.value = item.value; break;
@@ -302,16 +813,44 @@ addEventListener('message', event => {
   }
 });
 
-async function start() {
-  ({ state, project, requestKey } = await request('/api/workspace'));
-  ui['project-subtitle'].textContent = project?.name || '프로젝트 연결 대기';
-  if (!project?.canvas) {
-    ui['frame-empty'].textContent = '프로젝트의 캔버스 빌드를 연결해 주세요.';
-  } else {
-    board.hidden = false;
-    board.src = '/canvas-board';
-    ui['frame-empty'].hidden = true;
-  }
-  await loadModels();
+function canvasLoadError(message) {
+  clearTimeout(boardTimer);
+  ui['frame-message'].textContent = message;
+  ui['frame-retry'].hidden = false;
+  ui['frame-empty'].hidden = false;
 }
-start().catch(error => notice(error.message, true));
+
+function openBoard(retry = false) {
+  clearTimeout(boardTimer);
+  ui['frame-message'].textContent = '제품 화면을 불러오고 있습니다.';
+  ui['frame-retry'].hidden = true;
+  ui['frame-empty'].hidden = false;
+  const url = new URL('/canvas-board', location.origin);
+  const requested = new URLSearchParams(location.search).get('screen');
+  if (/^[a-z0-9-]{1,100}$/.test(requested ?? '')) url.searchParams.set('screen', requested);
+  if (retry) url.searchParams.set('retry', Date.now());
+  board.src = url.href;
+  board.hidden = false;
+  boardTimer = setTimeout(() => canvasLoadError('캔버스 화면이 아직 열리지 않았습니다.'), 12000);
+}
+
+async function start(retry = false) {
+  if (boardReopening) return;
+  boardReopening = true;
+  try {
+    const snapshot = await request('/api/workspace');
+    ({ state, project, requestKey } = snapshot);
+    for (const policy of snapshot.policies ?? []) policies.set(policy.id, policy);
+    ui['project-subtitle'].textContent = project?.inventory ?
+      project.name + ' · 프레임 ' + project.inventory.total + '개' : project?.name || '프로젝트 연결 대기';
+    if (project?.canvas) openBoard(retry);
+    else canvasLoadError('프로젝트의 캔버스 화면을 불러오지 못했습니다.');
+  } catch (error) {
+    canvasLoadError(error.message);
+  } finally {
+    boardReopening = false;
+  }
+  if (!retry) await loadModels().catch(error => notice(error.message, true));
+}
+ui['frame-retry'].addEventListener('click', () => start(true));
+void start();
