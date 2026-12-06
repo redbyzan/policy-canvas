@@ -4,3 +4,4 @@ apps/api/dist/
 .local/
 .playwright-cli/
 .DS_Store
+.turbo/
