@@ -1,0 +1,14 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "tasks": {
+    "@policy-canvas/api#build": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/lib/*.d.mts", "$TURBO_ROOT$/packages/contracts/**"],
+      "outputs": ["dist/**"]
+    },
+    "@policy-canvas/web#build": {
+      "inputs": ["$TURBO_DEFAULT$", ".env*", "$TURBO_ROOT$/packages/contracts/**"],
+      "env": ["NODE_ENV", "VITE_*"],
+      "outputs": ["dist/**"]
+    }
+  }
+}
