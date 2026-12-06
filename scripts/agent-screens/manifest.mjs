@@ -1,0 +1,105 @@
+const entry = (surface, group, device, [variant, title, notes, action, policies = [], component = '']) => ({
+  id: 'agent-' + surface + '-' + variant, variant, title, notes, action, policyIds: policies, component,
+  surface: group, device, width: surface === 'pc' ? 1280 : 390, height: surface === 'pc' ? 800 : 844, renderer: surface,
+});
+const pc = (group, rows) => rows.map(row => entry('pc', group, '데스크톱', row));
+const phone = (group, rows) => rows.map(row => entry('phone', group, '모바일 PWA', row));
+export const screenCatalog = [
+  ...pc('Studio 계정', [
+    ['signed-out', 'UNAD 로그인 필요', '로그인 전 에이전트 진입 화면입니다.'],
+    ['profile', '프로필과 Studio 스페이스', '현재 계정과 스페이스 선택 목록을 표시합니다.', 'profile', [], 'unad_studio_profile'],
+  ]),
+  ...pc('일반 챗봇', [
+    ['chat', '챗봇 대화', 'Studio 챗봇과 나눈 대화와 입력창입니다.', '', ['chat-layout', 'chat-composer', 'chat-viewer', 'chat-scroll'], 'unad_chat_composer'],
+    ['chat-search', '챗봇 대화 검색', '대화 제목으로 대화 목록을 필터링합니다.', 'search', ['chat-navigation']],
+    ['chat-empty-search', '검색 결과 없음', '검색한 제목과 일치하는 대화가 없는 상태입니다.', 'empty-search', ['chat-navigation']],
+    ['chat-connect', '챗봇 연결 관리', '에이전트에 표시할 Studio 챗봇을 선택합니다.', 'chat-connect'],
+    ['file-queue', '문서 첨부 대기', '첨부 파일을 보낼 준비가 된 입력창을 표시합니다.', 'files', ['chat-attachments'], 'unad_chat_composer'],
+    ['file-viewer', '보낸 파일 뷰어', '보낸 이미지의 원문 미리보기를 표시합니다.', 'viewer', ['chat-viewer'], 'unad_sent_attachments'],
+  ]),
+  ...pc('AI FDE', [
+    ['fde-list', 'AI FDE 대화 목록', 'AI FDE 대화를 찾아 기존 작업으로 돌아갑니다.', 'fde-list', ['chat-navigation']],
+    ['fde-create', 'AI FDE 새 대화', '새 AI FDE 대화의 모델과 작업 방식을 선택합니다.', 'fde-create'],
+    ['fde-chat', 'AI FDE 대화', '요청과 응답을 읽고 다음 요청을 입력합니다.', 'fde-chat', ['chat-layout', 'chat-scroll'], 'unad_chat_composer'],
+    ['fde-question', 'AI FDE 추가 질문', '모델이 대화에서 묻는 확인 질문을 표시합니다.', 'fde-question'],
+    ['fde-plan', 'AI FDE 계획 검토', 'AI FDE가 제안한 계획과 검토 조작을 표시합니다.', 'fde-plan'],
+    ['fde-approval', 'AI FDE 실행 승인', '실행하기 전에 도구의 요청을 확인합니다.', 'fde-approval'],
+  ]),
+  ...pc('현진 운영 봇', [
+    ['hyunjin', '운영 봇 키 연결', '운영 봇에 연결하는 제품 화면입니다.', 'hyunjin', ['hyunjin-connection']],
+    ['hyunjin-export', '운영 봇 표 Excel 저장', '답변의 표별 저장과 전체 표 저장 조작을 확인합니다.', 'hyunjin-export'],
+    ['hyunjin-chat', '운영 봇 대화', '운영 봇을 연결한 상태의 대화 화면입니다.', 'hyunjin-chat', ['chat-layout', 'chat-scroll', 'hyunjin-connection']],
+  ]),
+  ...pc('브라우저와 기기', [
+    ['browser', '내장 브라우저', '대화 옆에서 브라우저 탭을 사용합니다.', 'browser'],
+    ['browser-task', '브라우저 작업 요청', '조회할 사이트와 작업 종류를 입력합니다.', 'browser-task'],
+    ['browser-mcp', '브라우저 MCP 연결 설정', '외부 도구의 브라우저 임시 연결을 검토합니다.', 'browser-mcp'],
+    ['browser-options', '브라우저 조회 설정', '열린 탭에서 실행할 조회를 선택합니다.', 'browser-options'],
+    ['phone-off', '휴대폰 연결', 'PC에서 휴대폰 연결을 켜는 화면입니다.', 'phone-off'],
+    ['phone-online', '휴대폰 연결 상태', '연결된 휴대폰 상태와 해제 조작을 표시합니다.', 'phone-online'],
+    ['phone-revoke', '휴대폰 등록 해제 확인', 'PC에 등록된 휴대폰을 해제하기 전 확인합니다.', 'phone-revoke'],
+    ['update-ready', '업데이트 설치 준비', '설치 가능한 업데이트와 다시 시작 조작을 표시합니다.', 'update'],
+    ['update-failed', '업데이트 확인 실패', '업데이트 실패 안내와 다시 확인 조작을 표시합니다.', 'update'],
+  ]),
+  ...pc('마켓플레이스', [
+    ['marketplace', '마켓플레이스 둘러보기', '작업에 사용할 상품과 스토어, 프로젝트를 조회합니다.', 'marketplace'],
+    ['marketplace-detail', '마켓플레이스 상품 상세', '상품 버전과 입출력, 설치 준비를 확인합니다.', 'marketplace-detail'],
+    ['marketplace-install-prep', '마켓플레이스 새 설치 준비', '설치 대상 프로젝트와 버전을 선택합니다.', 'marketplace-install-prep'],
+    ['marketplace-install-draft', '마켓플레이스 설치 초안', '설치에 필요한 업무 데이터를 선택합니다.', 'marketplace-install-draft'],
+    ['marketplace-install', '마켓플레이스 설치 관리', '내 프로젝트의 설치 작업을 조회합니다.', 'marketplace-install'],
+    ['marketplace-work', '마켓플레이스 내 업무', '설치에서 연결한 업무를 조회합니다.', 'marketplace-work'],
+  ]),
+  ...pc('업무 기능', [
+    ['marketing-investigation', '마케팅 지표 근거 비교', '저장한 조사와 현재 지표의 근거 및 차이를 확인합니다.', 'product-panel'],
+    ['funeral-location', '시설 위치와 주소 후보', '장례 시설과 조회한 주소 후보를 대조합니다.', 'product-panel'],
+    ['pc-fill', '승인 PC 입력 미리보기', '연결 기기와 입력 항목을 실행 전에 확인합니다.', 'product-panel'],
+  ]),
+  ...pc('내 앱', [
+    ['work-apps', '내 앱 목록', '프로젝트에서 게시한 업무 앱을 찾아 엽니다.', 'work-apps'],
+    ['empty-apps', '내 앱 목록 비어 있음', '열 수 있는 게시 앱이 없는 상태입니다.', 'work-apps'],
+    ['work-app', '업무 앱 작업 공간', '에이전트가 제공하는 게시 앱 컨테이너를 표시합니다.', 'work-app'],
+  ]),
+  ...phone('모바일 PC 연결', [
+    ['login', '모바일 UNAD 로그인', '휴대폰에서 UNAD 로그인을 시작하는 화면입니다.'],
+    ['pair', '모바일 PC 연결 승인', '휴대폰에서 데모 PC 연결을 확인합니다.'],
+    ['devices', '모바일 내 PC', '등록된 PC의 온라인 상태와 작업 알림 조작을 확인합니다.'],
+    ['devices-empty', '모바일 PC 미등록', '등록한 PC가 없을 때 연결 코드를 입력합니다.'],
+    ['devices-revoke', '모바일 PC 등록 해제 확인', '이 휴대폰에서 PC 등록을 해제할지 확인합니다.'],
+    ['workspace', '모바일 PC 작업 공간', '연결 PC의 앱 화면과 화면 맞춤·키보드 조작을 표시합니다.'],
+    ['workspace-error', '모바일 PC 작업 공간 복구', 'PC 화면을 가져오지 못한 경우 안내를 표시합니다.'],
+    ['disconnected', '모바일 연결 실패', '연결 실패 메시지와 다시 시도 동작을 표시합니다.'],
+  ]),
+  ...phone('모바일 Studio 계정', [
+    ['profile', '모바일 프로필과 스페이스', '계정과 현재 스페이스를 확인하고 스페이스를 선택합니다.'],
+    ['profile-settings', '모바일 연결 설정', '알림과 PC 연결 관리 화면을 엽니다.'],
+    ['switching', '모바일 스페이스 전환 중', '새 스페이스 작업 목록을 준비하는 동안 진행 상태를 표시합니다.'],
+    ['switch-failed', '모바일 스페이스 전환 실패', '스페이스 전환 재시도와 내 PC 복귀를 제공합니다.'],
+  ]),
+  ...phone('모바일 일반 챗봇', [
+    ['tasks', '모바일 대화 목록', '연결된 PC에서 세 대화 유형의 대화 목록을 봅니다.'],
+    ['create-chat', '모바일 새 챗봇 대화', '새 일반 챗봇 대화에 사용할 챗봇을 선택합니다.'],
+    ['bot-chat', '모바일 챗봇 연결 관리', '이 PC에 연결할 일반 챗봇을 선택합니다.'],
+    ['thread-chat', '모바일 챗봇 대화', '메시지와 첨부를 확인하고 추가 질문을 입력합니다.'],
+    ['thread-attachment', '모바일 파일 첨부 대기', '첨부한 파일과 제거 조작을 전송 전에 확인합니다.'],
+  ]),
+  ...phone('모바일 AI FDE', [
+    ['create-fde', '모바일 AI FDE 새 대화', 'AI FDE 작업 제목과 모델, 작업 방식을 설정합니다.'],
+    ['thread-fde', '모바일 AI FDE 대화', 'AI FDE 대화와 답변을 확인합니다.'],
+    ['thread-settings', '모바일 AI FDE 모델·모드 설정', 'Mac 개인 모델과 작업 모드를 선택하는 패널을 표시합니다.'],
+    ['thread-running', '모바일 AI FDE 진행 중', '진행 기록과 중지 조작을 표시합니다.'],
+    ['thread-redirect', '모바일 AI FDE 지시 변경', '진행 중 작업을 멈추고 수정한 지시를 보낼 준비를 합니다.'],
+    ['thread-question', '모바일 AI FDE 추가 질문', '모델이 요청한 확인 항목을 표시합니다.'],
+    ['thread-plan', '모바일 AI FDE 계획 확인', '제시된 계획을 확인하고 결정을 보냅니다.'],
+    ['thread-approval', '모바일 AI FDE 실행 승인', '검토가 필요한 실행을 허용하거나 거절합니다.'],
+  ]),
+  ...phone('모바일 현진 운영 봇', [
+    ['bot-hyunjin', '모바일 운영 봇 연결', 'PC의 현진 운영 봇에 연결할 키를 입력합니다.'],
+    ['thread-hyunjin', '모바일 운영 봇 대화', '현진 운영 봇과의 대화 및 첨부 영역을 표시합니다.'],
+  ]),
+  ...phone('모바일 마켓플레이스와 내 앱', [
+    ['marketplace', '모바일 마켓플레이스', '휴대폰 화면에서 상품을 둘러봅니다.'],
+    ['marketplace-detail', '모바일 마켓플레이스 상품 상세', '모바일에서 상품 버전과 입출력을 확인합니다.', 'marketplace-detail'],
+    ['work-apps', '모바일 내 앱', '권한이 있는 게시 앱을 새 탭으로 열 수 있는 목록입니다.'],
+    ['work-apps-empty', '모바일 내 앱 목록 비어 있음', '이 스페이스에 열 수 있는 게시 앱이 없는 상태입니다.'],
+  ]),
+];

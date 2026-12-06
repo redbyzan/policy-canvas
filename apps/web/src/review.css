@@ -1,0 +1,38 @@
+body:has(.review-shell) { display: block; min-height: 100dvh; height: auto; overflow: auto; }
+.review-shell { min-height: 100dvh; background: var(--paper); color: var(--ink); }
+.review-top { position: sticky; top: 0; z-index: 1; background: var(--paper); }
+.review-main { width: min(100% - 32px, 900px); margin: 0 auto; padding: clamp(22px, 5vw, 48px) 0 56px; }
+.review-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; border-bottom: 1px solid var(--line); padding-bottom: 20px; }
+.review-heading h1 { font-size: clamp(22px, 3vw, 30px); line-height: 1.3; }
+.review-back, .review-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: var(--accent);
+  text-decoration: none;
+}
+.review-link.primary { color: var(--paper); }
+.review-target { margin-top: 24px; padding: 16px 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 7px; }
+.review-target h2 { font-size: 17px; line-height: 1.5; overflow-wrap: anywhere; }
+.review-policy { margin-top: 20px; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+.review-policy-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 18px; }
+.review-policy-heading h2 { font-size: 20px; line-height: 1.45; overflow-wrap: anywhere; }
+.review-digest { display: flex; align-items: baseline; flex-wrap: wrap; gap: 9px; padding: 12px 18px; border-block: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+.review-digest code { color: var(--ink); font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.review-source { padding: 18px; }
+.review-source h3 { margin: 0 0 9px; font-size: 13px; }
+.review-source pre { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; word-break: keep-all; }
+.review-state { display: grid; justify-items: start; gap: 10px; margin-top: 24px; padding: 22px; border: 1px solid var(--line); border-radius: 7px; line-height: 1.6; }
+.review-state h2 { font-size: 16px; }
+.review-state p { color: var(--muted); }
+.review-error { border-color: #e3c1ba; }
+.review-error h2 { color: var(--alert); }
+.review-state button { margin-top: 3px; }
+@media (max-width: 560px) {
+  .review-main { width: min(100% - 24px, 900px); }
+  .review-heading { align-items: flex-start; }
+  .review-policy-heading, .review-source { padding: 14px; }
+}

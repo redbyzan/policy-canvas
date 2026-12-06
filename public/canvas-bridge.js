@@ -6,10 +6,11 @@
   if (!world || !layout) return;
   const catalog = JSON.parse(byId('policy-canvas-data').textContent);
   const policies = new Map(catalog.policies.map(policy => [policy.id, policy]));
-  const frames = new Map(catalog.frames.map(({ image, ...screen }) => [screen.id, screen]));
+  const imageUrls = new Map(catalog.frames.map(frame => [frame.id, frame.imageUrl]));
+  const frames = new Map(catalog.frames.map(({ image, imageUrl, ...screen }) => [screen.id, screen]));
   const nodes = new Map([...world.querySelectorAll('.canvas-artboard')].map(node => [node.dataset.frameId, node]));
   const pairFor = node => node.parentElement;
-  const arrangementKey = 'policy-canvas.arrangement.' + [...frames.keys()].join('.');
+  const arrangementKey = 'policy-canvas.arrangement.' + [...frames.keys()].filter(id => !frames.get(id).capture).join('.');
   let positions = {};
   try {
     const saved = JSON.parse(localStorage.getItem(arrangementKey) || '{}');
@@ -33,14 +34,87 @@
     button.addEventListener('click', onClick);
     return button;
   };
-  let selected = frames.keys().next().value;
+  const requestedScreen = new URLSearchParams(location.search).get('screen');
+  let selected = frames.has(requestedScreen) ? requestedScreen :
+    frames.has('agent-pc-chat') ? 'agent-pc-chat' : frames.keys().next().value;
   let overview = !compact.matches;
   let focusRequest = 0;
   let preview;
   let draftTags = {};
+  let workTarget;
+  let references = new Set();
+  let firstVisible = false;
+  const unloaded = new Set([...nodes.values()].filter(node => imageUrls.get(node.dataset.frameId)));
+  let updateImagesPending = false;
+
+  function showImage(node) {
+    if (!node || !unloaded.delete(node)) return;
+    const image = node.querySelector('img');
+    image.decoding = 'async';
+    image.src = imageUrls.get(node.dataset.frameId);
+  }
+
+  function updateImages() {
+    if (updateImagesPending || !firstVisible || !unloaded.size) return;
+    updateImagesPending = true;
+    requestAnimationFrame(() => {
+      updateImagesPending = false;
+      const bounds = viewport.getBoundingClientRect();
+      const margin = 100;
+      for (const node of unloaded) {
+        const box = node.getBoundingClientRect();
+        if (box.left < bounds.right + margin && box.right > bounds.left - margin &&
+            box.top < bounds.bottom + margin && box.bottom > bounds.top - margin) showImage(node);
+      }
+    });
+  }
+
+  async function showFirstFrame(id) {
+    const node = nodes.get(id);
+    const image = node?.querySelector('img');
+    if (!image) return;
+    showImage(node);
+    try {
+      await image.decode();
+      if (id !== selected || firstVisible) return;
+      const view = viewport.getBoundingClientRect();
+      const box = image.getBoundingClientRect();
+      if (box.right <= view.left || box.left >= view.right || box.top >= view.bottom || box.bottom <= view.top) {
+        focus(id, true);
+        return;
+      }
+      firstVisible = true;
+      notify('board:visible', { id });
+      updateImages();
+    } catch {
+      if (id === selected) notify('board:image-error', { id });
+    }
+  }
 
   byId('screens-heading').textContent = '화면';
   const navigation = byId('canvas-screens');
+  const filters = document.createElement('div');
+  filters.className = 'screen-filters';
+  const search = document.createElement('input');
+  search.type = 'search';
+  search.placeholder = '화면 검색';
+  search.setAttribute('aria-label', '화면 검색');
+  const group = document.createElement('select');
+  group.setAttribute('aria-label', '화면 분류');
+  group.append(new Option('모든 분류', ''));
+  for (const name of new Set([...frames.values()].map(frame => frame.surface))) group.append(new Option(name, name));
+  const filterLabel = document.createElement('label');
+  const missing = document.createElement('input');
+  missing.type = 'checkbox';
+  filterLabel.append(missing, ' 정책 미연결');
+  const results = document.createElement('p');
+  results.setAttribute('role', 'status');
+  filters.append(search, group, filterLabel, results);
+  navigation.before(filters);
+  search.addEventListener('input', refreshSelection);
+  group.addEventListener('change', refreshSelection);
+  missing.addEventListener('change', refreshSelection);
+
   const stage = viewport.parentElement;
   const tablet = document.createElement('div');
   tablet.className = 'tablet-tools';
@@ -81,9 +155,11 @@
       const frame = boundsOf(targets);
       if (!view.width || !view.height || !frame.width || !frame.height) return;
       const scale = parseFloat(viewport.style.getPropertyValue('--camera-zoom')) || 1;
-      const height = view.height - (compact.matches ? 96 : 48);
-      const limit = fullHeight ? height / (frame.height / scale) : 1;
-      const nextZoom = Math.max(.03, Math.min(1, (view.width - 48) / (frame.width / scale), limit));
+      const height = Math.max(view.height * .65, view.height - (compact.matches ? 96 : 48));
+      const nativeWidth = targets.length === 1 ? targets[0].offsetWidth : frame.width / scale;
+      const nativeHeight = targets.length === 1 ? targets[0].offsetHeight : frame.height / scale;
+      const limit = fullHeight ? height / nativeHeight : 1;
+      const nextZoom = Math.max(.03, Math.min(1, (view.width - 48) / nativeWidth, limit));
       wheel({
         ctrlKey: true, deltaY: -300 * Math.log(nextZoom / scale),
         clientX: view.left + view.width / 2, clientY: view.top + view.height / 2,
@@ -92,12 +168,13 @@
         if (ticket !== focusRequest) return;
         const currentView = viewport.getBoundingClientRect();
         const currentFrame = boundsOf(targets);
-        const room = currentView.height - (compact.matches ? 68 : 0);
-        const visible = Math.min(room - 48, currentFrame.height);
+        const room = Math.max(currentView.height * .75, currentView.height - (compact.matches ? 68 : 0));
+        const visible = Math.min(Math.max(room * .8, room - 48), currentFrame.height);
         wheel({
           deltaX: currentFrame.left + currentFrame.width / 2 - (currentView.left + currentView.width / 2),
           deltaY: currentFrame.top - (currentView.top + (room - visible) / 2),
         });
+        requestAnimationFrame(() => { if (!firstVisible) void showFirstFrame(selected); });
       }));
     });
   }
@@ -117,18 +194,35 @@
     if (layout.dataset.panel === 'screens') byId('canvas-screen-toggle').click();
   }
 
+  function statusFor(frame) {
+    return draftTags[frame.id] || (frame.policyIds.length ? '정책 연결' : '정책 미연결');
+  }
+
   function refreshSelection() {
     const ids = [...frames.keys()];
     const index = ids.indexOf(selected);
     name.textContent = overview ? '전체 화면' : frames.get(selected)?.title ?? '';
     previous.disabled = index <= 0;
     next.disabled = index >= ids.length - 1;
-    for (const [id, node] of nodes) node.toggleAttribute('data-workspace-selected', id === selected);
+    for (const [id, node] of nodes) {
+      node.toggleAttribute('data-workspace-selected', id === selected);
+      node.toggleAttribute('data-workspace-target', id === workTarget);
+      node.toggleAttribute('data-workspace-reference', references.has(id));
+    }
+    const query = search.value.trim().normalize('NFC').toLowerCase();
+    let shown = 0;
     for (const row of navigation.querySelectorAll('[data-choice-key]')) {
+      const frame = frames.get(row.dataset.choiceKey);
+      if (!frame) continue;
+      row.hidden = Boolean((group.value && frame.surface !== group.value) ||
+        (query && ![frame.title, frame.surface, frame.device].some(value => value.normalize('NFC').toLowerCase().includes(query))) ||
+        (missing.checked && (frame.policyIds.length || ['정책 연결', '정책 승인', '검수 통과'].includes(draftTags[frame.id]))));
+      if (!row.hidden) shown++;
       const active = row.dataset.choiceKey === selected;
       row.toggleAttribute('data-workspace-current', active);
       row.querySelector('button')?.setAttribute('aria-pressed', String(active));
     }
+    results.textContent = shown ? shown + '개 화면' : '조건에 맞는 화면이 없습니다.';
   }
 
   function select(id, fit = false) {
@@ -138,7 +232,8 @@
     overview = false;
     refreshSelection();
     notify('board:selected', { id });
-    if (fit) focus(id);
+    showImage(nodes.get(id));
+    if (fit || !firstVisible) focus(id, true);
   }
 
   function endPreview() {
@@ -207,7 +302,7 @@
       ...frame, policies: frame.policyIds.map(id => {
         const rule = policies.get(id);
         return {
-          id, title: rule.title, markdown: rule.markdown,
+          id, title: rule.title, markdown: rule.markdown, status: rule.status, source: rule.source,
           scenarios: rule.scenarios.filter(scenario => scenario.frameId === frame.id)
             .map(({ id, title }) => ({ id, title })),
         };
@@ -219,7 +314,7 @@
   function refreshTags() {
     for (const [id, node] of nodes) {
       const label = node.querySelector('.artboard-text span');
-      if (label) label.dataset.policyState = draftTags[id] ?? '';
+      if (label) label.dataset.policyState = statusFor(frames.get(id));
     }
   }
 
@@ -289,7 +384,10 @@
     notify('board:compact', { compact: compact.matches });
     if (compact.matches) {
       overview = false;
-      requestAnimationFrame(() => focus(selected));
+      focus(selected, true);
+    } else if (frames.size > 15) {
+      overview = false;
+      focus(selected, true);
     } else overviewMode();
     refreshSelection();
   }
@@ -310,14 +408,27 @@
     switch (action?.type) {
       case 'workspace:ping': publish(); break;
       case 'workspace:focus': focus(selected, true); break;
+      case 'workspace:show-screen': select(action.id, true); break;
       case 'workspace:all': overviewMode(); break;
       case 'workspace:zoom': byId(action.increment > 0 ? 'canvas-zoom-in' : 'canvas-zoom-out')?.click(); break;
       case 'workspace:screens': requestNavigation(); break;
       case 'workspace:example': startOriginal(action.id, action.scenario); break;
       case 'workspace:run': startReview(action.run, action.sample); break;
-      case 'workspace:state': draftTags = action.tags; refreshTags(); break;
+      case 'workspace:state': draftTags = action.tags; refreshTags(); refreshSelection(); break;
+      case 'workspace:context':
+        workTarget = action.target;
+        references = new Set(action.references);
+        refreshSelection();
+        break;
     }
   });
+  showImage(nodes.get(selected));
+  new MutationObserver(updateImages).observe(world, { attributes: true, attributeFilter: ['style'] });
+  new ResizeObserver(() => {
+    if (firstVisible && !overview) focus(selected, true);
+    updateImages();
+  }).observe(viewport);
+  refreshTags();
   setup();
   publish();
 })();

@@ -3,13 +3,20 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.13" },
+  "workspaces": ["apps/*", "packages/*"],
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
+    "build": "npm run build --workspace @policy-canvas/web",
+    "typecheck": "npm run typecheck --workspace @policy-canvas/web",
     "start": "node server.mjs",
     "import:chat": "node scripts/import-chat.mjs",
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "import:agent": "node scripts/import-agent-screens.mjs"
   },
   "dependencies": {
+    "@policy-canvas/contracts": "0.1.0",
     "@cucumber/gherkin": "42.0.1",
     "@cucumber/messages": "34.2.1"
   }
