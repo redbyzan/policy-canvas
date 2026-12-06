@@ -3,6 +3,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isReviewFrameId, parseReviewResponse } from '@policy-canvas/contracts';
 import { createCodexConnector } from './lib/codex.mjs';
 import { buildPrompt, contract, documentDraftFrom, documentInteraction, draftFrom, hash } from './lib/policy.mjs';
 import { screenGallery } from './lib/screen-gallery.mjs';
@@ -12,6 +13,7 @@ import { frameScript, isolatedStorage } from './lib/frame.mjs';
 const port = Number(process.env.POLICY_CANVAS_PORT || 18473);
 const origin = 'http://127.0.0.1:' + port;
 const publicRoot = fileURLToPath(new URL('./public/', import.meta.url));
+const reviewRoot = fileURLToPath(new URL('./apps/web/dist/', import.meta.url));
 const defaultProjectRoot = fileURLToPath(new URL('./.local/project/', import.meta.url));
 const projectRoot = resolve(process.env.POLICY_CANVAS_PROJECT || defaultProjectRoot);
 const stateDirectory = resolve(process.env.POLICY_CANVAS_STATE || fileURLToPath(new URL('./.local/state/', import.meta.url)));
@@ -163,6 +165,9 @@ async function json(req) {
 const staticFiles = new Map([
   ['/', ['index.html', 'text/html']], ['/app.js', ['app.js', 'text/javascript']],
   ['/styles.css', ['styles.css', 'text/css']],
+  ['/review-pilot', ['index.html', 'text/html', reviewRoot]],
+  ['/review-pilot-assets/main.js', ['review-pilot-assets/main.js', 'text/javascript', reviewRoot]],
+  ['/review-pilot-assets/main.css', ['review-pilot-assets/main.css', 'text/css', reviewRoot]],
 ]);
 
 createServer(async (req, res) => {
@@ -177,10 +182,18 @@ createServer(async (req, res) => {
       return res.end();
     }
     if (req.method === 'GET' && staticFiles.has(url.pathname)) {
-      const [file, type] = staticFiles.get(url.pathname);
+      const [file, type, directory = publicRoot] = staticFiles.get(url.pathname);
+      let content;
+      try { content = readFileSync(resolve(directory, file)); }
+      catch (error) {
+        if (directory === reviewRoot && error.code === 'ENOENT') {
+          reject('읽기 전용 검토 패널을 먼저 빌드해 주세요.', 404);
+        }
+        throw error;
+      }
       res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
       res.writeHead(200, { 'Content-Type': type + '; charset=utf-8' });
-      return res.end(readFileSync(resolve(publicRoot, file)));
+      return res.end(content);
     }
     if (req.method === 'GET' && url.pathname.startsWith('/agent-screens/')) {
       const image = screenImages.get(url.pathname.slice('/agent-screens/'.length));
@@ -229,6 +242,18 @@ createServer(async (req, res) => {
     }
     if (req.method === 'GET' && url.pathname === '/api/workspace') {
       return respond(res, 200, { state, project, requestKey, policies: [...policies.values()] });
+    }
+    if (req.method === 'GET' && url.pathname === '/api/review-pilot') {
+      const id = url.searchParams.get('screen');
+      if (!isReviewFrameId(id)) reject('검토할 화면 ID를 확인해 주세요.', 400);
+      const frame = screens.get(id);
+      if (!frame) reject('검토할 화면을 찾지 못했습니다.', 404);
+      const work = screenWork(id);
+      const draft = [work, work.active].find(record => record && currentApproval(record, id))?.draft;
+      return respond(res, 200, parseReviewResponse({
+        frame,
+        review: draft ? { title: draft.title, source: draft.source, digest: draft.digest, status: 'approved' } : null,
+      }));
     }
     if (req.method === 'GET' && url.pathname === '/api/models') {
       return respond(res, 200, await connector.detect(url.searchParams.get('refresh') === '1'));

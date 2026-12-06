@@ -23,6 +23,14 @@ Node.js 22.13 이상, ChatGPT 구독으로 로그인한 Codex CLI 또는 데스�
 
 초안이나 제품 빌드가 변경되면 현재 정책에 대한 승인·검수 요건을 다시 확인합니다. 브라우저의 확대·축소는 가운데 캔버스의 프레임에 적용합니다.
 
+## 읽기 전용 React 검토 시범
+
+`npm ci && npm run typecheck && npm run build`를 실행한 뒤 기존 `npm start`로 기동합니다. [모바일 AI FDE 검토 시범](http://127.0.0.1:18473/review-pilot?screen=agent-phone-thread-fde)에서 선택 화면의 승인 정보와 Gherkin 원문을 읽습니다. 수정 초안을 검토하는 동안에는 앞서 승인한 원문을 계속 표시합니다.
+
+시범은 Node 서버와 같은 출처의 `GET /api/review-pilot?screen=<frame-id>`를 사용합니다. 응답은 선택한 화면과 승인 원문 필드를 포함합니다. **기존 작업 화면으로 돌아가기**에서 같은 화면의 캔버스로 돌아가 편집·승인합니다. 기존 진입 주소 `/`는 별도 빌드 없이 이용합니다.
+
+`apps/web`은 React 화면, `packages/contracts`는 Node 서버와 브라우저의 읽기 응답 검증을 담당합니다. npm 워크스페이스와 루트 잠금 파일을 사용합니다.
+
 ## 로컬 시범의 범위
 
 - 서버가 루프백 주소에 바인딩된 단일 사용자 시범입니다. 저장은 Mac의 `.local/state/`에서 이루어집니다. 분리 검수에는 `POLICY_CANVAS_STATE`와 `POLICY_CANVAS_PORT`를 지정합니다.

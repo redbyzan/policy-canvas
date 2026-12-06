@@ -61,6 +61,9 @@ test('HTTP에서 승인 전에 프레임 생성과 검수를 차단하고 개발
       assert.equal((await send(action)).status, 409, action);
     }
     assert.equal((await send('issue')).status, 404);
+    assert.equal((await send('review-pilot?screen=target')).status, 404);
+    assert.equal((await fetch(origin + '/api/review-pilot?screen=__proto__')).status, 400);
+    assert.equal((await fetch(origin + '/api/review-pilot?screen=missing')).status, 404);
     assert.equal((await send('review', { frameId: '__proto__' })).status, 409);
     assert.equal((await send('review', {}, 'https://example.test')).status, 403);
     const spoofed = await new Promise((resolve, reject) => get(origin + '/api/workspace', {
@@ -74,7 +77,7 @@ test('HTTP에서 승인 전에 프레임 생성과 검수를 차단하고 개발
 });
 
 test('기존 원문을 재사용하고 확인한 초안만 승인하며, 수정 중 기존 승인본을 보존한다', { timeout: 10000 }, async () => {
-  await withServer(async ({ send, workspace, getWorkspace, state }) => {
+  await withServer(async ({ send, origin, workspace, getWorkspace, state }) => {
     const policy = workspace.policies[0];
     const input = { title: '채팅 최신 응답', scenario: '이전 메시지를 읽는 중 새 응답이 도착한다',
       given: '사용자가 이전 메시지를 읽고 있다', when: '같은 대화에 응답이 도착한다',
@@ -84,6 +87,14 @@ test('기존 원문을 재사용하고 확인한 초안만 승인하며, 수정 
       assert.equal(response.status, 200, action);
       return response.json();
     };
+    const readPilot = async (id = 'target') => {
+      const response = await fetch(origin + '/api/review-pilot?screen=' + id);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      return response.json();
+    };
+    const emptyPilot = { frame: { id: 'target', title: '모바일 AI FDE' }, review: null };
+    assert.deepEqual(await readPilot(), emptyPilot);
     assert.equal((await send('link-policy', { policyId: policy.id, digest: 'bad' })).status, 409);
     let snapshot = await valid('link-policy', { policyId: policy.id, digest: policy.digest });
     assert.equal(snapshot.screens.target.links[0].markdown, policy.markdown);
@@ -92,6 +103,7 @@ test('기존 원문을 재사용하고 확인한 초안만 승인하며, 수정 
     assert.equal((await send('dialogue', { revision: snapshot.revision, references: ['target'], intent: 'chat', text: '검수' })).status, 422);
     snapshot = await valid('draft', { revision: snapshot.revision, input });
     const draft = snapshot.screens.target.draft;
+    assert.deepEqual(await readPilot(), emptyPilot);
     const revision = snapshot.revision;
     const digest = draft.digest;
     assert.equal((await send('approve', { revision, digest })).status, 409);
@@ -102,9 +114,14 @@ test('기존 원문을 재사용하고 확인한 초안만 승인하며, 수정 
     assert.equal((await send('approve', { revision: snapshot.revision, digest: replacement, inspection: inspection.inspection })).status, 409);
     const reviewed = await valid('inspect-draft', { revision: snapshot.revision, digest: replacement });
     snapshot = await valid('approve', { revision: snapshot.revision, digest: replacement, inspection: reviewed.inspection });
+    const approvedPilot = { frame: emptyPilot.frame, review: { title: input.title,
+      source: reviewed.source, digest: replacement, status: 'approved' } };
+    assert.deepEqual(await readPilot(), approvedPilot);
+    assert.deepEqual(await readPilot('reference'), { frame: { id: 'reference', title: '일반 챗봇' }, review: null });
     snapshot = await valid('draft', { revision: snapshot.revision, input });
     assert.equal(snapshot.screens.target.active.draft.digest, replacement);
     assert.equal(snapshot.screens.target.approved, null);
+    assert.deepEqual(await readPilot(), approvedPilot);
     assert.deepEqual((await getWorkspace()).state, JSON.parse(await readFile(join(state, 'workspace.json'), 'utf8')));
   });
 });

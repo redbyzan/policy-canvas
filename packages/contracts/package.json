@@ -1,0 +1,10 @@
+{
+  "name": "@policy-canvas/contracts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "types": "./review.d.mts",
+    "default": "./review.mjs"
+  }
+}
