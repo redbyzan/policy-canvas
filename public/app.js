@@ -1,4 +1,4 @@
-import { isSuggestionKey, isVirtualSpace, supportsSpaceAcceptance } from './composer-suggestion.js';
+import { isSuggestionKey, isVirtualSpace, suggestedComposerText, supportsSpaceAcceptance } from './composer-suggestion.js';
 
 const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(element => [element.id, element]));
 const board = ui['board-frame'];
@@ -169,9 +169,8 @@ function composerSuggestion() {
   if (tab !== 'ai' || busy || reviewFrame || ui.message.value) return;
   const id = policyTarget();
   const history = work(id).history;
-  const last = history.at(-1);
-  if (last?.role === 'assistant' && last.followUp && acceptedSuggestions.get(id) !== history.length) {
-    return last.followUp;
+  if (acceptedSuggestions.get(id) !== history.length) {
+    return suggestedComposerText(frames.get(id), history);
   }
 }
 
@@ -541,8 +540,15 @@ ui['properties-toggle'].addEventListener('click', () => {
   else setProperties(!workspace.hasAttribute('data-properties'));
 });
 ui['properties-close'].addEventListener('click', () => setProperties(false));
+function openDialogue() {
+  openTab('ai');
+  if (!ui.talk.hidden && !allowSpaceForSuggestion && !matchMedia('(pointer: coarse)').matches) {
+    ui.message.focus({ preventScroll: true });
+  }
+}
+
 ui['ai-toggle'].addEventListener('click', () => {
-  if (ui['ai-toggle'].getAttribute('aria-expanded') !== 'true') return openTab('ai');
+  if (ui['ai-toggle'].getAttribute('aria-expanded') !== 'true') return openDialogue();
   if (document.body.hasAttribute('data-compact')) setProperties(false);
   else openTab('screen', false);
 });
@@ -660,7 +666,9 @@ ui['write-with-ai'].addEventListener('click', () => {
   openTab('ai');
   ui.message.focus({ preventScroll: true });
 });
-for (const panel of panels) ui['tab-' + panel].addEventListener('click', () => openTab(panel));
+for (const panel of panels) {
+  ui['tab-' + panel].addEventListener('click', () => panel === 'ai' ? openDialogue() : openTab(panel));
+}
 
 function runExample(scenario, id = selected) {
   if (!scenario || busy) return;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildPrompt, normalizeFollowUp } from '../lib/policy.mjs';
-import { isSuggestionKey, isVirtualSpace, supportsSpaceAcceptance } from '../public/composer-suggestion.js';
+import { isSuggestionKey, isVirtualSpace, suggestedComposerText, supportsSpaceAcceptance } from '../public/composer-suggestion.js';
 
 test('제안을 받는 키와 한글 조합 입력을 구분한다', () => {
   for (const key of ['Tab', 'ArrowRight']) {
@@ -32,4 +32,14 @@ test('한 줄 후속 제안을 검증하고 수락 전 제안을 다음 대화 �
     'chat', undefined, { title: '챗봇', surface: '챗봇' }, true);
   assert.match(prompt, /확정한 원문/);
   assert.doesNotMatch(prompt, /전송되지 않은 제안/);
+});
+
+test('첫 AI 대화의 빈 입력창에 작업 화면별 시작 문장을 안내한다', () => {
+  const frame = { title: '챗봇 대화' };
+  assert.match(suggestedComposerText(frame, []), /챗봇 대화.*먼저 확인할 질문/);
+  assert.match(suggestedComposerText({ title: 'AI FDE 대화' }, []), /AI FDE 대화/);
+  assert.equal(suggestedComposerText(undefined, []), undefined);
+  assert.equal(suggestedComposerText(frame, [{ role: 'assistant', followUp: '첫 번째 조건을 정리해 주세요.' }]),
+    '첫 번째 조건을 정리해 주세요.');
+  assert.equal(suggestedComposerText(frame, [{ role: 'assistant', text: '합의했습니다.' }]), undefined);
 });
