@@ -2,6 +2,37 @@
 
 정책 대화, 승인한 Gherkin 원문, 실행 가능한 제품 프레임을 연결하는 독립 웹 제품입니다. 첫 시범은 이 Mac에서 실행하는 단일 PM 작업 공간과 일반 챗봇의 질문·응답 시나리오를 제공합니다.
 
+## 프로젝트 설치형 시범
+
+개발자가 제품 저장소에 한 번 연결합니다. PM은 브라우저에서 화면을 선택해 정책을 작성하고, 화면·Gherkin 원문을 검토한 뒤 개발 요청 파일을 내려받습니다.
+
+정책 캔버스 소스에서 `npm ci` 후 `npm pack`으로 로컬 패키지를 만듭니다. 처음 연결할 U NAD Agent 화면은 아래 **Mac 시범 실행**의 가져오기 단계에서 생성한 빌드를 사용합니다. 제품 저장소에 화면 빌드 폴더를 따로 복사한 뒤 프로젝트 루트에서 실행합니다.
+
+```sh
+npm install --save-dev /path/to/policy-canvas-0.1.0.tgz
+npm exec -- policy-canvas init --project-build .policy-canvas/build --port 18479
+npm exec -- policy-canvas dev
+```
+
+PM은 개발자가 준비한 실행 기기의 브라우저에서 로컬 주소를 엽니다. **정책 → Gherkin 원문 확인 → 이 버전 승인 → 개발 요청 내려받기** 순서로 진행합니다. 다운로드에는 승인한 원문, 지문, 화면 ID, 빌드 커밋, 프로토타입 정보가 들어갑니다. 팀은 다운로드의 `gherkin` 값을 프로젝트 정책 파일에 반영하고 기존 PR에서 검토합니다. 로컬 대화와 승인 작업 상태는 `.policy-canvas/state/`에 저장합니다.
+
+### 정책 검증 연결
+
+`.policy-canvas/config.json`의 `scenarioBindings`에 정책 파일 경로와 시나리오 이름을 `::`로 연결한 키를 등록합니다. 값은 제품 저장소에 이미 등록한 npm 스크립트 이름입니다.
+
+```json
+{
+  "scenarioBindings": {
+    "policies/chat/conversation.feature::질문을 먼저 표시하고 같은 대화의 답변을 이어 표시한다": "test:chat-reply-order"
+  },
+  "removalBindings": {}
+}
+```
+
+CI는 비교 기준 브랜치를 가져온 뒤 `npm exec -- policy-canvas check --base origin/main`을 실행합니다. 검사는 변경된 정책을 구문 분석하고 연결한 npm 스크립트에 정책 파일 경로와 시나리오 이름을 전달합니다. 삭제한 정책은 `removalBindings`에 경로와 제거 확인 스크립트를 등록합니다. CI 실행에는 모델 연결이 필요하지 않습니다. Gherkin 단계의 실제 동작 확인은 프로젝트 테스트가 담당합니다.
+
+시범 패키지는 제품 화면 빌드 및 HTML Review Bridge의 별도 번들을 포함하지 않습니다. 제품 빌드 파일과 로컬 작업 상태는 제품 저장소의 배포 정책에 따라 관리합니다.
+
 ## Mac 시범 실행
 
 Node.js 22.13 이상, ChatGPT 구독으로 로그인한 Codex CLI 또는 데스크톱 앱과 제품 화면 소스의 읽기 권한이 필요합니다. 이 비공개 코드 저장소는 Codex의 `unad` 로컬 프로젝트 안에 `policy-canvas/`로 둡니다.

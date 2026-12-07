@@ -11,6 +11,22 @@
   "engines": {
     "node": ">=22.13"
   },
+  "bin": {
+    "policy-canvas": "scripts/policy-canvas.mjs"
+  },
+  "files": [
+    "server.mjs",
+    "scripts/policy-canvas.mjs",
+    "lib/",
+    "!lib/review-bridge-client.mjs",
+    "public/",
+    "apps/api/dist/",
+    "apps/web/dist/",
+    "packages/contracts/review.mjs",
+    "pilot/pm-review.feature",
+    "third-party/",
+    "README.md"
+  ],
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "build:cached": "turbo run build --cache=local:rw --no-update-notifier",
@@ -20,11 +36,13 @@
     "pretest": "npm run build --workspace @policy-canvas/api",
     "test": "node --test test/*.test.mjs",
     "import:agent": "node scripts/import-agent-screens.mjs",
-    "import:canvas": "node scripts/import-policy-canvas.mjs"
+    "import:canvas": "node scripts/import-policy-canvas.mjs",
+    "prepack": "npm run build"
   },
   "dependencies": {
     "@cucumber/gherkin": "42.0.1",
-    "@cucumber/messages": "34.2.1"
+    "@cucumber/messages": "34.2.1",
+    "express": "^5.1.0"
   },
   "devDependencies": {
     "turbo": "2.11.13"

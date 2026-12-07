@@ -1168,6 +1168,8 @@ function renderWork() {
   historyLink.href = '/p/' + (projectPath.split('/')[2] || 'unad-agent') + '/settings#project-approvals';
   ui.approve.hidden = !valid || confirmed || editing;
   ui.approve.disabled = busy || !inspected;
+  ui['download-request'].hidden = !confirmed;
+  ui['download-request'].disabled = busy;
   ui['spec-components'].replaceChildren();
   const specifications = new Map((project?.components ?? []).filter(entry => entry.frames.includes(selected))
     .map(entry => [entry.title, entry.catalog]));
@@ -1664,6 +1666,24 @@ function approveDraft(frameId) {
 
 ui.approve.addEventListener('click', () => approveDraft(policyTarget()));
 ui['ai-approve'].addEventListener('click', () => approveDraft(dialogueTarget()));
+
+ui['download-request'].addEventListener('click', () => {
+  const frameId = policyTarget();
+  const draft = work(frameId).draft;
+  if (!draft || !approved(frameId)) return;
+  void perform('승인된 개발 요청 파일을 만들고 있습니다.', async () => {
+    const output = await request('/api/export-request', { digest: draft.digest, frameId });
+    const url = URL.createObjectURL(new Blob([JSON.stringify(output, null, 2) + '\n'], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'development-request-' + frameId + '-' + draft.digest.slice(0, 8) + '.json';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    notice('승인된 개발 요청 파일을 내려받았습니다.');
+  });
+});
 
 ui.review.addEventListener('click', () => {
   const frameId = selected;

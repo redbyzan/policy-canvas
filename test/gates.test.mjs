@@ -87,9 +87,9 @@ async function withServer(run, { multiple = false, editable = false, configure =
   }
 }
 
-test('HTTP에서 승인 전에 프레임 생성과 검수를 차단하고 개발 요청 라우트를 제공하지 않는다', { timeout: 10000 }, async () => {
+test('HTTP에서 승인 전에 프레임 생성과 검수, 개발 요청 내려받기를 차단한다', { timeout: 10000 }, async () => {
   await withServer(async ({ send, origin }) => {
-    for (const action of ['approve', 'run', 'review']) {
+    for (const action of ['approve', 'run', 'review', 'export-request']) {
       assert.equal((await send(action)).status, 409, action);
     }
     const frame = await fetch(origin + '/frame');
@@ -158,9 +158,27 @@ test('기존 원문을 재사용하고 확인한 초안만 승인하며, 수정 
       source: reviewed.source, digest: replacement, status: 'approved' } };
     assert.deepEqual(await readPilot(), approvedPilot);
     assert.deepEqual(await readPilot('reference'), { frame: { id: 'reference', title: '일반 챗봇' }, review: null });
+    assert.equal((await send('export-request', { revision: snapshot.revision, digest: 'stale' })).status, 409);
+    assert.equal((await send('export-request', { revision: snapshot.revision - 1, digest: replacement })).status, 409);
+    assert.equal((await send('export-request', { revision: snapshot.revision, digest: replacement }, 'https://example.test')).status, 403);
+    const bundle = await valid('export-request', { revision: snapshot.revision, digest: replacement });
+    assert.deepEqual(bundle, {
+      formatVersion: 1,
+      project: { id: 'unad-agent', name: 'U NAD Agent' },
+      screen: { id: 'target', title: '모바일 AI FDE', surface: 'AI FDE' },
+      build: { commit: 'a'.repeat(40), artifact: draft.manifest.artifact },
+      title: input.title,
+      gherkin: reviewed.source,
+      digest: replacement,
+      sourceSha256: hash(reviewed.source),
+      approvedAt: snapshot.screens.target.approved.at,
+      prototype: { interaction: 'document-review',
+        linkedPolicies: [{ id: 'chat-scroll', title: '채팅 읽기 위치', scenarios: [] }] },
+    });
     snapshot = await valid('draft', { revision: snapshot.revision, input });
     assert.equal(snapshot.screens.target.active.draft.digest, replacement);
     assert.equal(snapshot.screens.target.approved, null);
+    assert.equal((await send('export-request', { revision: snapshot.revision, digest: replacement })).status, 409);
     assert.deepEqual(await readPilot(), approvedPilot);
     assert.deepEqual((await getWorkspace()).state, JSON.parse(await readFile(join(state, 'workspace.json'), 'utf8')));
   });
