@@ -17,6 +17,7 @@ let messageGuide = defaultMessageGuide;
 let composing = false;
 const historyPositions = new Map();
 const dialogueErrors = new Map();
+const unreadResponses = new Set();
 const policies = new Map();
 const referenceFrames = new Map();
 const revisionBases = new Map();
@@ -145,25 +146,51 @@ function restoreHistoryPosition() {
 }
 
 function renderHistory() {
-  const { history } = work();
-  if (!history.length) {
+  const id = policyTarget();
+  const { history } = work(id);
+  const pending = dialoguePending?.frameId === id ? dialoguePending.text : undefined;
+  const failure = dialogueErrors.get(id)?.unrestoredText;
+  const messages = [...history];
+  if (failure) messages.push({ role: 'user', text: failure, failed: true });
+  if (pending) messages.push({ role: 'user', text: pending, pending: true });
+  if (!messages.length) {
     const intro = document.createElement('p');
     intro.className = 'intro';
     intro.textContent = '어떤 상황에서 어떤 동작을 해야 하는지 알려 주세요.';
     ui.transcript.replaceChildren(intro);
     return;
   }
-  ui.transcript.replaceChildren(...history.map(item => {
+  ui.transcript.replaceChildren(...messages.map(item => {
     const message = document.createElement('article');
     message.dataset.role = item.role;
-    const label = document.createElement('b');
-    label.textContent = item.role === 'user' ? '나' : 'Codex · ' + item.model;
+    message.toggleAttribute('data-pending', Boolean(item.pending));
+    if (item.role === 'user') message.setAttribute('aria-label', '보낸 메시지');
+    if (item.failed || item.role === 'assistant') {
+      const label = document.createElement('b');
+      label.textContent = item.failed ? '응답 확인 실패' : 'Codex · ' + item.model;
+      message.append(label);
+    }
     const content = document.createElement('p');
     content.textContent = item.text;
-    message.append(label, content);
+    message.append(content);
     return message;
   }));
 }
+
+function renderLatestResponse() {
+  ui['latest-response'].hidden = !unreadResponses.has(policyTarget());
+}
+
+ui.history.addEventListener('scroll', () => {
+  if (historyAtEnd() && unreadResponses.delete(policyTarget())) renderLatestResponse();
+}, { passive: true });
+ui['latest-response'].addEventListener('click', () => {
+  const id = policyTarget();
+  unreadResponses.delete(id);
+  historyPositions.set(id, null);
+  restoreHistoryPosition();
+  renderLatestResponse();
+});
 
 function composerSuggestion() {
   if (tab !== 'ai' || busy || reviewFrame || ui.message.value) return;
@@ -206,7 +233,8 @@ function renderComposer() {
     ? (allowSpaceForSuggestion ? '제안 입력 · 스페이스' : '제안 입력 · Tab 또는 →') : '';
   ui['ai-progress'].hidden = !pending && !error;
   ui['ai-progress'].classList.toggle('error', Boolean(error));
-  ui['ai-progress'].textContent = error || (pending?.intent === 'propose' ? 'Gherkin 초안을 작성하고 있습니다.' : 'Codex가 답변하고 있습니다.');
+  ui['ai-progress'].textContent = error?.message || (pending?.intent === 'propose' ? 'Gherkin 초안을 작성하고 있습니다.' : 'Codex가 답변하고 있습니다.');
+  renderLatestResponse();
   ui['talk-propose'].hidden = record.history.at(-1)?.draftReady !== true;
   ui['talk-propose'].disabled = busy || !ready || !frame;
   ui['talk-propose'].textContent = draft ? '수정 초안 작성' : 'Gherkin 초안 작성';
@@ -681,30 +709,43 @@ ui['run-example'].addEventListener('click', () => runExample(ui.scenario.value))
 function sendDialogue(intent) {
   const frameId = policyTarget();
   const model = ui.model.value;
-  const text = intent === 'chat' ? ui.message.value.trim() : '';
+  const draft = intent === 'chat' ? ui.message.value : '';
+  const text = draft.trim();
   if (busy || !ready || !frameId || (intent === 'chat' && !text)) return;
-  dialoguePending = { frameId, intent };
+  dialoguePending = { frameId, intent, text };
   dialogueErrors.delete(frameId);
-  saveHistoryPosition();
+  if (intent === 'chat') {
+    messageDrafts.delete(frameId);
+    ui.message.value = '';
+    unreadResponses.delete(frameId);
+    historyPositions.set(frameId, null);
+    renderHistory();
+  } else saveHistoryPosition();
   void perform('', async () => {
     restoreHistoryPosition();
     try {
       state = await request('/api/dialogue', { text, intent, model, frameId, references: referenceFrames.get(frameId),
         basePolicyId: revisionBases.get(frameId)?.id });
-      if (intent === 'chat' && (messageDrafts.get(frameId) ?? '').trim() === text) messageDrafts.delete(frameId);
-      if (policyTarget() === frameId) {
-        if (intent === 'chat') ui.message.value = messageDrafts.get(frameId) ?? '';
-        if (intent === 'propose' && work().draft) {
-          editingFrame = undefined;
-          reviewMode = 'changes';
-        }
-        renderHistory();
+      if (policyTarget() === frameId && tab === 'ai') saveHistoryPosition();
+      if (intent === 'chat' && historyPositions.get(frameId) != null) unreadResponses.add(frameId);
+      if (policyTarget() === frameId && intent === 'propose' && work().draft) {
+        editingFrame = undefined;
+        reviewMode = 'changes';
       }
     } catch (error) {
-      dialogueErrors.set(frameId, error.message);
+      if (policyTarget() === frameId && tab === 'ai') saveHistoryPosition();
+      const unrestoredText = draft && messageDrafts.get(frameId) ? draft : '';
+      if (draft && !unrestoredText) {
+        messageDrafts.set(frameId, draft);
+        if (policyTarget() === frameId) ui.message.value = draft;
+      }
+      dialogueErrors.set(frameId, { message: error.message, unrestoredText });
     } finally {
       dialoguePending = undefined;
-      if (policyTarget() === frameId) restoreHistoryPosition();
+      if (policyTarget() === frameId && tab === 'ai') {
+        renderHistory();
+        restoreHistoryPosition();
+      }
     }
   });
 }

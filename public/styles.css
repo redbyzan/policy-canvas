@@ -76,7 +76,7 @@ summary { cursor: pointer; font-size: 12px; padding: 5px; }
 .ai-transcript article { padding: 8px 10px; line-height: 1.6; font-size: 14px; overflow-wrap: anywhere; }
 .ai-transcript article[data-role="user"] { width: fit-content; max-width: 90%; justify-self: end; background: var(--surface); border-radius: 6px; }
 .ai-transcript b { color: var(--muted); font-size: 11px; }
-.ai-transcript p { white-space: pre-line; }
+.ai-transcript p { white-space: pre-wrap; }
 .ai-progress { color: var(--muted); font-size: 13px; line-height: 1.5; }
 .ai-progress.error { color: var(--alert); }
 #talk-propose { align-self: flex-start; }
@@ -99,6 +99,7 @@ summary { cursor: pointer; font-size: 12px; padding: 5px; }
 .ai-target { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 7px; font-size: 12px; color: var(--muted); min-width: 0; }
 .ai-target strong { color: var(--accent); background: var(--tint); border-radius: 4px; padding: 3px 6px; overflow-wrap: anywhere; }
 .ai-composer textarea { min-height: 54px; max-height: 115px; }
+#latest-response { justify-self: end; color: var(--accent); }
 .ai-send-row { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
 .ai-send-row button { min-width: 70px; }
 .intro { color: var(--muted); font-size: 13px; line-height: 1.6; }
