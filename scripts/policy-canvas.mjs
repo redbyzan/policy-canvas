@@ -1,0 +1,263 @@
+#!/usr/bin/env node
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { AstBuilder, GherkinClassicTokenMatcher, Parser } from '@cucumber/gherkin';
+import { IdGenerator } from '@cucumber/messages';
+
+const packageRoot = fileURLToPath(new URL('..', import.meta.url));
+const configDirectory = '.policy-canvas';
+const configPath = resolve(configDirectory, 'config.json');
+const DEFAULT_DEV_PORT = 18479;
+const FEATURE_ENV = 'POLICY_CANVAS_FEATURE';
+const SCENARIO_ENV = 'POLICY_CANVAS_SCENARIO';
+
+function fail(message) {
+  process.stderr.write('policy-canvas: ' + message + '\n');
+  process.exit(1);
+}
+
+function parseArgs(argv) {
+  const command = argv[0];
+  const options = Object.create(null);
+  for (let index = 1; index < argv.length; index++) {
+    const argument = argv[index];
+    if (!argument.startsWith('--')) fail('알 수 없는 인자입니다: ' + argument);
+    const inline = argument.includes('=');
+    const key = inline ? argument.slice(2, argument.indexOf('=')) : argument.slice(2);
+    if (inline) { options[key] = argument.slice(argument.indexOf('=') + 1); continue; }
+    const value = argv[++index];
+    if (value === undefined || value.startsWith('--')) fail('--' + key + ' 값이 필요합니다.');
+    options[key] = value;
+  }
+  return { command, options };
+}
+
+function readConfig() {
+  safeRepoRelative(configDirectory + '/config.json', '설정');
+  if (!existsSync(configPath)) {
+    fail('설정이 없습니다. 먼저 `policy-canvas init`을 실행해 주세요.');
+  }
+  let config;
+  try { config = JSON.parse(readFileSync(configPath, 'utf8')); }
+  catch { fail(configPath + ' 파일을 해석하지 못했습니다.'); }
+  if (config?.version !== 1 || ![config.scenarioBindings, config.removalBindings].every(isRecord)) {
+    fail('설정의 버전과 정책 바인딩을 확인해 주세요.');
+  }
+  return config;
+}
+
+const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+function safeRepoRelative(value, label) {
+  if (typeof value !== 'string' || !value.trim() || isAbsolute(value)) fail(label + ' 경로는 저장소 상대 경로여야 합니다.');
+  const target = resolve(value);
+  const local = relative(process.cwd(), target);
+  if (local === '..' || local.startsWith('..' + sep) || isAbsolute(local)) fail(label + ' 경로가 저장소를 벗어납니다.');
+  const actual = existsSync(target) ? relative(realpathSync(process.cwd()), realpathSync(target)) : local;
+  if (actual === '..' || actual.startsWith('..' + sep) || isAbsolute(actual)) fail(label + ' 경로가 저장소를 벗어납니다.');
+  return value;
+}
+
+function readProjectPath(value) {
+  const build = safeRepoRelative(value, 'projectBuild');
+  if (!statSync(resolve(build, 'project.json'), { throwIfNoEntry: false })?.isFile()) {
+    fail('화면 빌드 폴더에 project.json이 필요합니다.');
+  }
+  return build;
+}
+
+function parsePort(value, fallback = DEFAULT_DEV_PORT) {
+  if (value === undefined) return fallback;
+  const port = Number(value);
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) fail('포트는 1024~65535 범위로 지정해 주세요.');
+  return port;
+}
+
+function commandInit(options) {
+  if (existsSync(configPath)) fail('이미 초기화되어 있습니다. 기존 .policy-canvas/config.json을 확인해 주세요.');
+  if (!options['project-build']) fail('--project-build <디렉터리>가 필요합니다.');
+  const build = readProjectPath(options['project-build']);
+  const policyRoot = safeRepoRelative(options['policy-root'] ?? 'policies', '--policy-root');
+  const config = {
+    version: 1,
+    port: parsePort(options.port),
+    projectBuild: build,
+    policyRoot,
+    scenarioBindings: {},
+    removalBindings: {},
+  };
+  safeRepoRelative(configDirectory, '설정');
+  mkdirSync(configDirectory, { recursive: true });
+  const ignore = resolve(safeRepoRelative(configDirectory + '/.gitignore', '제외 목록'));
+  const previous = existsSync(ignore) ? readFileSync(ignore, 'utf8') : '';
+  if (!previous.split(/\r?\n/).includes('state/')) {
+    writeFileSync(ignore, previous + (previous && !previous.endsWith('\n') ? '\n' : '') + 'state/\n');
+  }
+  writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n', { flag: 'wx' });
+  process.stdout.write('준비 완료: ' + configPath + '\n');
+  process.stdout.write('다음: 정책 시나리오를 scenarioBindings에 연결하고 `policy-canvas check --base <git-ref>` 를 실행하세요.\n');
+}
+
+function commandDev() {
+  const config = readConfig();
+  const port = parsePort(config.port);
+  const stateDirectory = resolve(safeRepoRelative(configDirectory + '/state', '상태'));
+  const projectBuild = readProjectPath(config.projectBuild);
+  const projects = resolve(stateDirectory, 'projects.json');
+  const sources = resolve(stateDirectory, 'project-sources.json');
+  mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
+  // The server treats an explicit registry path as required; seed empty ones on first run.
+  if (!existsSync(projects)) writeFileSync(projects, '[]\n');
+  if (!existsSync(sources)) writeFileSync(sources, '{}\n');
+  // Project-local isolation: drop inherited POLICY_CANVAS_* settings, then set our own.
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) if (key.startsWith('POLICY_CANVAS_')) delete env[key];
+  Object.assign(env, {
+    POLICY_CANVAS_PORT: String(port),
+    POLICY_CANVAS_STATE: stateDirectory,
+    POLICY_CANVAS_PROJECTS: projects,
+    POLICY_CANVAS_PROJECT: resolve(projectBuild),
+    POLICY_CANVAS_SOURCES: sources,
+  });
+  const child = spawn(process.execPath, [resolve(packageRoot, 'server.mjs')], { stdio: 'inherit', env });
+  const stop = () => child.kill('SIGTERM');
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+  child.on('exit', (code, signal) => process.exit(signal ? 0 : (code ?? 1)));
+}
+
+function git(args) {
+  const result = spawnSync('git', args, { encoding: 'utf8' });
+  if (result.status !== 0) fail('git 명령이 실패했습니다: git ' + args.join(' '));
+  return result.stdout;
+}
+
+function scenariosOf(path) {
+  safeRepoRelative(path, '정책');
+  let document;
+  try {
+    document = new Parser(new AstBuilder(IdGenerator.incrementing()), new GherkinClassicTokenMatcher())
+      .parse(readFileSync(path, 'utf8'));
+  } catch (error) {
+    fail(path + ' 파일의 Gherkin을 해석하지 못했습니다. (' + (error instanceof Error ? error.message : error) + ')');
+  }
+  const scenarios = [];
+  for (const child of document.feature?.children ?? []) {
+    if (child.scenario) scenarios.push(child.scenario.name.trim());
+    for (const nested of child.rule?.children ?? []) if (nested.scenario) scenarios.push(nested.scenario.name.trim());
+  }
+  return scenarios;
+}
+
+function consumerScripts() {
+  try { return JSON.parse(readFileSync('package.json', 'utf8')).scripts ?? {}; }
+  catch { fail('이 디렉터리에서 package.json을 찾지 못했습니다.'); }
+}
+
+function runBinding(script, feature, scenario) {
+  const env = { ...process.env, [FEATURE_ENV]: feature, [SCENARIO_ENV]: scenario ?? '' };
+  const args = ['run', script, '--', feature, ...(scenario === undefined ? [] : [scenario])];
+  const npmCli = process.env.npm_execpath;
+  const result = npmCli
+    ? spawnSync(process.execPath, [npmCli, ...args], { stdio: 'inherit', env })
+    : spawnSync('npm', args, { stdio: 'inherit', env });
+  return result.status === 0;
+}
+
+function commandCheck(options) {
+  const base = options.base;
+  if (!base) fail('--base <git-ref> 가 필요합니다.');
+  const config = readConfig();
+  const policyRoot = safeRepoRelative(config.policyRoot ?? 'policies', 'policyRoot');
+  const { scenarioBindings, removalBindings } = config;
+  const scripts = consumerScripts();
+
+  const baseCommit = git(['rev-parse', '--verify', '--end-of-options', base + '^{commit}']).trim();
+  const forkPoint = git(['merge-base', 'HEAD', baseCommit]).trim();
+  const paths = git(['diff', '--relative', '--name-status', '-z', '--no-renames', forkPoint, '--', policyRoot]).split('\0');
+  const changed = new Map();
+  for (let index = 0; index + 1 < paths.length; index += 2) {
+    const [status, path] = [paths[index], paths[index + 1]];
+    if (path.endsWith('.feature')) changed.set(path, status === 'D' ? 'deleted' : 'present');
+  }
+  for (const line of git(['ls-files', '--others', '--exclude-standard', '-z', '--', policyRoot]).split('\0')) {
+    if (line.endsWith('.feature')) changed.set(line, 'present');
+  }
+  if (!changed.size) {
+    process.stdout.write('변경된 정책 파일이 없습니다.\n');
+    return;
+  }
+
+  const failures = [];
+  const queue = [];
+  const verifyScript = (script, label) => {
+    if (typeof script !== 'string' || !script.trim() || script.startsWith('-') || !Object.hasOwn(scripts, script)) {
+      failures.push(label + ': 실행 가능한 npm 스크립트 바인딩이 없습니다. (' + JSON.stringify(script) + ')');
+      return false;
+    }
+    return true;
+  };
+
+  const currentBindings = new Set();
+  for (const [feature, state] of [...changed].sort(([a], [b]) => a.localeCompare(b))) {
+    if (state === 'deleted' || !existsSync(feature)) {
+      const script = removalBindings[feature];
+      if (script === undefined) {
+        failures.push(feature + ': 삭제된 정책입니다. removalBindings에 제거 확인 스크립트를 명시해 주세요.');
+        continue;
+      }
+      if (verifyScript(script, feature + ' (삭제 확인)')) queue.push({ script, feature });
+      continue;
+    }
+    const scenarios = scenariosOf(feature);
+    const duplicates = scenarios.filter((name, index) => scenarios.indexOf(name) !== index);
+    if (duplicates.length) failures.push(feature + ': 시나리오 이름이 중복됩니다. (' + [...new Set(duplicates)].join(', ') + ')');
+    if (!scenarios.length) failures.push(feature + ': 확인할 시나리오가 없습니다.');
+    for (const scenario of new Set(scenarios)) {
+      const key = feature + '::' + scenario;
+      currentBindings.add(key);
+      const script = scenarioBindings[key];
+      const label = key;
+      if (script === undefined) { failures.push(label + ': 시나리오 바인딩이 없습니다.'); continue; }
+      if (verifyScript(script, label)) queue.push({ script, feature, scenario });
+    }
+  }
+
+  // Stale bindings: configured keys that reference this change set but no longer resolve.
+  for (const key of Object.keys(scenarioBindings)) {
+    const separator = key.indexOf('.feature::');
+    const feature = separator < 0 ? '' : key.slice(0, separator + '.feature'.length);
+    if (changed.has(feature) && !currentBindings.has(key)) {
+      failures.push(key + ': 더 이상 존재하지 않는 시나리오를 가리키는 오래된 바인딩입니다.');
+    }
+  }
+  for (const feature of Object.keys(removalBindings)) {
+    if (changed.has(feature) && changed.get(feature) !== 'deleted') {
+      failures.push(feature + ': 존재하는 정책에 대한 삭제 확인 바인딩은 제거해 주세요.');
+    }
+  }
+
+  if (failures.length) {
+    for (const failure of failures) process.stderr.write('policy-canvas: ' + failure + '\n');
+    process.exit(1);
+  }
+
+  let failed = false;
+  for (const item of queue) {
+    process.stdout.write('실행: ' + item.script + ' (' + item.feature + (item.scenario ? ' :: ' + item.scenario : '') + ')\n');
+    if (!runBinding(item.script, item.feature, item.scenario)) {
+      process.stderr.write('policy-canvas: ' + item.script + ' 실행이 실패했습니다.\n');
+      failed = true;
+    }
+  }
+  if (failed) process.exit(1);
+  process.stdout.write('정책 확인을 통과했습니다. (' + queue.length + ' 바인딩)\n');
+}
+
+const { command, options } = parseArgs(process.argv.slice(2));
+if (command === 'init') commandInit(options);
+else if (command === 'dev') commandDev();
+else if (command === 'check') commandCheck(options);
+else fail('사용법: policy-canvas <init|dev|check> [옵션]');

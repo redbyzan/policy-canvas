@@ -6,7 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isReviewFrameId, parseReviewResponse } from '@policy-canvas/contracts';
+import { isReviewFrameId, parseReviewResponse } from '../../../packages/contracts/review.mjs';
 import { createCodexConnector } from '../../../lib/codex.mjs';
 import { designBaselineValue, designEditRules, designPropertyLabel, isComposerSpacing, matchesDesignArea, pixelTokens } from '../../../lib/composer-edit.mjs';
 import { attachmentInputs, attachmentRequestBytes, readUploads, type DocumentPreview, type Upload } from '../../../lib/attachments.mjs';
@@ -499,7 +499,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     if (busy) reject('앞선 작업이 끝난 뒤 다시 시도해 주세요.', 409);
     sameRevision(body);
     const frameId = body.frameId ?? 'layout';
-    if (!['/api/dialogue', '/api/screen-edit', '/api/draft', '/api/link-policy', '/api/inspect-draft', '/api/approve', '/api/run', '/api/review'].includes(url.pathname)) reject('요청한 동작을 찾지 못했습니다.', 404);
+    if (!['/api/dialogue', '/api/screen-edit', '/api/draft', '/api/link-policy', '/api/inspect-draft', '/api/approve', '/api/export-request', '/api/run', '/api/review'].includes(url.pathname)) reject('요청한 동작을 찾지 못했습니다.', 404);
     if (typeof frameId !== 'string' || (screens.size ? !screens.has(frameId) : frameId !== 'layout')) {
       reject('캔버스에서 작업할 화면을 선택해 주세요.', 409);
     }
@@ -650,6 +650,31 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
           reject('이 버전의 Gherkin 원문을 다시 열어 확인해 주세요.', 409);
         }
         if (!currentApproval(work, frameId)) storeScreen(frameId, { ...work, approved: { digest: work.draft.digest, at: new Date().toISOString() } });
+      } else if (url.pathname === '/api/export-request') {
+        if (!frame) reject('개발 요청으로 내보낼 화면을 찾지 못했습니다.', 404);
+        if (!currentApproval(work, frameId) || body.digest !== work.draft.digest) {
+          reject('현재 승인본의 Gherkin 원문을 다시 확인해 주세요.', 409);
+        }
+        const { draft, approved } = work;
+        const linked = [...new Set([...(frame.policyIds ?? []), ...(work.links ?? []).map(link => link.id)])]
+          .map(policyId => policies.get(policyId))
+          .filter((policy): policy is Policy & { digest: string } => Boolean(policy));
+        return respond(res, 200, {
+          formatVersion: 1,
+          project: { id, name },
+          screen: frameContext(frame),
+          build: { commit: draft.manifest.commit, artifact: draft.manifest.artifact },
+          title: draft.title,
+          gherkin: draft.source,
+          digest: draft.digest,
+          sourceSha256: hash(draft.source),
+          approvedAt: approved.at,
+          prototype: draft.manifest.interaction === documentInteraction
+            ? { interaction: draft.manifest.interaction,
+                linkedPolicies: linked.map(({ id: policyId, title, scenarios }) => ({ id: policyId, title, scenarios })) }
+            : { interaction: draft.manifest.interaction, component: draft.manifest.component, token: draft.manifest.token,
+                sample: draft.manifest.sample, expectedAnswer: draft.manifest.expectedAnswer },
+        });
       } else if (url.pathname === '/api/run') {
         if (!currentApproval(work, frameId)) reject('선택한 화면의 Gherkin 원문을 먼저 승인해 주세요.', 409);
         if (!executable(work)) reject('이 정책에 연결된 실행 시나리오가 없습니다.', 409);
