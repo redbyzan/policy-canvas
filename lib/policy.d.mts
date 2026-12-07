@@ -75,6 +75,7 @@ export interface Message {
   model?: string;
   recommendedPolicyId?: string | null;
   draftReady?: boolean;
+  followUp?: string;
 }
 
 export const contract: { component: string; token: string; interaction: string };
@@ -85,3 +86,4 @@ export function hash(value: string | Buffer): string;
 export function draftFrom(proposal: unknown, project: Project | null, frame?: Frame): Draft;
 export function documentDraftFrom(proposal: unknown, project: Project | null, frame: Frame, base?: PolicySource): Draft;
 export function buildPrompt(history: Message[], intent: 'chat' | 'propose', draft: Draft | undefined, frame: Frame, documentOnly?: boolean, context?: object): string;
+export function normalizeFollowUp(value: unknown): string | undefined;

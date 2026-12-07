@@ -196,7 +196,8 @@
         <form id="talk" class="panel-footer ai-composer">
           <p id="revision-base" class="ai-target" hidden><span>수정 기준</span><strong id="revision-base-name"></strong><button type="button" id="clear-base">해제</button></p>
           <label class="sr-only" for="message">요구사항이나 수정 사항</label>
-          <textarea id="message" maxlength="3500" rows="2" placeholder="이 화면에서 정할 동작을 설명해 주세요."></textarea>
+          <textarea id="message" aria-describedby="suggestion-hint" maxlength="3500" rows="2" placeholder="이 화면에서 정할 동작을 설명해 주세요."></textarea>
+          <p id="suggestion-hint" class="screen-notes" hidden></p>
           <div class="ai-send-row">
             <button type="button" id="open-ai-draft" class="secondary" aria-controls="ai-draft" hidden>초안 검토</button>
             <button type="submit" id="talk-send" class="primary" disabled>보내기</button>

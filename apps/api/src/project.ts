@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isReviewFrameId, parseReviewResponse } from '@policy-canvas/contracts';
 import { createCodexConnector } from '../../../lib/codex.mjs';
-import { buildPrompt, contract, documentDraftFrom, documentInteraction, draftFrom, hash,
+import { buildPrompt, contract, documentDraftFrom, documentInteraction, draftFrom, hash, normalizeFollowUp,
   type Draft, type Frame, type Message, type Policy, type Project } from '../../../lib/policy.mjs';
 import { screenGallery } from '../../../lib/screen-gallery.mjs';
 import { attachAgentScreens } from '../../../lib/agent-screens.mjs';
@@ -50,6 +50,7 @@ export async function json(req: IncomingMessage): Promise<Record<string, unknown
 const staticFiles = new Map<string, [file: string, type: string, directory?: string]>([
   ['/', ['index.html', 'text/html']], ['/app.js', ['app.js', 'text/javascript']],
   ['/styles.css', ['styles.css', 'text/css']],
+  ['/composer-suggestion.js', ['composer-suggestion.js', 'text/javascript']],
   ['/projects', ['projects.html', 'text/html']],
   ['/settings', ['projects.html', 'text/html']],
   ['/projects.js', ['projects.js', 'text/javascript']],
@@ -354,7 +355,8 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         if ((!reply && !result?.proposal) || reply.length > 8000) reject('정책 답변 형식을 확인해 주세요.');
         const recommendation = result?.recommendedPolicyId;
         const recommendedPolicyId = typeof recommendation === 'string' && policies.has(recommendation) ? recommendation : null;
-        const answer: Message = { role: 'assistant', text: reply || '검토할 Gherkin 초안을 작성했습니다.', model: body.model, recommendedPolicyId,
+        const followUp = normalizeFollowUp(result?.followUp);
+        const answer: Message = { ...(followUp ? { followUp } : {}), role: 'assistant', text: reply || '검토할 Gherkin 초안을 작성했습니다.', model: body.model, recommendedPolicyId,
           draftReady: result?.readyToDraft === true && !(propose && result.proposal) };
         let next = { ...work, history: [...history, answer] };
         if (propose && result?.proposal) {

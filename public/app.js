@@ -1,3 +1,5 @@
+import { isSuggestionKey, isVirtualSpace, supportsSpaceAcceptance } from './composer-suggestion.js';
+
 const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(element => [element.id, element]));
 const board = ui['board-frame'];
 const workspace = document.querySelector('.workspace');
@@ -8,6 +10,11 @@ const portraitTouch = matchMedia('(orientation: portrait) and (pointer: coarse) 
 const panels = ['screen', 'policy', 'ai'];
 const frames = new Map();
 const messageDrafts = new Map();
+const acceptedSuggestions = new Map();
+const allowSpaceForSuggestion = supportsSpaceAcceptance(navigator);
+const defaultMessageGuide = '이 화면에서 정할 동작을 설명해 주세요.';
+let messageGuide = defaultMessageGuide;
+let composing = false;
 const historyPositions = new Map();
 const dialogueErrors = new Map();
 const policies = new Map();
@@ -158,6 +165,28 @@ function renderHistory() {
   }));
 }
 
+function composerSuggestion() {
+  if (tab !== 'ai' || busy || reviewFrame || ui.message.value) return;
+  const id = policyTarget();
+  const history = work(id).history;
+  const last = history.at(-1);
+  if (last?.role === 'assistant' && last.followUp && acceptedSuggestions.get(id) !== history.length) {
+    return last.followUp;
+  }
+}
+
+function acceptComposerSuggestion(event) {
+  if (composing) return false;
+  const text = composerSuggestion();
+  if (!text) return false;
+  event.preventDefault();
+  acceptedSuggestions.set(policyTarget(), work().history.length);
+  ui.message.value = text;
+  ui.message.setSelectionRange(text.length, text.length);
+  ui.message.dispatchEvent(new Event('input', { bubbles: true }));
+  return true;
+}
+
 function renderComposer() {
   const frameId = policyTarget();
   const frame = frames.get(frameId);
@@ -171,6 +200,11 @@ function renderComposer() {
   ui['tab-ai'].textContent = ui['ai-toggle'].textContent = reviewing ? '정책 검토' : 'AI 대화';
   ui['ai-toggle'].disabled = !frame;
   ui['talk-send'].disabled = busy || !ready || !frame || !ui.message.value.trim();
+  const suggestion = composerSuggestion();
+  ui.message.placeholder = suggestion || messageGuide;
+  ui['suggestion-hint'].hidden = !suggestion;
+  ui['suggestion-hint'].textContent = suggestion
+    ? (allowSpaceForSuggestion ? '제안 입력 · 스페이스' : '제안 입력 · Tab 또는 →') : '';
   ui['ai-progress'].hidden = !pending && !error;
   ui['ai-progress'].classList.toggle('error', Boolean(error));
   ui['ai-progress'].textContent = error || (pending?.intent === 'propose' ? 'Gherkin 초안을 작성하고 있습니다.' : 'Codex가 답변하고 있습니다.');
@@ -484,7 +518,14 @@ ui.message.addEventListener('input', () => {
   messageDrafts.set(policyTarget(), ui.message.value);
   renderComposer();
 });
+ui.message.addEventListener('compositionstart', () => { composing = true; });
+ui.message.addEventListener('compositionend', () => { composing = false; });
+ui.message.addEventListener('blur', () => { composing = false; });
+ui.message.addEventListener('beforeinput', event => {
+  if (isVirtualSpace(event, allowSpaceForSuggestion)) acceptComposerSuggestion(event);
+});
 ui.message.addEventListener('keydown', event => {
+  if (isSuggestionKey(event, allowSpaceForSuggestion) && acceptComposerSuggestion(event)) return;
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
   if (matchMedia('(pointer: coarse)').matches) return;
   event.preventDefault();
@@ -591,7 +632,8 @@ ui['revise-policy'].addEventListener('click', () => {
   revisionBases.set(id, base);
   reviewFrame = undefined;
   openTab('ai');
-  ui.message.placeholder = '이 정책에서 바꿀 조건이나 기대 결과를 알려 주세요.';
+  messageGuide = '이 정책에서 바꿀 조건이나 기대 결과를 알려 주세요.';
+  renderComposer();
   ui.message.focus({ preventScroll: true });
 });
 ui['clear-base'].addEventListener('click', () => {
@@ -724,7 +766,8 @@ ui['ai-revise'].addEventListener('click', () => {
   const base = approved(id) ? activePolicy(id) : work(id).draft?.base;
   if (base) revisionBases.set(id, base);
   setDraftReview(false);
-  ui.message.placeholder = '초안에서 수정할 부분을 적어 주세요.';
+  messageGuide = '초안에서 수정할 부분을 적어 주세요.';
+  renderComposer();
   ui.message.focus({ preventScroll: true });
 });
 
@@ -765,7 +808,7 @@ function recordReview() {
 function loadComposer() {
   const id = policyTarget();
   ui.message.value = messageDrafts.get(id) ?? '';
-  ui.message.placeholder = '이 화면에서 정할 동작을 설명해 주세요.';
+  messageGuide = defaultMessageGuide;
 }
 
 function select(id) {

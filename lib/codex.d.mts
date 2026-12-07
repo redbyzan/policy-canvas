@@ -6,6 +6,7 @@ export function createCodexConnector(): {
   }>;
   collaborate(model: string, prompt: string, documentOnly?: boolean): Promise<{
     reply?: unknown;
+    followUp?: unknown;
     recommendedPolicyId?: unknown;
     readyToDraft?: boolean;
     proposal?: unknown;
