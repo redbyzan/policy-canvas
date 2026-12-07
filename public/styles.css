@@ -22,6 +22,9 @@ h1, h2, p, dl, dd { margin: 0; }
 .mark i:first-child { grid-row: span 2; }
 .mark i:nth-child(2) { opacity: .63; }
 .mark i:last-child { opacity: .32; }
+.project-switcher:not([hidden]) { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.project-switcher select { min-width: 0; max-width: 165px; }
+.project-switcher a { display: inline-grid; place-items: center; text-decoration: none; white-space: nowrap; }
 .project-label { min-width: 0; border-inline-start: 1px solid var(--line); padding-inline-start: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .toolbar { margin-inline-start: auto; display: flex; align-items: center; gap: 5px; }
 .zoom { display: flex; align-items: center; border-inline: 1px solid var(--line); padding-inline: 3px; }
@@ -236,4 +239,8 @@ body[data-compact] #screens-toggle { display: inline-block; }
     max-inline-size: 84ch;
     margin-inline: auto;
   }
+}
+
+@media (max-width: 600px) {
+  .project-switcher select { max-width: 36vw; }
 }

@@ -36,7 +36,7 @@ export interface Project {
   artifact: string;
   commit: string;
   name?: string;
-  canvas?: { board: string; demo: string };
+  canvas?: { board: string; demo?: string };
   contract?: typeof contract;
   inventory?: ProjectInventory;
 }

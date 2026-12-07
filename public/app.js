@@ -1,6 +1,9 @@
 const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(element => [element.id, element]));
 const board = ui['board-frame'];
 const workspace = document.querySelector('.workspace');
+const projectPath = /^\/p\/[a-z0-9-]+(?=\/|$)/.exec(location.pathname)?.[0] ?? '';
+const projectUrl = path => projectPath + path;
+let lastScreenKey;
 const portraitTouch = matchMedia('(orientation: portrait) and (pointer: coarse) and (max-width: 1440px)');
 const panels = ['screen', 'policy', 'ai'];
 const frames = new Map();
@@ -46,7 +49,7 @@ function notice(text, error = false, linger = false) {
 }
 
 async function request(path, body) {
-  const response = await fetch(path, body ? {
+  const response = await fetch(projectUrl(path), body ? {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Policy-Session': requestKey },
     body: JSON.stringify({ revision: state.revision, frameId: selected, ...body }),
   } : undefined);
@@ -764,6 +767,9 @@ function loadComposer() {
 function select(id) {
   if (!frames.has(id) || id === selected) return;
   selected = id;
+  if (lastScreenKey) {
+    try { localStorage.setItem(lastScreenKey, id); } catch { /* project stays usable without storage */ }
+  }
   if (!target) loadComposer();
   renderFrame();
 }
@@ -825,8 +831,11 @@ function openBoard(retry = false) {
   ui['frame-message'].textContent = '제품 화면을 불러오고 있습니다.';
   ui['frame-retry'].hidden = true;
   ui['frame-empty'].hidden = false;
-  const url = new URL('/canvas-board', location.origin);
-  const requested = new URLSearchParams(location.search).get('screen');
+  const url = new URL(projectUrl('/canvas-board'), location.origin);
+  let requested = new URLSearchParams(location.search).get('screen');
+  if (!requested && lastScreenKey) {
+    try { requested = localStorage.getItem(lastScreenKey); } catch { /* open the first screen */ }
+  }
   if (/^[a-z0-9-]{1,100}$/.test(requested ?? '')) url.searchParams.set('screen', requested);
   if (retry) url.searchParams.set('retry', Date.now());
   board.src = url.href;
@@ -840,6 +849,20 @@ async function start(retry = false) {
   try {
     const snapshot = await request('/api/workspace');
     ({ state, project, requestKey } = snapshot);
+    if (snapshot.projects?.length > 1) {
+      const select = ui['project-select'];
+      const active = snapshot.projects.find(item => item.id === snapshot.activeProject);
+      if (active) {
+        lastScreenKey = 'policy-canvas.screen.' + active.id;
+        select.replaceChildren(...snapshot.projects.map(item => new Option(item.name, item.id)));
+        select.value = active.id;
+        ui['project-repository'].href = 'https://github.com/' + active.repository;
+        ui['project-repository'].title = active.repository;
+        ui['project-repository'].setAttribute('aria-label', active.name + ' 개발 요청 대상 저장소');
+        ui['project-subtitle'].hidden = true;
+        ui['project-switcher'].hidden = false;
+      }
+    }
     for (const policy of snapshot.policies ?? []) policies.set(policy.id, policy);
     ui['project-subtitle'].textContent = project?.inventory ?
       project.name + ' · 프레임 ' + project.inventory.total + '개' : project?.name || '프로젝트 연결 대기';
@@ -852,5 +875,10 @@ async function start(retry = false) {
   }
   if (!retry) await loadModels().catch(error => notice(error.message, true));
 }
+ui['frame-list'].href = projectUrl('/screens');
+document.querySelector('.identity').href = projectUrl('/');
+ui['project-select'].addEventListener('change', event => {
+  if (/^[a-z0-9-]{1,64}$/.test(event.target.value)) location.assign('/p/' + event.target.value + '/');
+});
 ui['frame-retry'].addEventListener('click', () => start(true));
 void start();

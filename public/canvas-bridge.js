@@ -4,13 +4,15 @@
   const world = byId('canvas-world');
   const layout = viewport?.closest('.canvas-layout');
   if (!world || !layout) return;
+  const projectPath = location.pathname.slice(0, -'/canvas-board'.length);
   const catalog = JSON.parse(byId('policy-canvas-data').textContent);
   const policies = new Map(catalog.policies.map(policy => [policy.id, policy]));
-  const imageUrls = new Map(catalog.frames.map(frame => [frame.id, frame.imageUrl]));
+  const imageUrls = new Map(catalog.frames.map(frame => [frame.id, frame.imageUrl?.startsWith('/agent-screens/') ? projectPath + frame.imageUrl : frame.imageUrl]));
   const frames = new Map(catalog.frames.map(({ image, imageUrl, ...screen }) => [screen.id, screen]));
   const nodes = new Map([...world.querySelectorAll('.canvas-artboard')].map(node => [node.dataset.frameId, node]));
   const pairFor = node => node.parentElement;
-  const arrangementKey = 'policy-canvas.arrangement.' + [...frames.keys()].filter(id => !frames.get(id).capture).join('.');
+  const scope = projectPath === '/p/unad-agent' ? '' : projectPath;
+  const arrangementKey = 'policy-canvas.arrangement.' + (scope ? scope + '.' : '') + [...frames.keys()].filter(id => !frames.get(id).capture).join('.');
   let positions = {};
   try {
     const saved = JSON.parse(localStorage.getItem(arrangementKey) || '{}');
@@ -248,7 +250,7 @@
 
   function startReview(run, sample) {
     const node = nodes.get(run?.frameId);
-    if (!node || !/^[a-f0-9]{48}$/.test(run.token) || run.frame !== '/frame?run=' + run.token) return;
+    if (!node || !/^[a-f0-9]{48}$/.test(run.token) || run.frame !== projectPath + '/frame?run=' + run.token) return;
     endPreview();
     world.querySelector('.canvas-artboard[data-live] .inline-actions > button:last-child')?.click();
     const media = node.querySelector('.artboard-preview');

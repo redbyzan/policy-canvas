@@ -7,9 +7,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { AstBuilder, GherkinClassicTokenMatcher, Parser, compile } from '@cucumber/gherkin';
+import { IdGenerator } from '@cucumber/messages';
 import { contract, hash } from '../lib/policy.mjs';
 
-async function withServer(run) {
+async function withServer(run, { multiple = false } = {}) {
   const state = await mkdtemp(join(tmpdir(), 'policy-canvas-test-'));
   const project = join(state, 'fixture');
   const html = '<script></script>';
@@ -19,22 +21,42 @@ async function withServer(run) {
   ], policies: [
     { id: 'chat-scroll', title: '채팅 읽기 위치', markdown: '읽던 위치를 유지한다.', scenarios: [] },
   ] };
-  const canvas = '<script type="application/json" id="policy-canvas-data">' + JSON.stringify(catalog) + '</script>';
-  await mkdir(project);
-  await Promise.all([
-    writeFile(join(project, 'project.json'), JSON.stringify({ commit: 'a'.repeat(40), artifact: hash(html), contract,
-      canvas: { board: hash(canvas), demo: hash(html) } })),
-    writeFile(join(project, 'chat.html'), html),
-    writeFile(join(project, 'chat-demo.html'), html),
-    writeFile(join(project, 'canvas.html'), canvas),
-  ]);
+  const writeProject = async (directory, data, withDemo = true) => {
+    const canvas = '<script type="application/json" id="policy-canvas-data">' + JSON.stringify(data) + '</script>';
+    await mkdir(directory);
+    await Promise.all([
+      writeFile(join(directory, 'project.json'), JSON.stringify({ commit: 'a'.repeat(40), artifact: hash(html), contract,
+        canvas: { board: hash(canvas), ...(withDemo ? { demo: hash(html) } : {}) } })),
+      writeFile(join(directory, 'canvas.html'), canvas),
+      ...(withDemo ? [writeFile(join(directory, 'chat.html'), html), writeFile(join(directory, 'chat-demo.html'), html)] : []),
+    ]);
+  };
+  const registry = join(state, 'registry.json');
+  const env = { ...process.env };
+  delete env.POLICY_CANVAS_PROJECTS;
+  await writeProject(project, catalog);
+  if (multiple) {
+    await writeProject(join(state, 'canvas'), {
+      frames: [{ ...catalog.frames[0], title: '캔버스 작업 화면' }],
+      policies: [{ id: 'canvas-project', title: '프로젝트 연결', markdown: '프로젝트를 전환한다.', scenarios: [] }],
+    }, false);
+    await writeFile(registry, JSON.stringify([
+      { id: 'policy-canvas', name: '정책 캔버스', repository: 'redbyzan/policy-canvas', directory: 'canvas' },
+    ]));
+    env.POLICY_CANVAS_PROJECTS = registry;
+    const canvasState = join(state, 'projects', 'policy-canvas');
+    await mkdir(canvasState, { recursive: true });
+    await writeFile(join(canvasState, 'workspace.json'), JSON.stringify({
+      revision: 0, screens: { target: { history: [{ role: 'user', text: '합성 캔버스 대화' }] } },
+    }));
+  }
   const listener = createServer();
   listener.listen(0, '127.0.0.1');
   await once(listener, 'listening');
   const port = listener.address().port;
   await new Promise(resolve => listener.close(resolve));
   const child = spawn(process.execPath, ['server.mjs'], {
-    env: { ...process.env, POLICY_CANVAS_PORT: String(port), POLICY_CANVAS_STATE: state, POLICY_CANVAS_PROJECT: project },
+    env: { ...env, POLICY_CANVAS_PORT: String(port), POLICY_CANVAS_STATE: state, POLICY_CANVAS_PROJECT: project },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   try {
@@ -154,4 +176,72 @@ test('동일 리비전으로 초안을 동시에 저장하면 한 요청만 기�
     assert.deepEqual((await getWorkspace()).state, accepted);
     assert.deepEqual(JSON.parse(await readFile(join(state, 'workspace.json'), 'utf8')), accepted);
   });
+});
+
+test('승인된 다중 프로젝트 정책의 저장과 승인 기록 분리', { timeout: 10000 }, async t => {
+  const path = new URL('../policies/projects/connection.feature', import.meta.url);
+  const ids = IdGenerator.incrementing();
+  const parser = new Parser(new AstBuilder(ids), new GherkinClassicTokenMatcher());
+  const cases = compile(parser.parse(await readFile(path, 'utf8')), path.pathname, ids);
+  assert.equal(cases.length, 2);
+  await withServer(async ({ origin, getWorkspace, state }) => {
+    const scope = '/p/policy-canvas';
+    const get = async prefix => (await fetch(origin + prefix + '/api/workspace')).json();
+    const initial = await getWorkspace();
+    const canvas = await get(scope);
+    const post = (action, prefix, requestKey, revision, extra) => fetch(origin + prefix + '/api/' + action, {
+      method: 'POST',
+      headers: { Origin: origin, 'Content-Type': 'application/json', 'X-Policy-Session': requestKey },
+      body: JSON.stringify({ revision, frameId: 'target', ...extra }),
+    });
+    const input = { title: '정책 저장', scenario: '새 정책을 작성한다', given: '화면을 선택했다',
+      when: '사용자가 저장을 누른다', then: '선택한 프로젝트에 초안을 표시한다' };
+
+    await t.test(cases[0].name, async () => {
+      assert.equal(initial.activeProject, 'unad-agent');
+      assert.equal(canvas.activeProject, 'policy-canvas');
+      assert.deepEqual(canvas.projects.map(item => item.repository), ['thepsyentist/unad-hyunjin', 'redbyzan/policy-canvas']);
+      assert.notEqual(initial.requestKey, canvas.requestKey);
+      const response = await post('draft', scope, canvas.requestKey, 0, { input });
+      assert.equal(response.status, 200);
+      const saved = await response.json();
+      assert.equal((await get(scope)).state.screens.target.draft.source, saved.screens.target.draft.source);
+      const agent = await get('/p/unad-agent');
+      assert.equal(agent.policies[0].id, 'chat-scroll');
+      assert.equal(agent.state.screens.target, undefined);
+      assert.equal((await get(scope)).state.screens.target.history[0].text, '합성 캔버스 대화');
+      assert.equal((await fetch(origin + '/p/unknown-project/api/workspace')).status, 404);
+      assert.equal((await fetch(origin + scope + '/canvas-board')).status, 200);
+      assert.equal((await fetch(origin + scope + '/frame')).status, 404);
+    });
+
+    await t.test(cases[1].name, async () => {
+      const saved = await post('draft', '', initial.requestKey, 0, { input });
+      assert.equal(saved.status, 200);
+      const agent = await saved.json();
+      const digest = agent.screens.target.draft.digest;
+      assert.equal((await get(scope)).state.screens.target.draft.digest, digest);
+      assert.equal((await post('inspect-draft', scope, initial.requestKey, 1, { digest })).status, 403);
+      const inspected = await post('inspect-draft', '', initial.requestKey, 1, { digest });
+      assert.equal(inspected.status, 200);
+      const { inspection } = await inspected.json();
+      assert.equal((await post('approve', scope, canvas.requestKey, 1, { digest, inspection })).status, 409);
+      const read = await post('inspect-draft', scope, canvas.requestKey, 1, { digest });
+      assert.equal(read.status, 200);
+      const canvasInspection = await read.json();
+      const approval = await post('approve', scope, canvas.requestKey, 1, { digest, inspection: canvasInspection.inspection });
+      assert.equal(approval.status, 200);
+      const approved = (await approval.json()).screens.target;
+      assert.equal(approved.approved.digest, digest);
+      for (const [prefix, title, expected] of [[scope, '캔버스 작업 화면', digest], ['', '모바일 AI FDE', null]]) {
+        const review = await (await fetch(origin + prefix + '/api/review-pilot?screen=target')).json();
+        assert.equal(review.frame.title, title);
+        assert.equal(review.review?.digest ?? null, expected);
+      }
+      assert.deepEqual((await get('/p/unad-agent')).state, agent);
+      assert.deepEqual(JSON.parse(await readFile(join(state, 'workspace.json'), 'utf8')), agent);
+      const savedCanvas = JSON.parse(await readFile(join(state, 'projects', 'policy-canvas', 'workspace.json'), 'utf8'));
+      assert.deepEqual(savedCanvas.screens.target, approved);
+    });
+  }, { multiple: true });
 });

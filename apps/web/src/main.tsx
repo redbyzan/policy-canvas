@@ -3,11 +3,12 @@ import { createRoot } from 'react-dom/client';
 import { isReviewFrameId, parseReviewResponse, type ReviewResponse } from '@policy-canvas/contracts';
 import './review.css';
 
+const projectPath = window.location.pathname.replace(/\/review-pilot$/, '');
 const requestedScreen = new URLSearchParams(window.location.search).get('screen');
 const screen = isReviewFrameId(requestedScreen) ? requestedScreen : null;
 
 function legacyHref(id: string): string {
-  return `/?screen=${encodeURIComponent(id)}`;
+  return `${projectPath}/?screen=${encodeURIComponent(id)}`;
 }
 
 function App() {
@@ -21,7 +22,7 @@ function App() {
     const controller = new AbortController();
     setLoading(true);
     setError(null);
-    fetch('/api/review-pilot?screen=' + encodeURIComponent(screen), {
+    fetch(projectPath + '/api/review-pilot?screen=' + encodeURIComponent(screen), {
       method: 'GET',
       headers: { Accept: 'application/json' },
       signal: controller.signal,
@@ -45,7 +46,7 @@ function App() {
     return () => controller.abort();
   }, [attempt]);
 
-  const back = screen ? legacyHref(screen) : '/';
+  const back = screen ? legacyHref(screen) : projectPath + '/';
   return <div className="review-shell">
     <header className="top review-top">
       <a className="identity" href={back} aria-label="정책 캔버스로 돌아가기">
@@ -61,7 +62,7 @@ function App() {
       {!screen ? <section className="review-state" role="status">
         <h2>검수할 작업 화면이 없습니다</h2>
         <p>기존 작업 화면에서 승인한 정책의 검수 링크를 다시 여세요.</p>
-        <a className="primary review-link" href="/">작업 화면 열기</a>
+        <a className="primary review-link" href={projectPath + '/'}>작업 화면 열기</a>
       </section> : loading && !data ? <p className="review-state" role="status">승인 정책을 불러오는 중입니다…</p>
         : error ? <section className="review-state review-error" role="alert">
           <h2>정책을 불러오지 못했습니다</h2><p>{error}</p>
