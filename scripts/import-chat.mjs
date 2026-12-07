@@ -37,7 +37,7 @@ const [bundle, board, demo] = await Promise.all([
 ]);
 const { componentBoards } = await import(pathToFileURL(resolve(source, 'prototypes/unad-agent-ui/policy-canvas/design-map.ts')));
 const project = {
-  name: '채팅 UI', commit, artifact: hash(bundle), contract, designEdit: { ...designEdit, regions },
+  name: '채팅 UI', commit, artifact: hash(bundle), offlineHandoff: { frameId: 'layout' }, contract, designEdit: { ...designEdit, regions },
   canvas: { board: hash(board), demo: hash(demo) },
   components: componentBoards.map(({ title, catalog, frames }) => ({ title, catalog, frames })),
 };

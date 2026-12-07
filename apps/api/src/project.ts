@@ -18,6 +18,7 @@ import { composerEditFrame, frameScript, isolatedStorage, pmReviewFrame } from '
 import { parseScreenSelection } from '../../../lib/screen-selection.mjs';
 import { readWorkspace, type ScreenWork, type Workspace } from './workspace.js';
 import { defaultProjectId, type ProjectEntry, type ProjectLocation } from './project-registry.js';
+import { inspectHandoffRepository, publishHandoff, type HandoffInput } from './github-handoff.js';
 
 const publicRoot = fileURLToPath(new URL('../../../public/', import.meta.url));
 const reviewRoot = fileURLToPath(new URL('../../web/dist/', import.meta.url));
@@ -97,7 +98,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       throw new Error('화면 빌드의 기준 커밋과 산출물 지문이 필요합니다.');
     }
     project = loaded;
-    if (!loaded.canvas || loaded.canvas.demo) {
+    if (!loaded.canvas || loaded.canvas.demo || isReviewFrameId(loaded.offlineHandoff?.frameId)) {
       const bundle = readFileSync(resolve(projectRoot, 'chat.html'));
       if (hash(bundle) !== loaded.artifact) throw new Error('Artifact hash mismatch');
       asset = bundle.toString('utf8');
@@ -159,6 +160,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
   let busy = false;
   let activeDialogue: { id: unknown; frameId: string; controller: AbortController } | undefined;
   let reviewToken: { token: string; digest: string; frameId: string } | null = null;
+  const handoffChecks = new Map<string, { token: string; version: string; expiresAt: number; opened: boolean }>();
 
   function save(next: Workspace) {
     const temporary = statePath + '.next';
@@ -245,9 +247,12 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
   function storeScreenEdit(frameId: string, work: ScreenWork, edit: NonNullable<ScreenWork['screenEdit']>) {
     const same = (item: NonNullable<ScreenWork['screenEdit']>) =>
       item.artifact === edit.artifact && item.designRevision === edit.designRevision;
-    const archive = [work.screenEdit, ...(work.screenEditArchive ?? [])].filter(
+    const edits = [work.screenEdit, ...(work.screenEditArchive ?? [])];
+    const previous = edits.find(item => item && same(item));
+    const archive = edits.filter(
       (item): item is NonNullable<ScreenWork['screenEdit']> => Boolean(item && !same(item)));
-    storeScreen(frameId, { ...work, screenEdit: edit, screenEditArchive: archive.length ? archive : undefined });
+    const handoffReview = previous?.applied === edit.applied ? work.handoffReview : undefined;
+    storeScreen(frameId, { ...work, handoffReview, screenEdit: edit, screenEditArchive: archive.length ? archive : undefined });
   }
   function storeDialogue(frameId: string, next: ScreenWork, user: Message, uploads: Upload[], documents: DocumentPreview[]) {
     if (!uploads.length) return storeScreen(frameId, next);
@@ -317,7 +322,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     const approvalHistory = [...new Map([...history, ...archive].map(item => [item?.approved ? item.approved.digest + ':' + item.approved.at : '', item])).values()]
       .filter(item => item !== undefined);
     return { ...work, ...(approvalHistory.length ? { approvalHistory } : {}), active: prior ?? work.active,
-      previous: work.draft?.source, draft, approved: null, review: null };
+      previous: work.draft?.source, draft, approved: null, review: null, handoffReview: undefined };
   }
   function inspection(id: string, digest: unknown, until: string) {
     return createHmac('sha256', inspectionKey).update(JSON.stringify([id, digest, state.revision, until])).digest();
@@ -332,6 +337,87 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
   function frameContext(frame: Frame) {
     const { id, title, device, surface, notes } = frame;
     return { id, title, device, surface, notes };
+  }
+  const offlinePolicy = "default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; " +
+    "style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; worker-src blob:; " +
+    "frame-src data: blob:; form-action 'none'; base-uri 'none'";
+  const handoffEnabled = process.env.POLICY_CANVAS_LOCAL_HANDOFF === '1' && Boolean(project?.offlineHandoff?.frameId && asset);
+
+  function handoffPrototype(frameId: string, work: ScreenWork, digest: unknown) {
+    const frame = screens.get(frameId);
+    if (!handoffEnabled || !project || !/^[0-9a-f]{40}$/.test(project.commit) || !frame || project.offlineHandoff?.frameId !== frameId) {
+      reject('이 화면에 전달용 오프라인 프로토타입이 연결되어 있지 않습니다.', 409);
+    }
+    if (!currentApproval(work, frameId) || work.draft.digest !== digest) {
+      reject('현재 Gherkin 원문을 검토하고 승인해 주세요.', 409);
+    }
+    const { draft } = work;
+    const components = frameEditors.flatMap(editor => {
+      if (editor.frameId !== frameId) return [];
+      const applied = savedScreenEdit(work, editor)?.applied;
+      return isComposerSpacing(editor, applied) ? [{ editor, applied }] : [];
+    });
+    const changes = components.map(({ editor, applied }) => ({
+      component: editor.component, property: editor.property, token: applied, revision: editor.designRevision,
+    }));
+    const configuration = hash(JSON.stringify([design, ruleSource, hash(designSource)]));
+    const tags = isolatedStorage + components.map(({ editor, applied }) => composerEditFrame(editor, applied)).join('');
+    const html = asset.replace(/<head\b[^>]*>/i, head =>
+      head + '<meta http-equiv="Content-Security-Policy" content="' + offlinePolicy + '">')
+      .replace('<script>', () => tags + '<script>');
+    if (!html.includes('http-equiv="Content-Security-Policy" content="' + offlinePolicy)) {
+      reject('오프라인 프로토타입의 문서 구성을 확인해 주세요.', 409);
+    }
+    const build = { commit: project.commit, artifact: project.artifact };
+    const version = hash(JSON.stringify([draft.digest, work.approved.at, build, configuration, hash(html)]));
+    return { draft, frame, build, html, changes, configuration, version };
+  }
+
+  function handoffPackage(frameId: string, work: ScreenWork, digest: unknown) {
+    const snapshot = handoffPrototype(frameId, work, digest);
+    const review = work.handoffReview;
+    if (!review || review.version !== snapshot.version) {
+      reject('현재 화면에서 승인 정책의 프로토타입을 실행하고 검수 결과를 기록해 주세요.', 409);
+    }
+    const repository = listProjects().find(entry => entry.id === id)?.repository;
+    if (!repository) reject('프로젝트 설정에서 비공개 GitHub 저장소를 연결해 주세요.', 409);
+    const { draft, frame, build, html, changes, configuration, version } = snapshot;
+    const screen = { id: frame.id, title: frame.title, surface: frame.surface };
+    const requestId = hash(JSON.stringify([id, repository.toLowerCase(), frameId, version]));
+    if (/file:\/\/|(?:\/Users\/|\/home\/|[A-Z]:\\Users\\)|(?:github_pat_|gh[opusr]_)[A-Za-z0-9_]{16,}|\bBearer\s+[A-Za-z0-9+_.\/-]{16,}/i
+      .test(draft.source + '\n' + review.observed)) {
+      reject('전달할 정책과 검수 기록에서 로컬 경로 또는 인증정보를 제거해 주세요.');
+    }
+    const data = {
+      formatVersion: 1, requestId, project: id, repository, screen, build, design, changes,
+      designRevision: configuration, policyDigest: draft.digest, reviewedAt: review.at, observations: review.observed,
+      files: { 'policy.feature': hash(draft.source), 'prototype.html': hash(html) },
+    };
+    const codeBlock = (source: string) => source.trimEnd().split('\n').map(line => '    ' + line).join('\n');
+    const input: HandoffInput = {
+      repository, id: requestId, title: draft.title,
+      issueMarkdown: [
+        '## 승인된 Gherkin', codeBlock(draft.source),
+        '## 실행 검수', codeBlock(review.observed),
+        '제품 기준 커밋 `' + build.commit + '`',
+        '프로토타입을 다운로드한 뒤 브라우저에서 열고 승인된 시나리오를 실행합니다.',
+      ].join('\n\n'),
+      files: { 'policy.feature': draft.source, 'prototype.html': html,
+        'manifest.json': JSON.stringify(data, null, 2) + '\n' },
+    };
+    return { input, preview: { id: requestId, repository, title: draft.title, gherkin: draft.source,
+      build, screen, design, review: { at: review.at, observed: review.observed }, files: Object.keys(input.files) } };
+  }
+
+  async function handoffOperation<T>(action: () => Promise<T>): Promise<T> {
+    try { return await action(); }
+    catch (error) {
+      if (error instanceof HttpError) throw error;
+      if (error instanceof Error && 'status' in error && typeof error.status === 'number') {
+        reject(error.message, error.status);
+      }
+      reject('GitHub와 통신하지 못했습니다. 로컬 gh 로그인과 저장소 권한을 확인한 뒤 다시 시도해 주세요.', 502);
+    }
   }
   function catalogContext(frame: Frame, refs: Frame[]) {
     const direct = new Set([frame, ...refs].flatMap(item => item.policyIds ?? []));
@@ -409,6 +495,22 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     }
     if (req.method === 'GET' && url.pathname === '/frame') {
       if (!asset) reject('제품 프레임을 연결해 주세요.', 404);
+      const handoffCheck = url.searchParams.get('handoff-check');
+      if (handoffCheck !== null) {
+        const frameId = url.searchParams.get('screen');
+        if (!isReviewFrameId(frameId)) reject('프로토타입 검수 대상을 확인해 주세요.', 409);
+        const check = handoffChecks.get(frameId);
+        if (!check || check.token !== handoffCheck || check.expiresAt <= Date.now() || !isCurrent()) {
+          reject('프로토타입을 다시 열고 검수해 주세요.', 409);
+        }
+        const work = screenWork(frameId);
+        const snapshot = handoffPrototype(frameId, work, work.draft?.digest);
+        if (check.version !== snapshot.version) reject('변경된 화면을 다시 검수해 주세요.', 409);
+        check.opened = true;
+        res.setHeader('Content-Security-Policy', offlinePolicy + "; sandbox allow-scripts allow-forms; frame-ancestors 'self'");
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        return res.end(snapshot.html);
+      }
       const token = url.searchParams.get('run');
       const edit = url.searchParams.get('edit');
       const review = url.searchParams.get('pm');
@@ -463,7 +565,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     }
     if (req.method === 'GET' && url.pathname === '/api/workspace') {
       const projects = listProjects();
-      return respond(res, 200, { state, project, requestKey, frameEditor, frameEditors, areaInspectionFrame, design, policies: [...policies.values()],
+      return respond(res, 200, { state, project, requestKey, frameEditor, frameEditors, areaInspectionFrame, design, handoffEnabled, policies: [...policies.values()],
         activeProject: id, projects, ...(url.searchParams.get('review') === 'pm' ? { pmReview } : {}) });
     }
     if (req.method === 'GET' && url.pathname === '/api/review-pilot') {
@@ -499,7 +601,9 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     if (busy) reject('앞선 작업이 끝난 뒤 다시 시도해 주세요.', 409);
     sameRevision(body);
     const frameId = body.frameId ?? 'layout';
-    if (!['/api/dialogue', '/api/screen-edit', '/api/draft', '/api/link-policy', '/api/inspect-draft', '/api/approve', '/api/export-request', '/api/run', '/api/review'].includes(url.pathname)) reject('요청한 동작을 찾지 못했습니다.', 404);
+    if (!['/api/dialogue', '/api/screen-edit', '/api/draft', '/api/link-policy', '/api/inspect-draft', '/api/approve',
+      '/api/export-request', '/api/run', '/api/review', '/api/handoff-review-start', '/api/handoff-review-finish',
+      '/api/handoff-preview', '/api/handoff-submit'].includes(url.pathname)) reject('요청한 동작을 찾지 못했습니다.', 404);
     if (typeof frameId !== 'string' || (screens.size ? !screens.has(frameId) : frameId !== 'layout')) {
       reject('캔버스에서 작업할 화면을 선택해 주세요.', 409);
     }
@@ -650,6 +754,38 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
           reject('이 버전의 Gherkin 원문을 다시 열어 확인해 주세요.', 409);
         }
         if (!currentApproval(work, frameId)) storeScreen(frameId, { ...work, approved: { digest: work.draft.digest, at: new Date().toISOString() } });
+      } else if (url.pathname === '/api/handoff-review-start') {
+        const snapshot = handoffPrototype(frameId, work, body.digest);
+        const token = randomBytes(24).toString('hex');
+        handoffChecks.set(frameId, { token, version: snapshot.version, expiresAt: Date.now() + 30 * 60_000, opened: false });
+        return respond(res, 200, { frame: prefix + '/frame?' + new URLSearchParams({ 'handoff-check': token, screen: frameId }), token });
+      } else if (url.pathname === '/api/handoff-review-finish') {
+        const snapshot = handoffPrototype(frameId, work, body.digest);
+        const check = handoffChecks.get(frameId);
+        if (!check?.opened || check.token !== body.token || check.version !== snapshot.version || check.expiresAt <= Date.now()) {
+          reject('현재 승인본의 프로토타입을 다시 열고 검수해 주세요.', 409);
+        }
+        const observed = typeof body.observed === 'string' ? body.observed.trim() : '';
+        if (!observed || observed.length > 400) reject('검수에서 관찰한 결과를 400자 이내로 기록해 주세요.');
+        handoffChecks.delete(frameId);
+        if (work.handoffReview?.version !== snapshot.version) {
+          storeScreen(frameId, { ...work, handoffReview: { version: snapshot.version, at: new Date().toISOString(), observed } });
+        }
+      } else if (url.pathname === '/api/handoff-preview') {
+        const { input, preview } = handoffPackage(frameId, work, body.digest);
+        await handoffOperation(() => inspectHandoffRepository(input.repository));
+        return respond(res, 200, preview);
+      } else if (url.pathname === '/api/handoff-submit') {
+        const { input } = handoffPackage(frameId, work, body.digest);
+        const verify = () => {
+          const target = listProjects().find(entry => entry.id === id)?.repository;
+          if (!isCurrent() || target !== input.repository || body.id !== input.id) {
+            reject('작업 내용 또는 대상 저장소가 바뀌었습니다. 개발 요청을 다시 확인해 주세요.', 409);
+          }
+        };
+        verify();
+        const issue = await handoffOperation(() => publishHandoff(input, stateDirectory, verify));
+        return respond(res, 200, issue);
       } else if (url.pathname === '/api/export-request') {
         if (!frame) reject('개발 요청으로 내보낼 화면을 찾지 못했습니다.', 404);
         if (!currentApproval(work, frameId) || body.digest !== work.draft.digest) {

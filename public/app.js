@@ -35,6 +35,7 @@ const historyPositions = new Map();
 const dialogueFeedback = new Map();
 const unreadResponses = new Set();
 const messageTimeFormat = new Intl.DateTimeFormat('ko-KR', { hour: 'numeric', minute: '2-digit' });
+const reviewTimeFormat = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium', timeStyle: 'short' });
 const policies = new Map();
 const referenceFrames = new Map();
 const revisionBases = new Map();
@@ -77,6 +78,9 @@ let boardVisible = false;
 let editingFrame;
 let dialoguePending;
 let attachmentPreview;
+let handoffFrameId;
+let handoffSession;
+let handoffReviewSession;
 
 function boardAction(type, detail = {}) {
   board.contentWindow?.postMessage({ type, ...detail }, location.origin);
@@ -97,7 +101,7 @@ async function request(path, body, signal) {
   } : undefined);
   if (response.status === 401) throw new Error('이 브라우저에서 기기를 다시 연결해 주세요.');
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || '요청이 완료되지 않았습니다.');
+  if (!response.ok) throw Object.assign(new Error(data.error || '요청이 완료되지 않았습니다.'), { status: response.status });
   return data;
 }
 
@@ -1096,6 +1100,15 @@ function renderPrototype() {
   ui['run-example'].hidden = running && activeExample.scenario === scenario.id;
   ui['run-example'].disabled = busy || !scenario;
   ui.review.disabled = busy;
+  const handoffReviewable = selected === handoffFrameId && approved(selected);
+  ui['handoff-review'].hidden = !handoffReviewable;
+  ui['handoff-review-open'].disabled = busy;
+  const reviewRecord = handoffReviewable ? work(selected).handoffReview : undefined;
+  ui['handoff-review-record'].hidden = !reviewRecord;
+  ui['handoff-review-record'].textContent = reviewRecord
+    ? '검수 통과 · ' + formatReviewTime(reviewRecord.at) +
+      (reviewRecord.observed ? ' · ' + reviewRecord.observed : '')
+    : '';
   ui['overview-prototype-status'].textContent = hasDesign ? 'AI 시안 포함' : scenarios.length ? scenarios.length + '개 시나리오' : approvedRun ? '검수 가능' : '미등록';
   ui['overview-prototype-status'].toggleAttribute('data-available', Boolean(count || approvedRun));
   ui['overview-prototype-summary'].textContent = hasDesign ? (scenarios.length ? '저장된 화면 시안과 검수 시나리오를 실행합니다.' : '저장된 화면 시안을 실행합니다.') :
@@ -1170,6 +1183,8 @@ function renderWork() {
   ui.approve.disabled = busy || !inspected;
   ui['download-request'].hidden = !confirmed;
   ui['download-request'].disabled = busy;
+  ui['handoff-request'].hidden = !confirmed || id !== handoffFrameId;
+  ui['handoff-request'].disabled = busy;
   ui['spec-components'].replaceChildren();
   const specifications = new Map((project?.components ?? []).filter(entry => entry.frames.includes(selected))
     .map(entry => [entry.title, entry.catalog]));
@@ -1685,6 +1700,266 @@ ui['download-request'].addEventListener('click', () => {
   });
 });
 
+function trustedGitHubUrl(value) {
+  if (typeof value !== 'string' || !value) return;
+  try {
+    const url = new URL(value, location.href);
+    if (url.protocol !== 'https:' || url.hostname !== 'github.com') return;
+    return url.href;
+  } catch { return; }
+}
+
+function formatReviewTime(value) {
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? reviewTimeFormat.format(date) : String(value ?? '');
+}
+
+function handoffStatus(message, error = false) {
+  ui['handoff-status'].textContent = message;
+  ui['handoff-status'].classList.toggle('error', error && Boolean(message));
+  ui['handoff-status'].hidden = !message;
+}
+
+function loadHandoffPreview(session) {
+  handoffStatus('개발 요청 내용을 확인하고 있습니다.');
+  void perform('', async () => {
+    try {
+      session.preview = await request('/api/handoff-preview', { frameId: session.frameId, digest: session.digest });
+      if (handoffSession !== session) return;
+      const preview = session.preview;
+      ui['handoff-repository'].textContent = preview.repository ?? '';
+      ui['handoff-screen'].textContent = [preview.screen?.title, preview.screen?.surface].filter(Boolean).join(' · ');
+      ui['handoff-build'].textContent = [preview.build?.commit?.slice(0, 9), preview.build?.artifact].filter(Boolean).join(' · ');
+      ui['handoff-design'].textContent = preview.design
+        ? [preview.design.label, preview.design.version].filter(Boolean).join(' · ') : '연결된 디자인 시스템 없음';
+      ui['handoff-review-note'].textContent = preview.review
+        ? [formatReviewTime(preview.review.at), preview.review.observed].filter(Boolean).join(' · ') : '기록 없음';
+      ui['handoff-policy-title'].textContent = preview.title ?? '';
+      ui['handoff-gherkin'].textContent = preview.gherkin ?? '';
+      ui['handoff-file-count'].textContent = preview.files?.length ? String(preview.files.length) + '개' : '';
+      ui['handoff-files'].replaceChildren(...(preview.files ?? []).map(file => {
+        const item = document.createElement('li');
+        item.textContent = file;
+        return item;
+      }));
+      ui['handoff-facts'].hidden = false;
+      ui['handoff-policy'].hidden = false;
+      ui['handoff-files-section'].hidden = !preview.files?.length;
+      handoffStatus('');
+      ui['handoff-confirm'].hidden = false;
+    } catch (error) {
+      if (handoffSession !== session) return;
+      handoffStatus(error.message || '개발 요청 미리보기를 불러오지 못했습니다.', true);
+      ui['handoff-retry'].hidden = false;
+    }
+  });
+}
+
+ui['handoff-request'].addEventListener('click', () => {
+  const frameId = policyTarget();
+  const digest = work(frameId).draft?.digest;
+  if (busy || !digest || !approved(frameId)) return;
+  const session = handoffSession = { frameId, digest, sending: false, trigger: ui['handoff-request'] };
+  ui['handoff-status'].hidden = true;
+  ui['handoff-facts'].hidden = true;
+  ui['handoff-policy'].hidden = true;
+  ui['handoff-files-section'].hidden = true;
+  ui['handoff-result'].hidden = true;
+  ui['handoff-confirm'].hidden = true;
+  ui['handoff-confirm'].disabled = false;
+  ui['handoff-confirm'].textContent = '개발 요청 확정';
+  ui['handoff-retry'].hidden = true;
+  ui['handoff-cancel'].hidden = false;
+  ui['handoff-cancel'].disabled = false;
+  ui['handoff-dialog'].showModal();
+  ui['handoff-cancel'].focus({ preventScroll: true });
+  loadHandoffPreview(session);
+});
+
+ui['handoff-retry'].addEventListener('click', () => {
+  const session = handoffSession;
+  if (!session || session.preview || busy) return;
+  ui['handoff-retry'].hidden = true;
+  loadHandoffPreview(session);
+});
+
+ui['handoff-confirm'].addEventListener('click', () => {
+  const session = handoffSession;
+  if (!session || busy) return;
+  if (session.result) return ui['handoff-dialog'].close();
+  if (!session.preview || session.sending) return;
+  session.sending = true;
+  ui['handoff-confirm'].disabled = true;
+  ui['handoff-cancel'].disabled = true;
+  ui['handoff-retry'].hidden = true;
+  handoffStatus('개발 요청을 보내고 있습니다.');
+  void perform('', async () => {
+    try {
+      session.result = await request('/api/handoff-submit',
+        { frameId: session.frameId, digest: session.digest, id: session.preview.id });
+      session.sending = false;
+      if (handoffSession !== session) return;
+      const result = session.result;
+      const heading = document.createElement('p');
+      heading.className = 'handoff-result-heading';
+      heading.textContent = '개발 요청 #' + result.number + '을 보냈습니다.';
+      ui['handoff-result'].replaceChildren(heading);
+      if (result.commit) {
+        const commit = document.createElement('p');
+        commit.className = 'screen-notes';
+        commit.textContent = '커밋 ' + String(result.commit).slice(0, 9);
+        ui['handoff-result'].append(commit);
+      }
+      const links = document.createElement('p');
+      links.className = 'handoff-result-links';
+      for (const [label, value] of [['이슈 보기', result.url], ['폴더 보기', result.folderUrl]]) {
+        if (!value) continue;
+        const href = trustedGitHubUrl(value);
+        const link = document.createElement(href ? 'a' : 'span');
+        if (href) {
+          link.href = href;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+        }
+        link.textContent = label + (href ? '' : ' · ' + value);
+        links.append(link);
+      }
+      if (links.childElementCount) ui['handoff-result'].append(links);
+      ui['handoff-result'].hidden = false;
+      ui['handoff-cancel'].hidden = true;
+      ui['handoff-confirm'].disabled = false;
+      ui['handoff-confirm'].textContent = '닫기';
+      handoffStatus('');
+      notice('개발 요청 #' + result.number + '을 보냈습니다.');
+    } catch (error) {
+      session.sending = false;
+      if (handoffSession !== session) return;
+      ui['handoff-confirm'].disabled = false;
+      ui['handoff-cancel'].disabled = false;
+      if (error.status === 409) {
+        session.preview = undefined;
+        ui['handoff-confirm'].hidden = true;
+        ui['handoff-retry'].hidden = false;
+      }
+      handoffStatus(error.message || '개발 요청을 보내지 못했습니다.', true);
+    }
+  });
+});
+
+for (const id of ['handoff-dialog-close', 'handoff-cancel']) {
+  ui[id].addEventListener('click', () => {
+    if (handoffSession?.sending) return;
+    ui['handoff-dialog'].close();
+  });
+}
+ui['handoff-dialog'].addEventListener('cancel', event => {
+  if (handoffSession?.sending) event.preventDefault();
+});
+ui['handoff-dialog'].addEventListener('close', () => {
+  const trigger = handoffSession?.trigger;
+  handoffSession = undefined;
+  for (const id of ['handoff-repository', 'handoff-screen', 'handoff-build', 'handoff-design', 'handoff-review-note',
+    'handoff-policy-title', 'handoff-gherkin', 'handoff-file-count']) ui[id].textContent = '';
+  ui['handoff-files'].replaceChildren();
+  ui['handoff-result'].replaceChildren();
+  ui['handoff-result'].hidden = true;
+  handoffStatus('');
+  (trigger?.isConnected ? trigger : ui['handoff-request']).focus({ preventScroll: true });
+});
+
+function handoffReviewStatus(message, error = false) {
+  ui['handoff-review-status'].textContent = message;
+  ui['handoff-review-status'].classList.toggle('error', error && Boolean(message));
+  ui['handoff-review-status'].hidden = !message;
+}
+
+function reviewFrameSource(frame) {
+  return typeof frame === 'string' && /^\/[^/\\]/.test(frame) && !/\s/.test(frame) ? frame : '';
+}
+
+ui['handoff-review-open'].addEventListener('click', () => {
+  const frameId = selected;
+  const record = work(frameId);
+  const digest = record.draft?.digest;
+  if (busy || !digest || !approved(frameId)) return;
+  const session = handoffReviewSession = { frameId, digest, sending: false, trigger: ui['handoff-review-open'] };
+  ui['handoff-review-gherkin'].textContent = record.draft.source ?? '';
+  ui['handoff-review-observed'].value = '';
+  ui['handoff-review-frame'].hidden = true;
+  ui['handoff-review-frame'].src = 'about:blank';
+  ui['handoff-review-finish'].disabled = true;
+  ui['handoff-review-cancel'].disabled = false;
+  handoffReviewStatus('검수 프레임을 준비하고 있습니다.');
+  ui['handoff-review-dialog'].showModal();
+  ui['handoff-review-observed'].focus({ preventScroll: true });
+  void perform('', async () => {
+    try {
+      const started = await request('/api/handoff-review-start', { frameId, digest });
+      if (handoffReviewSession !== session) return;
+      session.token = started.token;
+      const source = reviewFrameSource(started.frame);
+      if (!source) return handoffReviewStatus('검수 프레임 경로를 확인하지 못했습니다.', true);
+      ui['handoff-review-frame'].src = source;
+      ui['handoff-review-frame'].hidden = false;
+      handoffReviewStatus('프레임에서 승인 정책의 동작을 확인한 뒤 관찰을 기록해 주세요.');
+    } catch (error) {
+      if (handoffReviewSession === session) handoffReviewStatus(error.message || '검수 프레임을 열지 못했습니다.', true);
+    }
+  });
+});
+
+ui['handoff-review-observed'].addEventListener('input', () => {
+  ui['handoff-review-finish'].disabled = busy || Boolean(handoffReviewSession?.sending) ||
+    !ui['handoff-review-observed'].value.trim();
+});
+
+ui['handoff-review-finish'].addEventListener('click', () => {
+  const session = handoffReviewSession;
+  const observed = ui['handoff-review-observed'].value.trim();
+  if (!session?.token || session.sending || busy || !observed || observed.length > 400) return;
+  session.sending = true;
+  ui['handoff-review-finish'].disabled = true;
+  ui['handoff-review-cancel'].disabled = true;
+  handoffReviewStatus('검수 통과 기록을 저장하고 있습니다.');
+  void perform('', async () => {
+    try {
+      state = await request('/api/handoff-review-finish',
+        { frameId: session.frameId, digest: session.digest, token: session.token, observed });
+      if (handoffReviewSession !== session) return;
+      notice('프로토타입 검수 통과를 기록했습니다.');
+      ui['handoff-review-dialog'].close();
+    } catch (error) {
+      session.sending = false;
+      if (handoffReviewSession !== session) return;
+      ui['handoff-review-finish'].disabled = false;
+      ui['handoff-review-cancel'].disabled = false;
+      handoffReviewStatus(error.message || '검수 기록을 저장하지 못했습니다.', true);
+    }
+  });
+});
+
+for (const id of ['handoff-review-dialog-close', 'handoff-review-cancel']) {
+  ui[id].addEventListener('click', () => {
+    if (handoffReviewSession?.sending) return;
+    ui['handoff-review-dialog'].close();
+  });
+}
+ui['handoff-review-dialog'].addEventListener('cancel', event => {
+  if (handoffReviewSession?.sending) event.preventDefault();
+});
+ui['handoff-review-dialog'].addEventListener('close', () => {
+  const trigger = handoffReviewSession?.trigger;
+  handoffReviewSession = undefined;
+  ui['handoff-review-frame'].src = 'about:blank';
+  ui['handoff-review-frame'].hidden = true;
+  ui['handoff-review-gherkin'].textContent = '';
+  ui['handoff-review-observed'].value = '';
+  ui['handoff-review-finish'].disabled = true;
+  ui['handoff-review-cancel'].disabled = false;
+  handoffReviewStatus('');
+  (trigger?.isConnected ? trigger : ui['handoff-review-open']).focus({ preventScroll: true });
+});
+
 ui.review.addEventListener('click', () => {
   const frameId = selected;
   void perform('선택한 화면에서 검수를 준비하고 있습니다.', async () => {
@@ -1905,6 +2180,7 @@ async function start(retry = false) {
     frameEditors = snapshot.frameEditors ?? (frameEditor ? [frameEditor] : []);
     areaInspectionFrame = snapshot.areaInspectionFrame;
     projectDesign = snapshot.design;
+    handoffFrameId = snapshot.handoffEnabled ? project?.offlineHandoff?.frameId : undefined;
     pmReview = snapshot.pmReview;
     if (pmReview) {
       ui['pm-source'].textContent = pmReview.source;

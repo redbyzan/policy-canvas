@@ -132,7 +132,8 @@ h1, h2, p, dl, dd { margin: 0; }
 .prototype-options { display: grid; gap: 9px; }
 .prototype-options label, .scenario-name { font-weight: 650; }
 #approved-prototype button { margin-top: 8px; }
-#design-prototype { display: grid; gap: 8px; }
+#design-prototype, #handoff-review { display: grid; gap: 8px; }
+#handoff-review-record { color: var(--accent); }
 #design-preview-status { background: var(--tint); color: var(--accent); }
 #policy-read { margin-block: 0; padding-block: 0; border-top: 0; }
 #linked-policies:not([hidden]) + #policy-read { margin-top: 16px; }
@@ -459,7 +460,7 @@ button.attachment-open:hover { background: var(--tint); }
   .workspace[data-policy-work] .selection { padding-block: 5px; }
   #talk-propose, .ai-draft-actions button { min-height: 40px; }
   .overview-card button, .policy-actions button, .policy-review-modes button, .policy-discovery button,
-  .ai-source-feedback button, .ai-draft-heading button, .ai-draft-actions button { min-height: 44px; }
+  .ai-source-feedback button, .ai-draft-heading button, .ai-draft-actions button, #handoff-review button { min-height: 44px; }
   .policy-discovery input { font-size: 16px; }
 }
 @media (max-height: 550px) and (pointer: coarse) {
@@ -558,3 +559,42 @@ button.attachment-open:hover { background: var(--tint); }
 
 .project-index-link { color: var(--accent); font-weight: 620; white-space: nowrap; }
 #review-history { display: inline-block; color: var(--accent); margin-top: 5px; }
+.handoff-dialog {
+  width: min(680px, calc(100% - 24px)); max-height: calc(100dvh - 24px); padding: 0;
+  border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
+  background: var(--paper); color: var(--ink); box-shadow: 0 16px 50px rgb(var(--pc-shadow-rgb) / 31%);
+}
+.handoff-dialog[open] { display: grid; grid-template-rows: auto minmax(0,1fr) auto; }
+.handoff-dialog::backdrop { background: rgb(var(--pc-shadow-rgb) / 40%); }
+.handoff-header {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 5px 10px 5px 15px; border-bottom: 1px solid var(--line);
+}
+.handoff-header h2 { min-width: 0; overflow-wrap: anywhere; font-size: 15px; }
+.handoff-header button { min-width: 44px; min-height: 44px; flex-shrink: 0; }
+.handoff-body { min-height: 0; overflow: auto; overscroll-behavior: contain; display: grid; gap: 11px; padding: 14px; }
+.handoff-body .specs { margin: 0; }
+.handoff-body .specs div { padding-block: 5px; }
+.handoff-body h3 { margin: 0 0 6px; color: var(--muted); font-size: 12px; font-weight: 620; }
+.handoff-body .screen-notes.error { color: var(--alert); }
+.handoff-policy-title { margin-bottom: 6px; font-weight: 650; overflow-wrap: anywhere; }
+.handoff-files { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+.handoff-files li {
+  padding: 4px 7px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface);
+  font: 12px/1.5 ui-monospace,monospace; overflow-wrap: anywhere;
+}
+.handoff-result {
+  display: grid; gap: 7px; justify-items: start; padding: 10px 12px;
+  border: 1px solid var(--pc-accent-line); border-radius: 7px; background: var(--tint);
+}
+.handoff-result-heading { font-weight: 650; }
+.handoff-result-links { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.handoff-actions { display: flex; justify-content: flex-end; gap: 6px; padding: 10px 14px; border-top: 1px solid var(--line); }
+.handoff-actions button { min-height: 38px; }
+.handoff-review-dialog { width: min(1020px, calc(100% - 24px)); }
+.handoff-review-frame { width: 100%; height: min(52dvh, 520px); border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.handoff-observed-label { color: var(--muted); font-size: 12px; font-weight: 620; }
+@media (pointer: coarse) {
+  .handoff-actions button { min-height: 44px; }
+  .handoff-review-frame { height: min(46dvh, 440px); }
+}

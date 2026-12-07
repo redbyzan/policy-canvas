@@ -36,6 +36,7 @@ export interface ProjectInventory {
 export interface Project {
   artifact: string;
   commit: string;
+  offlineHandoff?: { frameId: string };
   name?: string;
   canvas?: { board: string; demo?: string };
   contract?: typeof contract;
