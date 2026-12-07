@@ -244,3 +244,6 @@ body[data-compact] #screens-toggle { display: inline-block; }
 @media (max-width: 600px) {
   .project-switcher select { max-width: 36vw; }
 }
+
+.project-index-link { color: var(--accent); font-weight: 620; white-space: nowrap; }
+#review-history { display: inline-block; color: var(--accent); margin-top: 5px; }

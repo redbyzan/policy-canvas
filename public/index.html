@@ -11,10 +11,12 @@
 <body>
   <header class="top">
     <a class="identity" href="/" aria-label="정책 캔버스 홈"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>정책 캔버스</a>
+    <a class="project-index-link" href="/projects">프로젝트 목록</a>
     <span class="project-label" id="project-subtitle">채팅 UI</span>
     <div class="project-switcher" id="project-switcher" hidden>
       <select aria-label="프로젝트" id="project-select"></select>
       <a id="project-repository" class="tool" target="_blank" rel="noopener noreferrer">저장소</a>
+      <a id="project-settings" class="tool">설정</a>
     </div>
     <button id="screen-policy-action" class="primary" type="button" aria-controls="panel-policy" hidden>정책 생성</button>
     <nav class="toolbar" aria-label="캔버스 도구">
@@ -123,6 +125,7 @@
             <pre id="source" aria-label="Gherkin 원문" hidden></pre>
             <details id="previous" hidden><summary>이전 원문</summary><pre id="previous-source"></pre></details>
             <p id="review-note"></p>
+            <a id="review-history" hidden>승인 기록 보기</a>
           </div>
         </div>
         <div class="panel-footer">

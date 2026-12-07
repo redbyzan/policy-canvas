@@ -1,19 +1,36 @@
 import express, { type ErrorRequestHandler } from 'express';
+import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createProjectHandler, HttpError, respond } from './project.js';
-import { defaultProjectId, loadProjects } from './project-registry.js';
+import { createProjectHandler, HttpError, json, respond } from './project.js';
+import { defaultProjectId, loadProjects, type ProjectLocation } from './project-registry.js';
+import { openProjectSettings } from './project-settings.js';
 
 const port = Number(process.env.POLICY_CANVAS_PORT || 18473);
 const origin = 'http://127.0.0.1:' + port;
 const localRoot = fileURLToPath(new URL('../../../.local/', import.meta.url));
+const stateDirectory = resolve(process.env.POLICY_CANVAS_STATE || resolve(localRoot, 'state'));
 const projects = loadProjects(
   resolve(process.env.POLICY_CANVAS_PROJECTS || resolve(localRoot, 'projects.json')),
   resolve(process.env.POLICY_CANVAS_PROJECT || resolve(localRoot, 'project')),
-  resolve(process.env.POLICY_CANVAS_STATE || resolve(localRoot, 'state')),
+  stateDirectory,
 );
-const projectList = projects.map(({ id, name, repository }) => ({ id, name, repository }));
-const handlers = new Map(projects.map(project => [project.id, createProjectHandler(project, projectList, origin)]));
+const settings = openProjectSettings(projects, stateDirectory,
+  resolve(process.env.POLICY_CANVAS_SOURCES || resolve(localRoot, 'project-sources.json')));
+const settingsKey = randomBytes(24).toString('hex');
+const handlers = new Map<string, ReturnType<typeof instantiate>>();
+function instantiate(location: ProjectLocation, strictBuild = false) {
+  const generation: symbol = Symbol();
+  const runtime = createProjectHandler(location, settings.list, origin,
+    (): boolean => handlers.get(location.id)?.generation === generation, strictBuild);
+  return { generation, ...runtime };
+}
+for (const { id } of settings.list()) handlers.set(id, instantiate(settings.location(settings.settings(id))));
+
+function settingsView(id: string) {
+  return { project: settings.details(id, handlers.get(id)?.commit ?? null), ...settings.options(id),
+    approvals: handlers.get(id)?.approvals() ?? [], revision: settings.revision(), requestKey: settingsKey };
+}
 
 const app = express();
 app.disable('x-powered-by');
@@ -26,13 +43,45 @@ app.use((req, res, next) => {
 });
 app.use(async (req, res) => {
   const url = new URL(req.originalUrl, origin);
+  const path = url.pathname;
+  const projectSettings = /^\/api\/projects\/([a-z0-9-]{1,64})\/settings$/.exec(path)?.[1];
+  if (path === '/api/projects' || projectSettings) {
+    if (req.method === 'GET') {
+      return respond(res, 200, projectSettings ? settingsView(projectSettings) : {
+        projects: settings.list().map(({ id }) => settings.details(id, handlers.get(id)?.commit ?? null)),
+        revision: settings.revision(), requestKey: settingsKey,
+      });
+    }
+    if (req.method !== 'POST') throw new HttpError(404, '요청한 동작을 찾지 못했습니다.');
+    if (req.headers.origin !== origin || req.headers['x-policy-session'] !== settingsKey) {
+      throw new HttpError(403, '이 브라우저의 프로젝트 설정 세션을 확인해 주세요.');
+    }
+    const body = await json(req);
+    if (body.revision !== settings.revision()) throw new HttpError(409, '프로젝트 설정이 바뀌었습니다. 화면을 새로 열어 주세요.');
+    if (!projectSettings) {
+      const record = settings.prepareRegistration(body.name);
+      const runtime = instantiate(settings.location(record));
+      settings.save(record);
+      handlers.set(record.id, runtime);
+      return respond(res, 201, settingsView(record.id));
+    }
+    const record = settings.prepareChange(projectSettings, body.field, body.value);
+    let runtime;
+    if (body.field === 'build') {
+      if (handlers.get(projectSettings)?.isBusy()) throw new HttpError(409, '정책 작업이 끝난 뒤 화면 빌드를 바꿔 주세요.');
+      runtime = instantiate(settings.location(record), true);
+    }
+    settings.save(record);
+    if (runtime) handlers.set(projectSettings, runtime);
+    return respond(res, 200, settingsView(projectSettings));
+  }
   const scoped = /^\/p\/([a-z0-9-]{1,64})(?=\/|$)/.exec(url.pathname);
   const id = scoped?.[1] ?? defaultProjectId;
   const prefix = scoped?.[0] ?? '';
   const handle = handlers.get(id);
   if (!handle) return respond(res, 404, { error: '연결된 프로젝트를 찾지 못했습니다.' });
   if (prefix) url.pathname = url.pathname.slice(prefix.length) || '/';
-  return handle(req, res, url, prefix);
+  return handle.handle(req, res, url, prefix);
 });
 
 const handleError: ErrorRequestHandler = (error: unknown, _req, res, _next) => {

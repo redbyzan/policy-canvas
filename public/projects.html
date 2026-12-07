@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>프로젝트 · 정책 캔버스</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/projects.css">
+  <script src="/projects.js" type="module"></script>
+</head>
+<body class="project-page">
+  <header class="top">
+    <a class="identity" href="/" aria-label="정책 캔버스 홈"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>정책 캔버스</a>
+    <nav aria-label="프로젝트 탐색"><a class="project-link" href="/projects">프로젝트 목록</a></nav>
+  </header>
+  <main class="project-content">
+    <p id="loading-projects" role="status">프로젝트를 불러오고 있습니다.</p>
+    <p id="project-page-error" class="project-error" role="alert" hidden></p>
+    <section id="project-list-view" aria-labelledby="projects-heading" hidden>
+      <div class="project-heading">
+        <h1 id="projects-heading">프로젝트</h1>
+        <button type="button" class="primary" id="new-project">새 프로젝트</button>
+      </div>
+      <form class="project-section register-form" id="register-project" hidden>
+        <h2>새 프로젝트 등록</h2>
+        <label for="project-name">프로젝트 이름</label>
+        <input id="project-name" name="name" required maxlength="80" autocomplete="off">
+        <p class="project-error" id="register-error" role="alert" hidden></p>
+        <div class="project-actions"><button type="button" class="secondary" id="cancel-register">취소</button><button class="primary" type="submit">등록</button></div>
+      </form>
+      <ul class="project-grid" id="project-list" aria-label="등록한 프로젝트"></ul>
+    </section>
+    <section id="project-settings-view" aria-labelledby="settings-heading" hidden>
+      <div class="project-heading">
+        <div><p class="eyebrow">프로젝트 설정</p><h1 id="settings-heading"></h1></div>
+        <a class="project-link secondary" id="open-project">캔버스 열기</a>
+      </div>
+      <section class="project-section" aria-labelledby="build-heading">
+        <h2 id="build-heading">화면 빌드</h2>
+        <div class="connection-value" id="current-build"></div>
+        <form data-setting="build">
+          <label for="setting-build">변경할 화면 빌드</label>
+          <div class="setting-action"><select id="setting-build" name="value"></select><button class="primary" type="submit">화면 빌드 저장</button></div>
+          <p class="setting-feedback" role="status" aria-live="polite"></p>
+        </form>
+      </section>
+      <section class="project-section" aria-labelledby="design-heading">
+        <h2 id="design-heading">디자인 시스템</h2>
+        <div class="connection-value" id="current-design"></div>
+        <form data-setting="design">
+          <label for="setting-design">변경할 디자인 시스템과 버전</label>
+          <div class="setting-action"><select id="setting-design" name="value"></select><button class="primary" type="submit">디자인 시스템 저장</button></div>
+          <p class="setting-feedback" role="status" aria-live="polite"></p>
+        </form>
+      </section>
+      <section class="project-section" aria-labelledby="repository-heading">
+        <h2 id="repository-heading">개발 요청 대상 저장소</h2>
+        <div class="connection-value" id="current-repository"></div>
+        <form data-setting="repository">
+          <label for="setting-repository">GitHub 저장소</label>
+          <div class="setting-action"><input id="setting-repository" name="value" maxlength="140" placeholder="소유자명/저장소명" autocomplete="off" required><button class="primary" type="submit">저장소 저장</button></div>
+          <p class="setting-feedback" role="status" aria-live="polite"></p>
+        </form>
+      </section>
+      <details class="project-section" id="project-approvals">
+        <summary>승인 기록 <span id="approval-count"></span></summary>
+        <div id="approval-history"></div>
+      </details>
+    </section>
+  </main>
+</body>
+</html>

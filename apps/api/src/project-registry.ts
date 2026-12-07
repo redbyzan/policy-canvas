@@ -10,12 +10,12 @@ export interface ProjectEntry {
 }
 
 export interface ProjectLocation extends ProjectEntry {
-  projectRoot: string;
+  projectRoot: string | null;
   stateDirectory: string;
 }
 
-const idPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const repositoryPattern = /^[a-z0-9][a-z0-9-]*\/[a-z0-9_][a-z0-9_.-]*$/i;
+export const idPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const repositoryPattern = /^[a-z0-9][a-z0-9-]*\/[a-z0-9_][a-z0-9_.-]*$/i;
 
 export function loadProjects(registryFile: string, projectRoot: string, stateDirectory: string): ProjectLocation[] {
   const projects: ProjectLocation[] = [{

@@ -17,7 +17,9 @@ Node.js 22.13 이상, ChatGPT 구독으로 로그인한 Codex CLI 또는 데스�
 
 상단 **프로젝트**에서 정책 캔버스와 U NAD Agent를 전환합니다. 캔버스는 이 브라우저에서 프로젝트마다 마지막으로 선택한 화면을 복원합니다. **저장소**에서 현재 프로젝트의 개발 요청 대상을 엽니다. 승인, 초안, 대화, 실행 검수는 해당 프로젝트에 저장합니다.
 
-U NAD Agent는 기존 `POLICY_CANVAS_PROJECT`와 `POLICY_CANVAS_STATE`를 사용합니다. 추가 프로젝트는 Mac의 `.local/projects.json`에 등록한 뒤 서버를 다시 시작합니다. 별도 검수용 등록부는 `POLICY_CANVAS_PROJECTS`로 지정합니다. 아래처럼 프로젝트마다 고유 ID, 표시 이름, GitHub 저장소와 검증된 화면 빌드 폴더를 지정합니다. 폴더의 상대 경로는 등록부 파일을 기준으로 해석합니다.
+**프로젝트 목록 → 새 프로젝트**에서 이름을 등록합니다. 프로젝트별 **설정**에서 화면 빌드의 출처와 기준 커밋, 디자인 시스템의 출처와 버전, GitHub 대상 저장소를 확인하고 항목별로 저장합니다. 화면 빌드 변경 후에도 이전 승인 원문과 커밋을 **승인 기록**에서 확인합니다. UI 설정은 상태 폴더의 `project-settings.json`에 저장합니다.
+
+기존 U NAD Agent는 `POLICY_CANVAS_PROJECT`와 `POLICY_CANVAS_STATE`를 사용합니다. 기존 설치에서 사용하던 Mac의 `.local/projects.json`도 지원합니다. 별도 검수용 등록부는 `POLICY_CANVAS_PROJECTS`로 지정합니다. 아래처럼 프로젝트마다 고유 ID, 이름, GitHub 저장소와 검증된 화면 빌드 폴더를 지정합니다. 폴더의 상대 경로는 등록부 파일을 기준으로 해석합니다.
 
 ```json
 [
@@ -31,6 +33,23 @@ U NAD Agent는 기존 `POLICY_CANVAS_PROJECT`와 `POLICY_CANVAS_STATE`를 사용
 ```
 
 정책 캔버스 자체를 화면으로 등록할 때는 `npm run import:canvas -- <기존 canvas.html> <새 폴더> <캡처한 제품 커밋> <캔버스 PNG> <검수 패널 PNG>`로 화면 빌드를 만듭니다. 등록부는 출력 폴더를 가리킵니다. 가져온 화면의 정책은 [승인 원문](policies/projects/connection.feature)에 연결합니다. 각 추가 프로젝트의 작업 상태는 상태 루트의 `projects/<id>/workspace.json`에 저장합니다.
+
+### 선택할 화면 빌드와 디자인 시스템 등록
+
+Mac에서 관리하는 `.local/project-sources.json`에 선택 항목을 추가하고 서버를 다시 시작합니다. 별도 설치에서는 `POLICY_CANVAS_SOURCES`로 파일을 지정합니다. `directory`와 `file`의 상대 경로는 원본 등록부를 기준으로 해석합니다. `projectId`가 있으면 그 프로젝트에만 표시됩니다. 초기 연결에 적용할 항목은 `defaultFor`로 지정합니다.
+
+```json
+{
+  "builds": [
+    { "id": "canvas-next", "label": "다음 화면 빌드", "source": "정책 캔버스 캡처", "directory": "canvas-next", "projectId": "policy-canvas" }
+  ],
+  "designSystems": [
+    { "id": "canvas-design-v1", "label": "정책 캔버스 디자인 시스템", "source": "제품 DESIGN.md", "version": "1.0.0", "file": "DESIGN.md", "projectId": "policy-canvas" }
+  ]
+}
+```
+
+화면 빌드는 출처가 확인된 로컬 산출물을 등록하고, 디자인 시스템은 확인할 원본 파일을 등록합니다. 설정에서 선택한 식별자, 버전, 대상 저장소를 저장합니다. GitHub 이슈 발행 연동은 [이슈 #2](https://github.com/redbyzan/policy-canvas/issues/2)에서 추적합니다. 프로젝트 설정의 [승인 인수조건](policies/projects/settings.feature)을 `npm test`에서 검증합니다.
 
 ## 화면 중심 시범 흐름
 

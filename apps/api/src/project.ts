@@ -32,7 +32,7 @@ export class HttpError extends Error {
 function reject(message: string, status = 422): never {
   throw new HttpError(status, message);
 }
-async function json(req: IncomingMessage): Promise<Record<string, unknown>> {
+export async function json(req: IncomingMessage): Promise<Record<string, unknown>> {
   if (req.headers['content-type'] !== 'application/json') reject('JSON 요청이 필요합니다.', 415);
   let size = 0;
   const chunks: Buffer[] = [];
@@ -50,12 +50,17 @@ async function json(req: IncomingMessage): Promise<Record<string, unknown>> {
 const staticFiles = new Map<string, [file: string, type: string, directory?: string]>([
   ['/', ['index.html', 'text/html']], ['/app.js', ['app.js', 'text/javascript']],
   ['/styles.css', ['styles.css', 'text/css']],
+  ['/projects', ['projects.html', 'text/html']],
+  ['/settings', ['projects.html', 'text/html']],
+  ['/projects.js', ['projects.js', 'text/javascript']],
+  ['/projects.css', ['projects.css', 'text/css']],
   ['/review-pilot', ['index.html', 'text/html', reviewRoot]],
   ['/review-pilot-assets/main.js', ['review-pilot-assets/main.js', 'text/javascript', reviewRoot]],
   ['/review-pilot-assets/main.css', ['review-pilot-assets/main.css', 'text/css', reviewRoot]],
 ]);
 
-export function createProjectHandler(location: ProjectLocation, projects: ProjectEntry[], origin: string) {
+export function createProjectHandler(location: ProjectLocation, listProjects: () => ProjectEntry[], origin: string,
+  isCurrent: () => boolean, strictBuild = false) {
   const { id, name, projectRoot, stateDirectory } = location;
   const statePath = resolve(stateDirectory, 'workspace.json');
   let state = readWorkspace({ history: [], revision: 0 });
@@ -70,8 +75,11 @@ export function createProjectHandler(location: ProjectLocation, projects: Projec
   let screenImages: ReturnType<typeof attachAgentScreens>['images'] = new Map();
   let screens = new Map<string, Frame>();
   let policies = new Map<string, Policy & { digest: string }>();
-  try {
+  if (projectRoot) try {
     const loaded: Project = JSON.parse(readFileSync(resolve(projectRoot, 'project.json'), 'utf8'));
+    if (strictBuild && (!/^[0-9a-f]{40}$/.test(loaded.commit) || !loaded.canvas || !/^[0-9a-f]{64}$/.test(loaded.artifact))) {
+      throw new Error('화면 빌드의 기준 커밋과 산출물 지문이 필요합니다.');
+    }
     project = loaded;
     if (!loaded.canvas || loaded.canvas.demo) {
       const bundle = readFileSync(resolve(projectRoot, 'chat.html'));
@@ -93,12 +101,20 @@ export function createProjectHandler(location: ProjectLocation, projects: Projec
       const embedded = /<script type="application\/json" id="policy-canvas-data">([^<]*)<\/script>/.exec(board);
       if (!embedded?.[1]) throw new Error('Canvas artboards missing');
       const catalog: { frames: Frame[]; policies: Policy[] } = JSON.parse(embedded[1]);
+      if (strictBuild && (!board.includes('id="canvas-world"') || !board.includes('id="policy-canvas-viewport"') ||
+          !board.includes('</body>') || !catalog.frames.length || new Set(catalog.frames.map(frame => frame.id)).size !== catalog.frames.length ||
+          catalog.frames.some(frame => !isReviewFrameId(frame.id) || typeof frame.title !== 'string' || !frame.title.trim() ||
+            typeof frame.device !== 'string' || typeof frame.surface !== 'string' || typeof frame.notes !== 'string' ||
+            !Array.isArray(frame.policyIds)))) {
+        throw new Error('화면 목록과 고유 화면 ID를 확인해 주세요.');
+      }
       screens = new Map(catalog.frames.map(({ id, title, device, surface, notes, imageUrl, width, height, commit, artifact, capture, policyIds }) =>
         [id, { id, title, device, surface, notes, imageUrl, width, height, commit, artifact, capture, policyIds }]));
       policies = new Map(catalog.policies.map(({ id, title, markdown, status, source, scenarios }) =>
         [id, { id, title, markdown, status, source, scenarios, digest: hash(markdown) }]));
     }
   } catch (error) {
+    if (strictBuild) throw new HttpError(422, '화면 빌드의 파일, 지문 또는 화면 목록을 확인해 주세요.');
     project = null;
     asset = '';
     board = '';
@@ -108,7 +124,7 @@ export function createProjectHandler(location: ProjectLocation, projects: Projec
     policies = new Map();
     if (errorCode(error) !== 'ENOENT') console.error('제품 프레임 해시를 확인해 주세요.');
   }
-  if (asset && !asset.includes('<script>')) throw new Error('제품 프레임의 어댑터 위치를 확인해 주세요.');
+  if (asset && !asset.includes('<script>')) throw new HttpError(422, '제품 프레임의 어댑터 위치를 확인해 주세요.');
   const requestKey = randomBytes(24).toString('hex');
   const inspectionKey = randomBytes(32);
   let busy = false;
@@ -126,11 +142,13 @@ export function createProjectHandler(location: ProjectLocation, projects: Projec
     const manifest = work.draft?.manifest;
     if (!project || !manifest || (manifest.frameId ?? 'layout') !== id) return false;
     const frame = screens.get(id);
+    if (screens.size && !frame) return false;
     if (manifest.interaction === documentInteraction) {
       return Boolean(frame && manifest.artifact === (frame.artifact || project.artifact) &&
         manifest.commit === (frame.commit || project.commit));
     }
-    return Boolean(asset) && executable(work) && manifest.artifact === project.artifact;
+    return Boolean(asset) && executable(work) && manifest.artifact === project.artifact &&
+      (!manifest.commit || manifest.commit === project.commit);
   }
   function currentApproval<T extends Pick<ScreenWork, 'draft' | 'approved'>>(work: T, id: string): work is T & { draft: Draft; approved: NonNullable<T['approved']> } {
     return canApprove(work, id) && work.approved?.digest === work.draft.digest;
@@ -139,9 +157,14 @@ export function createProjectHandler(location: ProjectLocation, projects: Projec
   function withDraft(work: ScreenWork, draft: Draft, frameId: string): ScreenWork {
     if (draft.digest === work.draft?.digest) return work;
     if (reviewToken?.frameId === frameId) reviewToken = null;
-    const active = work.approved?.digest === work.draft?.digest && work.draft ?
-      { draft: work.draft, approved: work.approved, review: work.review } : work.active;
-    return { ...work, active, previous: work.draft?.source, draft, approved: null, review: null };
+    const prior = work.draft && work.approved?.digest === work.draft.digest
+      ? { draft: work.draft, approved: work.approved, review: work.review } : undefined;
+    const history = work.approvalHistory ?? [];
+    const archive = [prior, work.active].filter(item => item?.approved && item.draft);
+    const approvalHistory = [...new Map([...history, ...archive].map(item => [item?.approved ? item.approved.digest + ':' + item.approved.at : '', item])).values()]
+      .filter(item => item !== undefined);
+    return { ...work, ...(approvalHistory.length ? { approvalHistory } : {}), active: prior ?? work.active,
+      previous: work.draft?.source, draft, approved: null, review: null };
   }
   function inspection(id: string, digest: unknown, until: string) {
     return createHmac('sha256', inspectionKey).update(JSON.stringify([id, digest, state.revision, until])).digest();
@@ -181,7 +204,7 @@ export function createProjectHandler(location: ProjectLocation, projects: Projec
   const sameRevision = (body: Record<string, unknown>) => {
     if (body.revision !== state.revision) reject('새로운 정책 변경이 있습니다. 페이지를 새로 열어 주세요.', 409);
   };
-  return async function handle(req: Request, res: Response, url: URL, prefix: string) {
+  async function handle(req: Request, res: Response, url: URL, prefix: string) {
     if (req.method === 'GET' && url.pathname === '/favicon.ico') {
       res.writeHead(204);
       return res.end();
@@ -248,8 +271,9 @@ export function createProjectHandler(location: ProjectLocation, projects: Projec
       return res.end(html);
     }
     if (req.method === 'GET' && url.pathname === '/api/workspace') {
+      const projects = listProjects();
       return respond(res, 200, { state, project, requestKey, policies: [...policies.values()],
-        ...(projects.length > 1 ? { activeProject: id, projects } : {}) });
+        activeProject: id, projects });
     }
     if (req.method === 'GET' && url.pathname === '/api/review-pilot') {
       const id = url.searchParams.get('screen');
@@ -269,6 +293,7 @@ export function createProjectHandler(location: ProjectLocation, projects: Projec
     if (req.method !== 'POST' || !url.pathname.startsWith('/api/')) reject('요청한 화면을 찾지 못했습니다.', 404);
     if (req.headers.origin !== origin || req.headers['x-policy-session'] !== requestKey) reject('이 브라우저의 작업 세션을 확인해 주세요.', 403);
     const body = await json(req);
+    if (!isCurrent()) reject('화면 빌드가 바뀌었습니다. 페이지를 새로 열어 주세요.', 409);
     if (busy) reject('앞선 작업이 끝난 뒤 다시 시도해 주세요.', 409);
     sameRevision(body);
     const frameId = body.frameId ?? 'layout';
@@ -361,5 +386,18 @@ export function createProjectHandler(location: ProjectLocation, projects: Projec
       }
       return respond(res, 200, state);
     } finally { busy = false; }
-  };
+  }
+  function approvals() {
+    const records = Object.entries(state.screens).flatMap(([frameId, work]) =>
+      [work, work.active, ...(work.approvalHistory ?? [])].flatMap(record => {
+        const draft = record?.draft;
+        const approved = record?.approved;
+        if (!draft || !approved || approved.digest !== draft.digest) return [];
+        return [{ frameId, title: draft.title, source: draft.source, digest: draft.digest, at: approved.at,
+          commit: draft.manifest.commit, artifact: draft.manifest.artifact, currentBuild: canApprove(record, frameId) }];
+      }));
+    return [...new Map(records.map(record => [record.digest + ':' + record.at, record])).values()]
+      .sort((left, right) => right.at.localeCompare(left.at));
+  }
+  return { handle, approvals, isBusy: () => busy, commit: project?.canvas ? project.commit : null };
 }

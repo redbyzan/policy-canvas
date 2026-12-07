@@ -14,6 +14,7 @@ interface ApprovalRecord {
 export interface ScreenWork extends ApprovalRecord {
   history: Message[];
   active?: ApprovalRecord;
+  approvalHistory?: ApprovalRecord[];
   previous?: string;
   links?: (Policy & { digest: string })[];
 }

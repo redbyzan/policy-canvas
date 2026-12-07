@@ -113,7 +113,7 @@ function currentDraft(id = policyTarget()) {
     return Boolean(frame && draft.manifest.artifact === (frame.artifact || project.artifact) &&
       draft.manifest.commit === (frame.commit || project.commit));
   }
-  return project.artifact === draft.manifest.artifact;
+  return project.artifact === draft.manifest.artifact && (!draft.manifest.commit || draft.manifest.commit === project.commit);
 }
 
 function approved(id = policyTarget()) {
@@ -416,7 +416,11 @@ function renderWork() {
   ui['policy-status'].textContent = tested ? '검수 통과' : confirmed ? '승인됨' : valid ? '초안' : '제품 버전 변경';
   ui.previous.hidden = !record.previous;
   ui['previous-source'].textContent = record.previous || '';
-  ui['review-note'].textContent = tested ? '같은 대화의 질문과 최종 답변을 확인했습니다.' : '';
+  ui['review-note'].textContent = tested ? '같은 대화의 질문과 최종 답변을 확인했습니다.' :
+    draft && !valid ? '화면 빌드가 변경됐습니다. 현재 정책을 다시 검토해 주세요.' : '';
+  const historyLink = ui['review-history'];
+  historyLink.hidden = !(record.approved || record.active?.approved || record.approvalHistory?.length);
+  historyLink.href = '/p/' + (projectPath.split('/')[2] || 'unad-agent') + '/settings#project-approvals';
   ui.approve.hidden = !valid || confirmed || editing;
   ui.approve.disabled = busy || !inspected;
   ui.review.hidden = !confirmed || draft.manifest.interaction !== 'send-and-complete';
@@ -849,14 +853,17 @@ async function start(retry = false) {
   try {
     const snapshot = await request('/api/workspace');
     ({ state, project, requestKey } = snapshot);
-    if (snapshot.projects?.length > 1) {
+    if (snapshot.projects?.length) {
       const select = ui['project-select'];
       const active = snapshot.projects.find(item => item.id === snapshot.activeProject);
       if (active) {
         lastScreenKey = 'policy-canvas.screen.' + active.id;
         select.replaceChildren(...snapshot.projects.map(item => new Option(item.name, item.id)));
         select.value = active.id;
-        ui['project-repository'].href = 'https://github.com/' + active.repository;
+        ui['project-repository'].hidden = !active.repository;
+        if (active.repository) ui['project-repository'].href = 'https://github.com/' + active.repository;
+        else ui['project-repository'].removeAttribute('href');
+        ui['project-settings'].href = '/p/' + active.id + '/settings';
         ui['project-repository'].title = active.repository;
         ui['project-repository'].setAttribute('aria-label', active.name + ' 개발 요청 대상 저장소');
         ui['project-subtitle'].hidden = true;
