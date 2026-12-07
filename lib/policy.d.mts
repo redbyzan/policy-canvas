@@ -10,6 +10,7 @@ export interface Frame {
   commit?: string;
   artifact?: string;
   capture?: boolean;
+  component?: string;
   policyIds: string[];
 }
 
@@ -36,9 +37,11 @@ export interface Project {
   artifact: string;
   commit: string;
   name?: string;
-  canvas?: { board: string; demo: string };
+  canvas?: { board: string; demo?: string };
   contract?: typeof contract;
   inventory?: ProjectInventory;
+  components?: { title: string; catalog: string; frames: string[] }[];
+  designEdit?: unknown;
 }
 
 export interface PolicySource {
@@ -69,12 +72,21 @@ export interface Draft {
   base?: PolicySource;
 }
 
+export interface Attachment {
+  name: string;
+  kind: 'image' | 'document';
+  previewId?: string;
+}
+
 export interface Message {
   role: 'user' | 'assistant';
   text: string;
+  createdAt?: string;
   model?: string;
   recommendedPolicyId?: string | null;
   draftReady?: boolean;
+  followUp?: string;
+  attachments?: Attachment[];
 }
 
 export const contract: { component: string; token: string; interaction: string };
@@ -85,3 +97,4 @@ export function hash(value: string | Buffer): string;
 export function draftFrom(proposal: unknown, project: Project | null, frame?: Frame): Draft;
 export function documentDraftFrom(proposal: unknown, project: Project | null, frame: Frame, base?: PolicySource): Draft;
 export function buildPrompt(history: Message[], intent: 'chat' | 'propose', draft: Draft | undefined, frame: Frame, documentOnly?: boolean, context?: object): string;
+export function normalizeFollowUp(value: unknown): string | undefined;

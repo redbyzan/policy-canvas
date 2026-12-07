@@ -1,0 +1,19 @@
+:root {
+  --pc-canvas: #171717;
+  --pc-grid: #393939;
+  --pc-paper: #222;
+  --pc-surface: #2b2b2b;
+  --pc-message: #303030;
+  --pc-ink: #ededed;
+  --pc-muted: #b6b6b6;
+  --pc-line: #383838;
+  --pc-frame-line: #595959;
+  --pc-control-line: #747474;
+  --pc-accent: #9ab1cb;
+  --pc-accent-strong: #b1c4da;
+  --pc-accent-tint: #303842;
+  --pc-accent-line: #677a8f;
+  --pc-region-accent: #7188a5;
+  --pc-alert: #d8a26c;
+  --pc-shadow-rgb: 0 0 0;
+}

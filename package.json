@@ -3,7 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "workspaces": ["apps/*", "packages/*"],
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "packageManager": "npm@11.12.1",
   "engines": {
     "node": ">=22.13"
@@ -16,7 +19,8 @@
     "import:chat": "node scripts/import-chat.mjs",
     "pretest": "npm run build --workspace @policy-canvas/api",
     "test": "node --test test/*.test.mjs",
-    "import:agent": "node scripts/import-agent-screens.mjs"
+    "import:agent": "node scripts/import-agent-screens.mjs",
+    "import:canvas": "node scripts/import-policy-canvas.mjs"
   },
   "dependencies": {
     "@cucumber/gherkin": "42.0.1",
