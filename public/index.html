@@ -166,6 +166,12 @@
             <p class="screen-notes">현재 승인본의 실행 결과를 기록합니다.</p>
             <button type="button" id="review" class="secondary">검수 시작</button>
           </section>
+          <section id="handoff-review" class="section" hidden>
+            <h2>프로토타입 검수</h2>
+            <p class="screen-notes">현재 승인 정책의 프로토타입을 확인하고 관찰을 기록합니다.</p>
+            <p id="handoff-review-record" class="screen-notes" hidden></p>
+            <button type="button" id="handoff-review-open" class="secondary">프로토타입 검수</button>
+          </section>
           <section id="design-prototype" class="section" hidden>
             <div class="overview-card-heading"><h2>AI 수정 시안</h2><span id="design-preview-status"></span></div>
             <select id="design-preview-area" aria-label="시안을 볼 영역" hidden></select>
@@ -221,6 +227,7 @@
             <p id="review-note"></p>
             <a id="review-history" hidden>승인 기록 보기</a>
             <button type="button" id="download-request" class="secondary" hidden>개발 요청 내려받기</button>
+            <button type="button" id="handoff-request" class="secondary" hidden>개발 요청 보내기</button>
           </div>
         </div>
         <div class="panel-footer">
@@ -346,6 +353,58 @@
       <p id="attachment-preview-note" class="screen-notes" hidden></p>
       <pre id="attachment-preview-document" tabindex="0" aria-label="문서 미리보기" hidden></pre>
     </div>
+  </dialog>
+  <dialog id="handoff-dialog" class="handoff-dialog" aria-labelledby="handoff-dialog-title">
+    <header class="handoff-header">
+      <h2 id="handoff-dialog-title">개발 요청 보내기</h2>
+      <button type="button" id="handoff-dialog-close" class="tool" aria-label="개발 요청 닫기">닫기</button>
+    </header>
+    <div class="handoff-body">
+      <p id="handoff-status" class="screen-notes" role="status" hidden></p>
+      <dl class="specs" id="handoff-facts" hidden>
+        <div><dt>대상 저장소</dt><dd id="handoff-repository"></dd></div>
+        <div><dt>화면</dt><dd id="handoff-screen"></dd></div>
+        <div><dt>빌드</dt><dd id="handoff-build"></dd></div>
+        <div><dt>디자인</dt><dd id="handoff-design"></dd></div>
+        <div><dt>검수</dt><dd id="handoff-review-note"></dd></div>
+      </dl>
+      <section id="handoff-policy" hidden>
+        <h3>정책</h3>
+        <p id="handoff-policy-title" class="handoff-policy-title"></p>
+        <pre id="handoff-gherkin" aria-label="개발 요청 Gherkin 정책"></pre>
+      </section>
+      <section id="handoff-files-section" hidden>
+        <h3>파일 <span id="handoff-file-count"></span></h3>
+        <ul id="handoff-files" class="handoff-files" aria-label="개발 요청 파일 미리보기"></ul>
+      </section>
+      <div id="handoff-result" class="handoff-result" hidden></div>
+    </div>
+    <footer class="handoff-actions">
+      <button type="button" id="handoff-cancel" class="secondary">취소</button>
+      <button type="button" id="handoff-retry" class="secondary" hidden>다시 시도</button>
+      <button type="button" id="handoff-confirm" class="primary" hidden>개발 요청 확정</button>
+    </footer>
+  </dialog>
+  <dialog id="handoff-review-dialog" class="handoff-dialog handoff-review-dialog" aria-labelledby="handoff-review-dialog-title">
+    <header class="handoff-header">
+      <h2 id="handoff-review-dialog-title">프로토타입 검수</h2>
+      <button type="button" id="handoff-review-dialog-close" class="tool" aria-label="프로토타입 검수 닫기">닫기</button>
+    </header>
+    <div class="handoff-body">
+      <p id="handoff-review-status" class="screen-notes" role="status" hidden></p>
+      <details open>
+        <summary>승인 Gherkin 원문</summary>
+        <pre id="handoff-review-gherkin" aria-label="승인 Gherkin 원문"></pre>
+      </details>
+      <iframe id="handoff-review-frame" title="프로토타입 검수 프레임" sandbox="allow-scripts allow-forms" hidden></iframe>
+      <label class="handoff-observed-label" for="handoff-review-observed">검수 관찰 (1~400자)</label>
+      <textarea id="handoff-review-observed" rows="3" minlength="1" maxlength="400"
+        placeholder="프로토타입에서 확인한 동작과 결과를 적어 주세요."></textarea>
+    </div>
+    <footer class="handoff-actions">
+      <button type="button" id="handoff-review-cancel" class="secondary">취소</button>
+      <button type="button" id="handoff-review-finish" class="primary" disabled>검수 통과 기록</button>
+    </footer>
   </dialog>
 </body>
 </html>

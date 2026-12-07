@@ -20,6 +20,7 @@ interface ApprovalRecord {
 
 export interface ScreenWork extends ApprovalRecord {
   history: Message[];
+  handoffReview?: { version: string; at: string; observed: string };
   screenEdit?: ScreenEdit;
   screenEditArchive?: ScreenEdit[];
   active?: ApprovalRecord;

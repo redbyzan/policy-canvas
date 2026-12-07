@@ -115,6 +115,7 @@ function commandDev() {
   const env = { ...process.env };
   for (const key of Object.keys(env)) if (key.startsWith('POLICY_CANVAS_')) delete env[key];
   Object.assign(env, {
+    POLICY_CANVAS_LOCAL_HANDOFF: '1',
     POLICY_CANVAS_PORT: String(port),
     POLICY_CANVAS_STATE: stateDirectory,
     POLICY_CANVAS_PROJECTS: projects,

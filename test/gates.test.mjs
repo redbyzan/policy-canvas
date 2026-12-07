@@ -16,11 +16,12 @@ const editRule = { frameId: 'layout', component: contract.component, domId: 'com
 const headerRule = { frameId: 'layout', component: 'chat_header', selector: 'header.app-bar', label: '대화 헤더',
   property: 'padding-inline', baseline: '--space-5' };
 
-async function withServer(run, { multiple = false, editable = false, configure = async () => {} } = {}) {
+async function withServer(run, { multiple = false, editable = false, handoff = false, configure = async () => {} } = {}) {
   const state = await mkdtemp(join(tmpdir(), 'policy-canvas-test-'));
   const project = join(state, 'fixture');
-  const html = (editable ? '<style>:root{--space-2:8px;--space-5:20px;--other-gap:12px}</style>' +
+  const content = (editable ? '<style>:root{--space-2:8px;--space-5:20px;--other-gap:12px}</style>' +
     '<header class="app-bar"></header><form id="composer" data-a2ui-component="unad_chat_composer"></form>' : '') + '<script></script>';
+  const html = handoff ? '<!doctype html><html><head></head><body>' + content + '</body></html>' : content;
   const catalog = { frames: [
     { id: 'target', title: '모바일 AI FDE', surface: 'AI FDE', capture: true, policyIds: [] },
     { id: 'reference', title: '일반 챗봇', surface: '일반 챗봇', policyIds: ['chat-scroll'] },
@@ -34,6 +35,7 @@ async function withServer(run, { multiple = false, editable = false, configure =
     await mkdir(directory);
     await Promise.all([
       writeFile(join(directory, 'project.json'), JSON.stringify({ commit: 'a'.repeat(40), artifact: hash(html), contract,
+        offlineHandoff: handoff ? { frameId: 'layout' } : undefined,
         designEdit: editable ? { ...editRule, regions: [headerRule] } : undefined,
         canvas: { board: hash(canvas), ...(withDemo ? { demo: hash(html) } : {}) } })),
       writeFile(join(directory, 'canvas.html'), canvas),
@@ -43,6 +45,7 @@ async function withServer(run, { multiple = false, editable = false, configure =
   const registry = join(state, 'registry.json');
   const env = { ...process.env };
   delete env.POLICY_CANVAS_PROJECTS;
+  if (handoff) env.POLICY_CANVAS_LOCAL_HANDOFF = '1';
   await configure(state, env);
   await writeProject(project, catalog);
   if (multiple) {
@@ -86,6 +89,42 @@ async function withServer(run, { multiple = false, editable = false, configure =
     await rm(state, { recursive: true, force: true });
   }
 }
+
+test('handoff requires opening and reviewing the exact approved offline prototype', { timeout: 10000 }, async () => {
+  await withServer(async ({ send, origin, workspace }) => {
+    let revision = workspace.state.revision;
+    const post = (route, value = {}) => send(route, { revision, frameId: 'layout', ...value });
+    assert.equal(workspace.handoffEnabled, true);
+    assert.equal((await post('handoff-review-start')).status, 409);
+    assert.equal((await post('handoff-submit')).status, 409);
+    const input = {
+      title: '오프라인 검수', scenario: '합성 메시지 확인',
+      given: '새 대화를 열었다', when: '합성 메시지를 보낸다', then: '대화에 메시지가 표시된다',
+    };
+    let state = await (await post('draft', { input })).json();
+    revision = state.revision;
+    const digest = state.screens.layout.draft.digest;
+    const { inspection } = await (await post('inspect-draft', { digest })).json();
+    state = await (await post('approve', { digest, inspection })).json();
+    revision = state.revision;
+    assert.equal((await post('handoff-preview', { digest })).status, 409);
+    const { frame, token } = await (await post('handoff-review-start', { digest })).json();
+    assert.equal((await post('handoff-review-finish', { digest, token, observed: '메시지 표시를 확인했다.' })).status, 409);
+    const opened = await fetch(origin + frame);
+    assert.equal(opened.status, 200);
+    assert.match(opened.headers.get('content-security-policy'), /default-src 'none'/);
+    const html = await opened.text();
+    assert.match(html, /<meta http-equiv="Content-Security-Policy"/);
+    assert.ok(!html.includes(token));
+    state = await (await post('handoff-review-finish', { digest, token, observed: '메시지 표시를 확인했다.' })).json();
+    revision = state.revision;
+    assert.match(state.screens.layout.handoffReview.version, /^[0-9a-f]{64}$/);
+    state = await (await post('draft', { input: { ...input, then: '대화에 질문과 답변이 표시된다' } })).json();
+    revision = state.revision;
+    assert.equal((await post('handoff-preview', { digest })).status, 409);
+    assert.equal((await fetch(origin + frame)).status, 409);
+  }, { editable: true, handoff: true });
+});
 
 test('HTTP에서 승인 전에 프레임 생성과 검수, 개발 요청 내려받기를 차단한다', { timeout: 10000 }, async () => {
   await withServer(async ({ send, origin }) => {
