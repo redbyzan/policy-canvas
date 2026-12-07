@@ -1,4 +1,11 @@
 import type { Draft, Message, Policy } from '../../../lib/policy.mjs';
+interface ScreenEdit {
+  artifact: string;
+  designRevision?: string;
+  history: Message[];
+  applied?: string;
+  preview?: string;
+}
 
 interface Decision {
   digest: string;
@@ -13,6 +20,8 @@ interface ApprovalRecord {
 
 export interface ScreenWork extends ApprovalRecord {
   history: Message[];
+  screenEdit?: ScreenEdit;
+  screenEditArchive?: ScreenEdit[];
   active?: ApprovalRecord;
   approvalHistory?: ApprovalRecord[];
   previous?: string;

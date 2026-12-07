@@ -1,0 +1,18 @@
+[
+  {
+    "frameId": "layout",
+    "component": "unad_chat_header",
+    "selector": "header.app-bar",
+    "label": "대화 헤더",
+    "property": "padding-inline",
+    "baseline": 0
+  },
+  {
+    "frameId": "layout",
+    "component": "unad_chat_navigation",
+    "selector": "nav#sidebar",
+    "label": "상담 목록",
+    "property": "padding-block",
+    "baseline": "--space-3"
+  }
+]

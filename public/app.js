@@ -1,29 +1,56 @@
 import { isSuggestionKey, isVirtualSpace, suggestedComposerText, supportsSpaceAcceptance } from './composer-suggestion.js';
+import { attachmentAccept, attachmentBytes, attachmentFormat, attachmentLimit } from './attachment-rules.mjs';
+import { designBaselineValue, designPropertyLabel, matchesDesignArea } from './composer-edit.mjs';
 
 const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(element => [element.id, element]));
 const board = ui['board-frame'];
+const areaComposer = ui['canvas-selection'];
+const areaMessage = ui['canvas-message'];
 const workspace = document.querySelector('.workspace');
+const chatResize = ui['chat-resize'];
+const chatWidthKey = 'policy-canvas.tablet-chat-width';
+const minChatWidth = 320;
+let preferredChatWidth = minChatWidth;
+let chatDrag;
+let chatScrollFrame;
 const projectPath = /^\/p\/[a-z0-9-]+(?=\/|$)/.exec(location.pathname)?.[0] ?? '';
 const projectUrl = path => projectPath + path;
+const pageParams = new URLSearchParams(location.search);
+const pmMode = pageParams.get('review') === 'pm';
+const openDialogueOnLoad = pageParams.get('panel') === 'ai' || pageParams.get('chat') === 'center';
 let lastScreenKey;
 const portraitTouch = matchMedia('(orientation: portrait) and (pointer: coarse) and (max-width: 1440px)');
-const panels = ['screen', 'policy', 'ai'];
+const panels = ['screen', 'policy', 'prototype', 'ai'];
 const frames = new Map();
 const messageDrafts = new Map();
+const areaDrafts = new Map();
+const attachmentDrafts = new Map();
+const attachmentNotices = new Map();
 const acceptedSuggestions = new Map();
 const allowSpaceForSuggestion = supportsSpaceAcceptance(navigator);
 const defaultMessageGuide = '이 화면에서 정할 동작을 설명해 주세요.';
 let messageGuide = defaultMessageGuide;
 let composing = false;
 const historyPositions = new Map();
-const dialogueErrors = new Map();
+const dialogueFeedback = new Map();
 const unreadResponses = new Set();
+const messageTimeFormat = new Intl.DateTimeFormat('ko-KR', { hour: 'numeric', minute: '2-digit' });
 const policies = new Map();
 const referenceFrames = new Map();
 const revisionBases = new Map();
 let state = { revision: 0, screens: {} };
 let project;
 let requestKey;
+let frameEditor;
+let frameEditors = [];
+let areaInspectionFrame;
+let projectDesign;
+let screenEditing;
+let selectedArea;
+let areaPoint;
+let areaComposerOpen = false;
+let openingAreaRequest;
+let dialogueArea;
 let selected;
 let target;
 let policyId;
@@ -36,13 +63,20 @@ let tab = 'screen';
 let ready = false;
 let busy = false;
 let currentRun;
+let activeExample;
+let activeDesign;
+let designPreviewRevision;
+let pmReview;
+let pmSession;
 let reportedPass;
 let noticeTimer;
 let verifiedDevice = false;
 let boardTimer;
 let boardReopening = false;
+let boardVisible = false;
 let editingFrame;
 let dialoguePending;
+let attachmentPreview;
 
 function boardAction(type, detail = {}) {
   board.contentWindow?.postMessage({ type, ...detail }, location.origin);
@@ -56,10 +90,10 @@ function notice(text, error = false, linger = false) {
   if (text && !linger) noticeTimer = setTimeout(() => { ui.notice.hidden = true; }, 4500);
 }
 
-async function request(path, body) {
+async function request(path, body, signal) {
   const response = await fetch(projectUrl(path), body ? {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Policy-Session': requestKey },
-    body: JSON.stringify({ revision: state.revision, frameId: selected, ...body }),
+    body: JSON.stringify({ revision: state.revision, frameId: selected, ...body }), signal,
   } : undefined);
   if (response.status === 401) throw new Error('이 브라우저에서 기기를 다시 연결해 주세요.');
   const data = await response.json();
@@ -81,18 +115,92 @@ function updatePanelControls() {
   ui['properties-toggle'].setAttribute('aria-expanded', String(tab !== 'ai' && expanded));
 }
 
+function maxChatWidth() {
+  return Math.max(minChatWidth, Math.floor(workspace.clientWidth * 0.55));
+}
+
+function setChatWidth(value) {
+  const maximum = maxChatWidth();
+  const width = Math.min(maximum, Math.max(minChatWidth, Math.round(value)));
+  workspace.style.setProperty('--tablet-chat-width', width + 'px');
+  chatResize.setAttribute('aria-valuemin', String(minChatWidth));
+  chatResize.setAttribute('aria-valuemax', String(maximum));
+  chatResize.setAttribute('aria-valuenow', String(width));
+  chatResize.setAttribute('aria-valuetext', width + '픽셀');
+  ui['chat-resize-preview'].textContent = width + ' px';
+  return width;
+}
+
+function saveChatWidth(width) {
+  preferredChatWidth = setChatWidth(width);
+  try { localStorage.setItem(chatWidthKey, String(preferredChatWidth)); } catch { /* this session keeps the size */ }
+}
+
+try { preferredChatWidth = Number(localStorage.getItem(chatWidthKey)) || minChatWidth; }
+catch { /* the initial width still applies */ }
+setChatWidth(preferredChatWidth);
+new ResizeObserver(() => setChatWidth(chatDrag?.width ?? preferredChatWidth)).observe(workspace);
+
+chatResize.addEventListener('pointerdown', event => {
+  if (!event.isPrimary || event.button !== 0) return;
+  chatDrag = { id: event.pointerId, x: event.clientX, startWidth: ui.inspector.getBoundingClientRect().width,
+    position: captureChatScroll() };
+  chatResize.setPointerCapture(event.pointerId);
+  workspace.setAttribute('data-chat-resizing', '');
+});
+chatResize.addEventListener('pointermove', event => {
+  if (event.pointerId !== chatDrag?.id) return;
+  chatDrag.width = setChatWidth(chatDrag.startWidth + chatDrag.x - event.clientX);
+  restoreChatScroll(chatDrag.position);
+});
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  chatResize.addEventListener(type, event => {
+    if (event.pointerId !== chatDrag?.id) return;
+    const { width, position } = chatDrag;
+    chatDrag = undefined;
+    workspace.removeAttribute('data-chat-resizing');
+    if (type === 'pointerup' && width !== undefined) saveChatWidth(width);
+    else setChatWidth(preferredChatWidth);
+    restoreChatScroll(position);
+  });
+}
+chatResize.addEventListener('keydown', event => {
+  const current = Number(chatResize.getAttribute('aria-valuenow'));
+  const width = { ArrowLeft: current + 24, ArrowRight: current - 24, Home: minChatWidth, End: maxChatWidth() }[event.key];
+  if (typeof width !== 'number') return;
+  event.preventDefault();
+  const position = captureChatScroll();
+  saveChatWidth(width);
+  restoreChatScroll(position);
+});
+
 function updatePanelHeading() {
-  const frame = frames.get(tab === 'screen' ? selected : policyTarget());
-  ui['screen-title'].textContent = tab === 'ai' ? (reviewFrame ? '정책 검토' : 'AI 정책 대화') : frame?.title ?? '화면 속성';
+  const frame = frames.get(policyTarget());
+  const conversation = tab === 'ai' && !reviewFrame;
+  ui.inspector.toggleAttribute('data-conversation', conversation);
+  const closeLabel = conversation ? '채팅 닫기' : '화면 검토 닫기';
+  ui['properties-close'].setAttribute('aria-label', closeLabel);
+  ui['properties-close'].title = closeLabel;
+  ui['screen-title'].textContent = tab === 'ai' ? (screenEditing ? '화면 수정 대화' : reviewFrame ? '정책 검토' : 'AI 정책 대화')
+    : frame?.title ?? '선택한 화면';
   ui['screen-type'].textContent = frame ? frame.surface + ' · ' + frame.device : '';
   ui['screen-type'].hidden = tab === 'ai' || !frame;
 }
 
+function conversationActive() { return tab === 'ai'; }
+function dialogueTarget() { return target ?? selected; }
+
 function openTab(next, reveal = true) {
   if (tab === 'ai' && next !== 'ai') saveHistoryPosition();
+  if (next !== 'ai' && screenEditing) exitScreenEdit(true, false);
+  const openingConversation = next === 'ai' && tab !== 'ai';
   tab = next;
-  if (next !== 'screen' && !target) target = selected;
-  workspace.toggleAttribute('data-policy-work', tab !== 'screen');
+  if (openingConversation) {
+    target ??= selected;
+    loadComposer();
+  }
+  workspace.toggleAttribute('data-policy-work', Boolean(selected));
+  ui['tab-ai'].hidden = tab !== 'ai';
   updatePanelHeading();
   for (const candidate of panels) {
     ui['panel-' + candidate].hidden = candidate !== next;
@@ -107,8 +215,18 @@ function openTab(next, reveal = true) {
   }
 }
 
-function policyTarget() { return target ?? selected; }
+function policyTarget() { return tab === 'ai' ? target ?? selected : selected; }
 function work(id = policyTarget()) { return state.screens[id] ?? { history: [] }; }
+function screenEditWork(editor = screenEditing?.editor) {
+  if (!editor) return;
+  const record = work(editor.frameId);
+  return [record.screenEdit, ...(record.screenEditArchive ?? [])].find(edit =>
+    edit?.artifact === editor.artifact && edit.designRevision === editor.designRevision &&
+    [edit.applied, edit.preview].every(value => value === undefined || Object.hasOwn(editor.spacing, value)));
+}
+function conversationKey(id = dialogueTarget(), editing = Boolean(screenEditing)) {
+  return editing ? 'screen-edit:' + (screenEditing?.editor.designRevision ?? id) : id;
+}
 function framePolicies(id) {
   return [...(frames.get(id)?.policies ?? []), ...(work(id).links ?? [])];
 }
@@ -129,35 +247,112 @@ function approved(id = policyTarget()) {
   return currentDraft(id) && record.approved?.digest === record.draft.digest;
 }
 
-function historyAtEnd() {
-  return ui.history.scrollHeight - ui.history.clientHeight - ui.history.scrollTop < 44;
+function historyAtEnd(distance = 44) {
+  return ui.history.scrollHeight - ui.history.clientHeight - ui.history.scrollTop < distance;
 }
 
-function saveHistoryPosition() {
-  if (!policyTarget() || !ui.history.clientHeight) return;
-  historyPositions.set(policyTarget(), historyAtEnd() ? null : ui.history.scrollTop);
+function captureChatScroll() {
+  if (historyAtEnd(2)) return { frameId: dialogueTarget(), end: true };
+  const top = ui.history.getBoundingClientRect().top;
+  const message = [...ui.transcript.children].find(item => item.getBoundingClientRect().bottom > top);
+  if (message) return { frameId: dialogueTarget(), message, offset: message.getBoundingClientRect().top - top };
 }
 
-function restoreHistoryPosition() {
-  const frame = policyTarget();
-  requestAnimationFrame(() => {
-    if (policyTarget() === frame && tab === 'ai') ui.history.scrollTop = historyPositions.get(frame) ?? ui.history.scrollHeight;
+function restoreChatScroll(position) {
+  if (!position) return;
+  cancelAnimationFrame(chatScrollFrame);
+  chatScrollFrame = requestAnimationFrame(() => {
+    if (!conversationActive() || !ui.history.clientHeight || dialogueTarget() !== position.frameId) return;
+    if (position.end) ui.history.scrollTop = ui.history.scrollHeight;
+    else if (position.message.isConnected) {
+      const offset = position.message.getBoundingClientRect().top - ui.history.getBoundingClientRect().top;
+      ui.history.scrollTop += offset - position.offset;
+    }
+    renderLatestResponse();
   });
 }
 
+function saveHistoryPosition() {
+  if (!dialogueTarget() || !ui.history.clientHeight) return;
+  historyPositions.set(conversationKey(), historyAtEnd() ? null : ui.history.scrollTop);
+}
+
+function restoreHistoryPosition() {
+  const key = conversationKey();
+  requestAnimationFrame(() => {
+    if (conversationKey() !== key || !conversationActive()) return;
+    ui.history.scrollTop = historyPositions.get(key) ?? ui.history.scrollHeight;
+    renderLatestResponse();
+  });
+}
+
+function messageCopyButton(value) {
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.className = 'message-copy';
+  copy.setAttribute('aria-label', '메시지 복사');
+  copy.title = '메시지 복사';
+  let reset;
+  copy.addEventListener('click', async () => {
+    try {
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(value);
+      else {
+        const temporary = document.createElement('textarea');
+        temporary.className = 'sr-only';
+        temporary.tabIndex = -1;
+        temporary.value = value;
+        document.body.append(temporary);
+        try {
+          temporary.select();
+          if (!document.execCommand('copy')) throw new Error('복사 실패');
+        } finally {
+          temporary.remove();
+          copy.focus({ preventScroll: true });
+        }
+      }
+      copy.setAttribute('data-copied', '');
+      ui['message-copy-status'].textContent = '메시지를 복사했습니다.';
+      clearTimeout(reset);
+      reset = setTimeout(() => {
+        copy.removeAttribute('data-copied');
+        ui['message-copy-status'].textContent = '';
+      }, 2000);
+    } catch {
+      notice('메시지를 복사하지 못했습니다.', true);
+    }
+  });
+  return copy;
+}
+
+function messageActions(item) {
+  const copy = item.text && !item.pending ? messageCopyButton(item.text) : undefined;
+  const date = typeof item.createdAt === 'string' ? new Date(item.createdAt) : undefined;
+  const actions = document.createElement('footer');
+  actions.className = 'message-actions';
+  if (copy) actions.append(copy);
+  if (date && Number.isFinite(date.getTime())) {
+    const time = document.createElement('time');
+    time.dateTime = date.toISOString();
+    time.textContent = messageTimeFormat.format(date);
+    actions.append(time);
+  }
+  return actions.childElementCount ? actions : undefined;
+}
+
 function renderHistory() {
-  const id = policyTarget();
-  const { history } = work(id);
-  const pending = dialoguePending?.frameId === id ? dialoguePending.text : undefined;
-  const failure = dialogueErrors.get(id)?.unrestoredText;
+  const id = dialogueTarget();
+  const history = screenEditing ? screenEditWork()?.history ?? [] : work(id).history;
+  const pending = dialoguePending?.key === conversationKey(id) && dialoguePending.intent !== 'propose' ? dialoguePending : undefined;
+  const feedback = dialogueFeedback.get(conversationKey(id));
   const messages = [...history];
-  if (failure) messages.push({ role: 'user', text: failure, failed: true });
-  if (pending) messages.push({ role: 'user', text: pending, pending: true });
+  if (feedback?.unrestoredText) messages.push({ role: 'user', text: feedback.unrestoredText, feedback: feedback.stopped ? '응답 중지됨' : '응답 확인 실패' });
+  if (pending) messages.push({ role: 'user', text: pending.text, attachments: pending.attachments,
+    createdAt: pending.createdAt, pending: true });
   if (!messages.length) {
     const intro = document.createElement('p');
     intro.className = 'intro';
-    intro.textContent = '어떤 상황에서 어떤 동작을 해야 하는지 알려 주세요.';
-    ui.transcript.replaceChildren(intro);
+    intro.textContent = '캔버스에서 영역을 선택하면 바로 요청을 작성할 수 있습니다.';
+    ui.transcript.replaceChildren(...(!screenEditing && id === areaInspectionFrame ? [intro] : []));
     return;
   }
   ui.transcript.replaceChildren(...messages.map(item => {
@@ -165,36 +360,56 @@ function renderHistory() {
     message.dataset.role = item.role;
     message.toggleAttribute('data-pending', Boolean(item.pending));
     if (item.role === 'user') message.setAttribute('aria-label', '보낸 메시지');
-    if (item.failed || item.role === 'assistant') {
+    const body = document.createElement('div');
+    body.className = 'message-body';
+    if (item.role !== 'assistant' && item.feedback) {
       const label = document.createElement('b');
-      label.textContent = item.failed ? '응답 확인 실패' : 'Codex · ' + item.model;
-      message.append(label);
+      label.textContent = item.feedback;
+      body.append(label);
     }
-    const content = document.createElement('p');
-    content.textContent = item.text;
-    message.append(content);
+    if (item.attachments?.length) {
+      const list = document.createElement('ul');
+      list.className = 'attachment-list sent-attachments';
+      list.setAttribute('aria-label', '보낸 첨부 파일');
+      list.append(...item.attachments.map(entry => attachmentChip(entry, id)));
+      body.append(list);
+    }
+    if (item.text) {
+      const content = document.createElement('p');
+      content.textContent = item.text;
+      body.append(content);
+    }
+    message.append(body);
+    const actions = messageActions(item);
+    if (actions) message.append(actions);
     return message;
   }));
 }
 
 function renderLatestResponse() {
-  ui['latest-response'].hidden = !unreadResponses.has(policyTarget());
+  const unread = unreadResponses.has(conversationKey());
+  const button = ui['latest-response'];
+  button.hidden = !unread && (!ui.history.clientHeight || historyAtEnd(2));
+  const label = unread ? '최신 응답 보기' : '최신 메시지';
+  if (button.textContent !== label) button.textContent = label;
 }
 
 ui.history.addEventListener('scroll', () => {
-  if (historyAtEnd() && unreadResponses.delete(policyTarget())) renderLatestResponse();
+  if (historyAtEnd(2)) unreadResponses.delete(conversationKey());
+  renderLatestResponse();
 }, { passive: true });
 ui['latest-response'].addEventListener('click', () => {
-  const id = policyTarget();
+  const id = conversationKey();
   unreadResponses.delete(id);
   historyPositions.set(id, null);
+  ui.history.focus({ preventScroll: true });
   restoreHistoryPosition();
   renderLatestResponse();
 });
 
 function composerSuggestion() {
-  if (tab !== 'ai' || busy || reviewFrame || ui.message.value) return;
-  const id = policyTarget();
+  if (!conversationActive() || busy || reviewFrame || screenEditing || ui.message.value || attachmentDrafts.get(dialogueTarget())?.length) return;
+  const id = dialogueTarget();
   const history = work(id).history;
   if (acceptedSuggestions.get(id) !== history.length) {
     return suggestedComposerText(frames.get(id), history);
@@ -206,45 +421,410 @@ function acceptComposerSuggestion(event) {
   const text = composerSuggestion();
   if (!text) return false;
   event.preventDefault();
-  acceptedSuggestions.set(policyTarget(), work().history.length);
+  acceptedSuggestions.set(dialogueTarget(), work(dialogueTarget()).history.length);
   ui.message.value = text;
   ui.message.setSelectionRange(text.length, text.length);
   ui.message.dispatchEvent(new Event('input', { bubbles: true }));
   return true;
 }
 
-function renderComposer() {
-  const frameId = policyTarget();
-  const frame = frames.get(frameId);
-  const record = work();
-  const { draft } = record;
-  const confirmed = approved();
-  const valid = currentDraft();
-  const reviewing = Boolean(draft && reviewFrame === frameId);
-  const pending = dialoguePending?.frameId === frameId && dialoguePending;
-  const error = dialogueErrors.get(frameId);
-  ui['tab-ai'].textContent = ui['ai-toggle'].textContent = reviewing ? '정책 검토' : 'AI 대화';
-  ui['ai-toggle'].disabled = !frame;
-  ui['talk-send'].disabled = busy || !ready || !frame || !ui.message.value.trim();
-  const suggestion = composerSuggestion();
+function renderComposerSuggestion(suggestion) {
+  const text = suggestion ?? '';
+  const ending = text.lastIndexOf(' ') + 1;
   ui.message.placeholder = suggestion || messageGuide;
-  ui['suggestion-hint'].hidden = !suggestion;
-  ui['suggestion-hint'].textContent = suggestion
-    ? (allowSpaceForSuggestion ? '제안 입력 · 스페이스' : '제안 입력 · Tab 또는 →') : '';
-  ui['ai-progress'].hidden = !pending && !error;
-  ui['ai-progress'].classList.toggle('error', Boolean(error));
-  ui['ai-progress'].textContent = error?.message || (pending?.intent === 'propose' ? 'Gherkin 초안을 작성하고 있습니다.' : 'Codex가 답변하고 있습니다.');
+  ui['composer-suggestion'].hidden = !suggestion;
+  if (suggestion) ui.message.setAttribute('aria-describedby', 'suggestion-hint');
+  else ui.message.removeAttribute('aria-describedby');
+  ui['suggestion-text'].textContent = text.slice(0, ending);
+  ui['suggestion-last-word'].textContent = text.slice(ending);
+  ui['suggestion-hint'].textContent = allowSpaceForSuggestion ? '제안 입력 · 스페이스' : '제안 입력 · Tab 또는 →';
+}
+
+function renderScreenEdit() {
+  ui['screen-edit-controls'].hidden = !screenEditing;
+  if (!screenEditing) return;
+  const { editor } = screenEditing;
+  const edit = screenEditWork();
+  const current = edit?.preview ?? edit?.applied;
+  const displayed = screenEditing.original ? null : current ?? null;
+  const spacing = displayed ? editor.spacing[displayed] : designBaselineValue(editor);
+  ui['screen-edit-design'].textContent = editor.design.label + ' · ' + editor.design.version;
+  ui['screen-edit-status'].textContent = screenEditing.selected
+    ? editor.label + ' · ' + designPropertyLabel(editor.property) + ' ' + spacing + 'px' : '캔버스에서 ' + editor.label + ' 영역을 선택하세요.';
+  ui['screen-edit-compare'].hidden = !current || !screenEditing.selected;
+  ui['screen-edit-compare'].textContent = screenEditing.original ? '수정 시안 보기' : '원본 보기';
+  ui['screen-edit-apply'].hidden = !edit?.preview || !screenEditing.selected;
+  ui['screen-edit-discard'].hidden = ui['screen-edit-apply'].hidden;
+  ui['screen-edit-reset'].hidden = !edit?.applied || !screenEditing.selected;
+  for (const action of ['compare', 'apply', 'discard', 'reset']) ui['screen-edit-' + action].disabled = busy;
+  if (screenEditing.original) ui['screen-edit-apply'].disabled = true;
+  if (screenEditing.selected && screenEditing.displayed !== displayed) {
+    screenEditing.displayed = displayed;
+    boardAction('workspace:edit-spacing', { frameId: editor.frameId, designRevision: editor.designRevision, spacing: displayed });
+  }
+}
+
+function exitScreenEdit(closeFrame, redraw = true) {
+  if (!screenEditing) return;
+  if (conversationActive()) saveHistoryPosition();
+  screenEditing = undefined;
+  openingAreaRequest = undefined;
+  workspace.removeAttribute('data-screen-edit');
+  if (closeFrame) boardAction('workspace:edit-close');
+  loadComposer();
+  if (redraw && conversationActive()) openTab('ai', false);
+}
+
+function startScreenEdit(area, editor = frameEditor) {
+  if (busy) return;
+  if (screenEditing && !area) return exitScreenEdit(true);
+  if (!editor || selected !== editor.frameId) return;
+  if (area && screenEditing?.editor.designRevision === editor.designRevision) {
+    screenEditing.selection = area;
+    renderAreaContext();
+    return;
+  }
+  if (conversationActive()) saveHistoryPosition();
+  if (workspace.hasAttribute('data-source-focus')) setSourceFocus(false);
+  target = selected;
+  reviewFrame = undefined;
+  screenEditing = { editor, selected: false, original: false, selection: area };
+  designPreviewRevision = editor.designRevision;
+  workspace.setAttribute('data-screen-edit', '');
+  loadComposer();
+  openTab('ai');
+  boardAction('workspace:edit-open', { frameId: editor.frameId,
+    designRevision: editor.designRevision, preselected: area ? editor.domId ?? editor.component : undefined });
+}
+ui['edit-screen'].addEventListener('click', () => startScreenEdit());
+
+function areaForDialogue(frameId) {
+  if (screenEditing) return screenEditing.selection;
+  return dialogueArea?.frameId === frameId ? dialogueArea : undefined;
+}
+
+function areaDraftKey(area) {
+  return JSON.stringify([area.frameId, area.anchor.cssPath]);
+}
+
+function areaEditor(area) {
+  return area && frameEditors.find(editor => editor.frameId === area.frameId && matchesDesignArea(editor, area.anchor));
+}
+
+function positionAreaComposer() {
+  const { clientWidth: width, clientHeight: height } = board;
+  const { x, y } = areaPoint ?? {};
+  areaComposer.hidden = !areaComposerOpen || x === undefined || x < 0 || x > width || y < 0 || y > height;
+  if (areaComposer.hidden) return;
+  const padding = 8;
+  const gap = 12;
+  const { offsetWidth, offsetHeight } = areaComposer;
+  const left = x + gap + offsetWidth + padding <= width ? x + gap : x - gap - offsetWidth;
+  const top = y + gap + offsetHeight + padding <= height ? y + gap : y - gap - offsetHeight;
+  areaComposer.style.left = Math.max(padding, Math.min(left, width - offsetWidth - padding)) + 'px';
+  areaComposer.style.top = Math.max(padding, Math.min(top, height - offsetHeight - padding)) + 'px';
+}
+
+function renderAreaContext() {
+  const attached = conversationActive() ? areaForDialogue(dialogueTarget()) : undefined;
+  const visible = selectedArea?.frameId === selected ? selectedArea : undefined;
+  const editor = areaEditor(visible);
+  ui['canvas-selection-name'].textContent = visible?.label ?? '';
+  ui['canvas-selection-property'].hidden = !editor;
+  ui['canvas-selection-property'].textContent = editor ? designPropertyLabel(editor.property) : '';
+  ui['canvas-selection-send'].textContent = editor ? '시안 만들기' : '보내기';
+  ui['canvas-selection-send'].disabled = ui['canvas-selection-question'].disabled =
+    !visible || !ready || busy || Boolean(openingAreaRequest) || !areaMessage.value.trim();
+  ui['canvas-selection-question'].hidden = !editor;
+  positionAreaComposer();
+  ui['ai-area-context'].hidden = !attached;
+  ui['ai-area-name'].textContent = attached?.label ?? '';
+  ui['ai-area-clear'].hidden = Boolean(screenEditing);
+}
+
+areaComposer.addEventListener('submit', event => {
+  event.preventDefault();
+  const area = selectedArea;
+  if (!area || area.frameId !== selected || ui['canvas-selection-send'].disabled) return;
+  const areaRequest = { area, text: areaMessage.value };
+  areaComposerOpen = false;
+  const editor = areaEditor(area);
+  if (editor && event.submitter !== ui['canvas-selection-question']) {
+    startScreenEdit(area, editor);
+    if (screenEditing.selected) sendDialogue('design', areaRequest);
+    else openingAreaRequest = areaRequest;
+    renderComposer();
+    return;
+  }
+  if (conversationActive()) saveHistoryPosition();
+  if (screenEditing) exitScreenEdit(true, false);
+  target = area.frameId;
+  dialogueArea = area;
+  reviewFrame = undefined;
+  openTab('ai');
+  loadComposer();
+  sendDialogue('chat', areaRequest);
+});
+areaMessage.addEventListener('input', () => {
+  if (selectedArea) {
+    const key = areaDraftKey(selectedArea);
+    if (areaMessage.value) areaDrafts.set(key, areaMessage.value);
+    else areaDrafts.delete(key);
+  }
+  renderAreaContext();
+});
+areaMessage.addEventListener('keydown', event => {
+  if (event.isComposing || event.keyCode === 229) return;
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    ui['canvas-selection-clear'].click();
+  } else if (event.key === 'Enter' && !event.shiftKey && !matchMedia('(pointer: coarse)').matches) {
+    event.preventDefault();
+    if (!ui['canvas-selection-send'].disabled) areaComposer.requestSubmit(ui['canvas-selection-send']);
+  }
+});
+ui['canvas-selection-clear'].addEventListener('click', () => {
+  if (dialogueArea === selectedArea) dialogueArea = undefined;
+  selectedArea = undefined;
+  areaComposerOpen = false;
+  boardAction('workspace:area-clear');
+  renderAreaContext();
+  board.focus({ preventScroll: true });
+});
+ui['ai-area-clear'].addEventListener('click', () => {
+  if (dialogueArea === selectedArea) {
+    selectedArea = undefined;
+    areaComposerOpen = false;
+    boardAction('workspace:area-clear');
+  }
+  dialogueArea = undefined;
+  renderAreaContext();
+  ui.message.focus({ preventScroll: true });
+});
+
+ui['screen-edit-compare'].addEventListener('click', () => {
+  if (!screenEditing?.selected) return;
+  screenEditing.original = !screenEditing.original;
+  renderScreenEdit();
+});
+for (const action of ['apply', 'discard', 'reset']) {
+  ui['screen-edit-' + action].addEventListener('click', () => {
+    if (!screenEditing?.selected) return;
+    void perform('', async () => {
+      const { editor } = screenEditing;
+      state = await request('/api/screen-edit', { frameId: editor.frameId, artifact: editor.artifact,
+        designRevision: editor.designRevision, action });
+      if (screenEditing) screenEditing.original = false;
+    });
+  });
+}
+
+function attachmentChip(entry, frameId) {
+  const { name, kind, preview, file, previewId } = entry;
+  const item = document.createElement('li');
+  item.className = 'attachment-chip';
+  const control = document.createElement(file || previewId ? 'button' : 'span');
+  control.className = 'attachment-open';
+  if (control instanceof HTMLButtonElement) {
+    control.type = 'button';
+    control.setAttribute('aria-label', name + ' 미리보기');
+    control.setAttribute('aria-haspopup', 'dialog');
+    control.addEventListener('click', () => void openAttachmentPreview(entry, frameId, control));
+  }
+  const label = document.createElement('span');
+  label.textContent = name;
+  label.title = name;
+  if (preview) {
+    const image = document.createElement('img');
+    image.src = preview;
+    image.alt = '';
+    control.append(image);
+  } else {
+    const icon = document.createElement('i');
+    icon.dataset.kind = kind;
+    icon.setAttribute('aria-hidden', 'true');
+    control.append(icon);
+  }
+  control.append(label);
+  item.append(control);
+  return item;
+}
+
+function renderAttachments(frameId, pending) {
+  const files = pending ? [] : attachmentDrafts.get(frameId) ?? [];
+  const list = ui['attachment-list'];
+  if (list.frameId !== frameId || list.files !== files || list.busy !== busy) {
+    list.frameId = frameId;
+    list.files = files;
+    list.busy = busy;
+    list.replaceChildren(...files.map(entry => {
+      const item = attachmentChip(entry, frameId);
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'attachment-remove';
+      remove.textContent = '×';
+      remove.setAttribute('aria-label', entry.name + ' 제거');
+      remove.disabled = busy;
+      remove.addEventListener('click', () => {
+        if (entry.preview) URL.revokeObjectURL(entry.preview);
+        attachmentDrafts.set(frameId, files.filter(file => file !== entry));
+        attachmentNotices.delete(frameId);
+        renderComposer();
+        ui.attach.focus({ preventScroll: true });
+      });
+      item.append(remove);
+      return item;
+    }));
+  }
+  list.hidden = !files.length;
+  const notice = attachmentNotices.get(frameId);
+  ui['attachment-notice'].textContent = notice ?? '';
+  ui['attachment-notice'].hidden = !notice;
+  ui.attach.disabled = busy || !frameId;
+}
+
+ui['attach-files'].accept = attachmentAccept;
+ui.attach.addEventListener('click', () => ui['attach-files'].click());
+ui['attach-files'].addEventListener('change', () => {
+  const picked = [...ui['attach-files'].files];
+  ui['attach-files'].value = '';
+  const frameId = dialogueTarget();
+  if (!frameId || busy || !picked.length) return;
+  const previous = attachmentDrafts.get(frameId) ?? [];
+  const files = picked.filter(file => !previous.some(({ file: entry }) =>
+    entry.name === file.name && entry.size === file.size && entry.lastModified === file.lastModified));
+  let notice = '';
+  if (previous.length + files.length > attachmentLimit) notice = '파일은 최대 4개까지 첨부해 주세요.';
+  else if (previous.reduce((bytes, { file }) => bytes + file.size, 0) + files.reduce((bytes, file) => bytes + file.size, 0) > attachmentBytes) {
+    notice = '첨부 파일의 합계는 8MB까지입니다.';
+  } else if (files.some(file => !file.size || !attachmentFormat(file.name))) {
+    notice = 'PNG, JPG, WebP, PDF, Word, Excel 또는 텍스트 파일을 선택해 주세요.';
+  } else {
+    attachmentDrafts.set(frameId, [...previous, ...files.map(file => {
+      const { kind } = attachmentFormat(file.name);
+      return { file, kind, name: file.name, preview: kind === 'image' ? URL.createObjectURL(file) : '' };
+    })]);
+  }
+  attachmentNotices.set(frameId, notice);
+  renderComposer();
+});
+
+function encodeAttachment({ file, name }) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve({ name, data: reader.result.split(',')[1] });
+    reader.onerror = () => reject(new Error(name + '을 읽지 못했습니다. 파일을 다시 선택해 주세요.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function openAttachmentPreview(entry, frameId, trigger) {
+  const dialog = ui['attachment-preview'];
+  const image = ui['attachment-preview-image'];
+  const document = ui['attachment-preview-document'];
+  const note = ui['attachment-preview-note'];
+  const status = ui['attachment-preview-status'];
+  const controller = new AbortController();
+  const session = attachmentPreview = { controller, trigger };
+  ui['attachment-preview-name'].textContent = entry.name;
+  image.hidden = document.hidden = note.hidden = true;
+  status.hidden = false;
+  status.textContent = '미리보기를 불러오는 중입니다.';
+  dialog.showModal();
+  try {
+    let result;
+    if (entry.file && entry.kind === 'image') {
+      result = { kind: 'image', blob: entry.file };
+    } else {
+      const body = entry.file ? { attachment: await encodeAttachment(entry) } : { frameId, previewId: entry.previewId };
+      controller.signal.throwIfAborted();
+      result = await request('/api/attachment-preview', body, controller.signal);
+    }
+    controller.signal.throwIfAborted();
+    if (result.kind === 'image') {
+      const blob = result.blob ?? new Blob([Uint8Array.from(atob(result.data), char => char.charCodeAt(0))], { type: result.mediaType });
+      session.url = URL.createObjectURL(blob);
+      image.src = session.url;
+      image.alt = entry.name;
+      await image.decode();
+      controller.signal.throwIfAborted();
+      image.hidden = false;
+    } else {
+      document.textContent = result.text;
+      document.scrollTop = document.scrollLeft = 0;
+      document.hidden = false;
+      note.hidden = !result.truncated && !/\.(pdf|docx|xlsx)$/i.test(entry.name);
+      note.textContent = result.truncated ? '문서에서 추출한 텍스트 일부를 표시합니다.' : '문서에서 추출한 텍스트입니다.';
+    }
+    status.hidden = true;
+  } catch (error) {
+    if (!controller.signal.aborted) status.textContent = entry.kind === 'image'
+      ? '이미지 미리보기를 열지 못했습니다.' : error.message;
+  }
+}
+
+ui['attachment-preview-close'].addEventListener('click', () => ui['attachment-preview'].close());
+ui['attachment-preview'].addEventListener('close', () => {
+  attachmentPreview?.controller.abort();
+  if (attachmentPreview?.url) URL.revokeObjectURL(attachmentPreview.url);
+  ui['attachment-preview-image'].removeAttribute('src');
+  ui['attachment-preview-document'].textContent = '';
+  const trigger = attachmentPreview?.trigger;
+  (trigger?.isConnected ? trigger : ui.history).focus({ preventScroll: true });
+  attachmentPreview = undefined;
+});
+
+function renderComposer() {
+  const frameId = dialogueTarget();
+  const frame = frames.get(frameId);
+  renderAreaContext();
+  const record = work(frameId);
+  const { draft } = record;
+  const confirmed = approved(frameId);
+  const valid = currentDraft(frameId);
+  const reviewing = Boolean(draft && reviewFrame === frameId);
+  const pending = dialoguePending?.key === conversationKey(frameId) && dialoguePending;
+  const feedback = dialogueFeedback.get(conversationKey(frameId));
+  ui['ai-toggle'].textContent = reviewing ? '정책 검토' : 'AI 대화';
+  ui['tab-ai'].textContent = screenEditing ? '화면 수정' : ui['ai-toggle'].textContent;
+  ui['ai-toggle'].disabled = !frame;
+  const send = ui['talk-send'];
+  const action = pending ? '중지' : '보내기';
+  send.toggleAttribute('data-stop', Boolean(pending));
+  send.type = pending ? 'button' : 'submit';
+  send.setAttribute('aria-label', action);
+  send.title = action;
+  send.disabled = pending ? pending.cancelling : busy || !ready || !frame || Boolean(openingAreaRequest) || (screenEditing
+    ? !screenEditing.selected || !ui.message.value.trim()
+    : !ui.message.value.trim() && !attachmentDrafts.get(frameId)?.length);
+  renderAttachments(frameId, pending);
+  ui.attach.hidden = Boolean(screenEditing);
+  if (screenEditing) {
+    ui['attachment-list'].hidden = true;
+    ui['attachment-notice'].hidden = true;
+  }
+  ui.history.toggleAttribute('data-has-draft', Boolean(ui.message.value) || (!screenEditing && Boolean(attachmentDrafts.get(frameId)?.length)));
+  renderComposerSuggestion(composerSuggestion());
+  renderScreenEdit();
+  ui['ai-progress'].hidden = !pending && !feedback;
+  ui['ai-progress'].toggleAttribute('data-working', Boolean(pending && !pending.cancelError));
+  ui['ai-progress'].classList.toggle('error', Boolean(pending?.cancelError || (feedback && !feedback.stopped)));
+  ui['ai-progress'].textContent = feedback?.message || pending?.cancelError ||
+    (pending?.cancelling ? '응답을 중지하고 있습니다.' :
+      pending?.intent === 'propose' ? 'Gherkin 초안을 작성하고 있습니다.' :
+        pending?.intent === 'design' ? 'Codex가 화면 시안을 만들고 있습니다.' : 'Codex가 답변하고 있습니다.');
   renderLatestResponse();
-  ui['talk-propose'].hidden = record.history.at(-1)?.draftReady !== true;
+  ui['talk-propose'].hidden = Boolean(screenEditing || pending) || record.history.at(-1)?.draftReady !== true;
   ui['talk-propose'].disabled = busy || !ready || !frame;
   ui['talk-propose'].textContent = draft ? '수정 초안 작성' : 'Gherkin 초안 작성';
   const recommendation = policies.get(record.history.at(-1)?.recommendedPolicyId);
-  ui['ai-recommendation'].hidden = !recommendation;
+  ui['ai-recommendation'].hidden = Boolean(screenEditing || pending) || !recommendation;
   ui['ai-recommendation-title'].textContent = recommendation?.title ?? '';
   ui['panel-ai'].toggleAttribute('data-reviewing', reviewing);
-  ui['ai-model-row'].hidden = ui.history.hidden = ui.talk.hidden = reviewing;
+  if ((!conversationActive() || reviewing) && ui['model-picker'].matches(':popover-open')) ui['model-picker'].hidePopover();
+  ui['conversation-history'].hidden = ui.talk.hidden = reviewing;
   ui['ai-draft'].hidden = !reviewing;
-  ui['open-ai-draft'].hidden = !draft;
+  ui['open-ai-draft'].hidden = Boolean(screenEditing) || !draft;
   ui['open-ai-draft'].disabled = busy;
   ui['open-ai-draft'].textContent = confirmed ? '승인 원문 검토' : '초안 검토';
   const inspected = inspectionFor(frameId);
@@ -273,7 +853,7 @@ function renderComposer() {
   ui['ai-source-message'].textContent = sourceFailed ? failure.message
     : busy ? 'Gherkin 원문을 불러오는 중입니다.' : '승인할 Gherkin 원문을 불러오세요.';
   ui['retry-ai-source'].hidden = busy;
-  const canExpandSource = tab === 'ai' && reviewing && sourceSelected && !sourceUnavailable && ui['ai-draft-source'].textContent;
+  const canExpandSource = conversationActive() && reviewing && sourceSelected && !sourceUnavailable && ui['ai-draft-source'].textContent;
   ui['ai-source-expand'].hidden = !canExpandSource;
   if (!canExpandSource && workspace.hasAttribute('data-source-focus')) setSourceFocus(false);
   ui['ai-preview-actions'].hidden = reviewMode !== 'preview';
@@ -290,13 +870,14 @@ function renderComposer() {
   ui['ai-approval-hint'].textContent = sourceFailed
     ? '원문을 다시 불러온 뒤 승인하세요.' : '승인하려면 Gherkin 원문을 먼저 여세요.';
   const revisionBase = revisionBases.get(frameId);
-  ui['revision-base'].hidden = !revisionBase;
+  ui['revision-base'].hidden = Boolean(screenEditing) || !revisionBase;
   ui['revision-base-name'].textContent = revisionBase?.title ?? '';
 }
 
 function setDraftReview(open) {
   if (open) saveHistoryPosition();
-  reviewFrame = open ? policyTarget() : undefined;
+  const frameId = dialogueTarget();
+  reviewFrame = open ? frameId : undefined;
   updatePanelHeading();
   renderComposer();
   if (open) ui['ai-draft-title'].focus({ preventScroll: true });
@@ -321,10 +902,13 @@ function inspectionFor(id = policyTarget()) {
 }
 
 function renderContext() {
-  const id = policyTarget();
+  const id = dialogueTarget();
   const refs = referenceFrames.get(id) ?? [];
-  ui['work-context'].hidden = tab === 'screen' || !id;
-  ui['ai-target-name'].textContent = frames.get(id)?.title ?? '';
+  ui['work-context'].hidden = !conversationActive() || !id;
+  const title = frames.get(id)?.title ?? '';
+  ui['ai-target-name'].textContent = title;
+  ui['conversation-target'].textContent = title;
+  ui['conversation-target'].title = title;
   ui['selection-actions'].hidden = selected === id || !selected;
   ui['other-selection'].textContent = frames.get(selected)?.title ?? '';
   ui['add-reference'].disabled = refs.includes(selected) || refs.length >= 5;
@@ -341,7 +925,7 @@ function renderContext() {
     });
     return button;
   }));
-  boardAction('workspace:context', { target: tab === 'screen' ? null : id, references: refs });
+  boardAction('workspace:context', { target: conversationActive() ? id : null, references: conversationActive() ? refs : [] });
 }
 
 function policySummary(policy) {
@@ -349,15 +933,14 @@ function policySummary(policy) {
 }
 
 function setPolicy(id) {
-  if (policyId !== id) ui['policy-raw'].open = false;
+  if (policyId !== id) ui['policy-raw'].open = true;
   policyId = id;
   const policy = framePolicies(policyTarget()).find(value => value.id === id) ??
     (id === 'workspace:approved' ? activePolicy(policyTarget()) : undefined);
   ui['policy-read'].hidden = !policy;
   ui['policy-doc-title'].textContent = policy?.title || '';
   ui['policy-doc'].textContent = policy?.markdown || '';
-  ui['policy-doc-intro'].textContent = policySummary(policy);
-  ui['policy-raw-title'].textContent = policy?.status === '등록 정책' ? '저장소 등록 원문' : '승인 원문';
+  ui['policy-raw-title'].textContent = 'Gherkin 원문';
   ui['policy-doc-source'].hidden = !policy?.source;
   ui['policy-doc-source'].textContent = policy?.source ?? '';
   ui['revise-policy'].disabled = !policy || busy;
@@ -367,8 +950,13 @@ function setPolicy(id) {
     const action = document.createElement('button');
     action.type = 'button';
     action.className = 'secondary';
-    action.textContent = scenario.title;
-    action.addEventListener('click', () => runExample(scenario.id, policyTarget()));
+    action.textContent = '실행 · ' + scenario.title;
+    action.addEventListener('click', () => {
+      openTab('prototype');
+      ui.scenario.value = scenario.id;
+      renderPrototype();
+      runExample(scenario.id);
+    });
     return action;
   }));
   for (const choice of ui['linked-policies'].querySelectorAll('button')) {
@@ -410,20 +998,111 @@ function renderCandidates() {
 }
 
 function renderPolicy() {
-  const id = policyTarget();
+  const id = selected;
   const links = framePolicies(id);
   const accepted = activePolicy(id);
   if (accepted) links.push(accepted);
+  ui['linked-policies'].hidden = links.length < 2;
   ui['linked-policies'].replaceChildren(...links.map(rule => {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = rule.title;
     button.dataset.policyId = rule.id;
-    button.addEventListener('click', () => setPolicy(policyId === rule.id ? undefined : rule.id));
+    button.addEventListener('click', () => setPolicy(rule.id));
     return button;
   }));
-  setPolicy(policyId);
-  renderCandidates();
+  setPolicy(links.find(rule => rule.id === policyId)?.id ?? accepted?.id ?? links[0]?.id);
+  if (ui['policy-discovery'].open) renderCandidates();
+}
+
+function prototypeScenarios() {
+  return (frames.get(selected)?.policies ?? []).flatMap(rule =>
+    rule.scenarios.map(scenario => ({ ...scenario, policyId: rule.id, policyTitle: rule.title })));
+}
+
+function renderPm() {
+  const visible = Boolean(pmReview && selected === pmReview.frameId);
+  ui['pm-review'].hidden = !visible;
+  ui['screen-overview'].toggleAttribute('data-pm-overview', visible);
+  ui['tab-screen'].textContent = visible ? '검토' : '화면';
+  if (!visible) return;
+  const mode = pmSession?.mode;
+  const step = pmSession?.step;
+  const running = Boolean(mode && mode !== 'compare');
+  const comparison = mode === 'compare';
+  const after = comparison && pmSession.version === 'after';
+  ui['pm-build-label'].textContent = after ? '비교용 시안 · 아래 여백 ' + frameEditor.spacing[pmReview.comparison] + 'px' : '현재 기준 화면';
+  ui['pm-build-version'].textContent = pmReview.commit.slice(0, 8);
+  ui['pm-run'].textContent = running ? '다시 실행' : '시나리오 실행';
+  ui['pm-close-run'].hidden = !running;
+  ui['pm-run-progress'].hidden = !running;
+  ui['pm-run-status'].textContent = {
+    loading: '검토 화면을 불러오는 중입니다.',
+    ready: mode === 'no-reply' ? '답변이 없는 상황입니다. 메시지를 보내 보세요.' : '캔버스에서 메시지를 입력하고 보내기를 누르세요.',
+    sent: '말풍선이 표시됐습니다. 답변을 기다립니다.',
+    answered: '이 합성 대화에서 표시 순서를 확인했습니다.',
+    missing: '이 실행에서 같은 대화의 답변을 확인하지 못했습니다.',
+    unavailable: '현재 화면 빌드에서 시나리오를 열지 못했습니다.',
+  }[step] ?? '';
+  const messageShown = ['sent', 'answered', 'missing'].includes(step);
+  ui['pm-message-step'].textContent = messageShown ? '표시 확인' : '대기';
+  ui['pm-message-step'].dataset.state = messageShown ? 'passed' : '';
+  ui['pm-answer-step'].textContent = step === 'answered' ? '표시 확인' : step === 'missing' ? '미확인' : '대기';
+  ui['pm-answer-step'].dataset.state = step === 'answered' ? 'passed' : step === 'missing' ? 'missing' : '';
+  ui['pm-compare'].hidden = comparison && step !== 'unavailable';
+  ui['pm-compare-controls'].hidden = !comparison;
+  for (const version of ['before', 'after']) {
+    ui['pm-' + version].disabled = step !== 'ready';
+    ui['pm-' + version].setAttribute('aria-pressed', String(version === (after ? 'after' : 'before')));
+  }
+}
+
+function renderPrototype() {
+  const scenarios = prototypeScenarios();
+  const scenario = scenarios.find(item => item.id === ui.scenario.value);
+  const approvedRun = approved(selected) && work(selected).draft.manifest.interaction === 'send-and-complete';
+  const running = activeExample?.frameId === selected && Boolean(scenario);
+  const designChoices = frameEditors.filter(editor => {
+    if (editor.frameId !== selected) return false;
+    const edit = screenEditWork(editor);
+    return Boolean(edit?.preview ?? edit?.applied);
+  });
+  const designEditor = designChoices.find(editor => editor.designRevision === designPreviewRevision) ?? designChoices[0];
+  const design = designEditor && screenEditWork(designEditor);
+  const designSpacing = design?.preview ?? design?.applied;
+  const hasDesign = Boolean(designSpacing);
+  const designOpen = hasDesign && activeDesign === designEditor.designRevision;
+  const count = scenarios.length + designChoices.length;
+  ui['prototype-options'].hidden = !scenario;
+  ui['prototype-empty'].hidden = Boolean(scenario || approvedRun || hasDesign);
+  ui['approved-prototype'].hidden = !approvedRun;
+  ui['design-prototype'].hidden = !hasDesign;
+  const areaPicker = ui['design-preview-area'];
+  areaPicker.hidden = designChoices.length < 2;
+  areaPicker.replaceChildren(...designChoices.map(editor => new Option(editor.label, editor.designRevision)));
+  areaPicker.value = designEditor?.designRevision ?? '';
+  ui['design-preview-status'].textContent = design?.preview ? '수정 시안' : '적용됨';
+  ui['design-preview-description'].textContent = hasDesign
+    ? designEditor.label + ' · ' + designPropertyLabel(designEditor.property) + ' ' + designEditor.spacing[designSpacing] + 'px' : '';
+  ui['view-design'].hidden = designOpen;
+  ui['close-design'].hidden = !designOpen;
+  ui['view-design'].disabled = busy;
+  ui.scenario.hidden = ui['scenario-label'].hidden = scenarios.length < 2;
+  ui['scenario-name'].hidden = scenarios.length !== 1;
+  ui['scenario-name'].textContent = scenario?.title ?? '';
+  ui['prototype-policy-name'].textContent = scenario?.policyTitle ?? '';
+  ui['prototype-running'].hidden = !running;
+  ui['close-example'].hidden = !running;
+  ui['run-example'].hidden = running && activeExample.scenario === scenario.id;
+  ui['run-example'].disabled = busy || !scenario;
+  ui.review.disabled = busy;
+  ui['overview-prototype-status'].textContent = hasDesign ? 'AI 시안 포함' : scenarios.length ? scenarios.length + '개 시나리오' : approvedRun ? '검수 가능' : '미등록';
+  ui['overview-prototype-status'].toggleAttribute('data-available', Boolean(count || approvedRun));
+  ui['overview-prototype-summary'].textContent = hasDesign ? (scenarios.length ? '저장된 화면 시안과 검수 시나리오를 실행합니다.' : '저장된 화면 시안을 실행합니다.') :
+    scenarios.length === 1 ? scenarios[0].title :
+    scenarios.length ? '화면에서 시나리오를 실행해 동작을 확인합니다.' :
+    approvedRun ? '승인한 정책의 동작을 확인하고 결과를 기록합니다.' : '등록된 실행 시나리오가 없습니다.';
+  ui['open-prototype'].hidden = !count && !approvedRun;
 }
 
 function renderFrame() {
@@ -433,11 +1112,10 @@ function renderFrame() {
   ui['screen-notes'].textContent = frame.notes;
   ui['screen-size'].textContent = frame.width + ' × ' + frame.height;
   ui['screen-version'].textContent = (frame.commit || project.commit).slice(0, 9);
-  const scenarios = frame.policies.flatMap(policy => policy.scenarios);
-  ui.scenario.replaceChildren(...(scenarios.length ? scenarios.map(item => new Option(item.title, item.id)) :
-    [new Option('등록된 검수 시나리오 없음', '')]));
-  ui.scenario.disabled = !scenarios.length;
-  if (tab === 'ai') renderHistory();
+  ui['screen-design-system'].textContent = projectDesign ? projectDesign.label + ' · ' + projectDesign.version : '연결된 디자인 시스템 없음';
+  ui.scenario.replaceChildren(...prototypeScenarios().map(item => new Option(item.title, item.id)));
+  renderPm();
+  if (conversationActive()) renderHistory();
   renderWork();
 }
 
@@ -452,22 +1130,28 @@ function renderWork() {
   const tested = confirmed && record.review?.digest === draft.digest;
   const inspected = inspectionFor();
   const selectedWork = work(selected);
-  const buttonLabel = target && target !== selected ? '작업 정책' :
-    framePolicies(selected).length || activePolicy(selected) ? '정책 검수' : selectedWork.draft ? '정책 초안' : '정책 생성';
-  for (const button of [ui['open-policy'], ui['screen-policy-action']]) {
-    button.disabled = !selected;
-    button.textContent = buttonLabel;
-  }
-  ui['screen-policy-action'].hidden = !selected;
+  const selectedRules = framePolicies(selected);
+  const accepted = activePolicy(selected);
+  const policyCount = selectedRules.length + Number(Boolean(accepted));
+  ui['screen-overview'].hidden = !selected;
+  ui['properties-toggle'].disabled = !selected;
+  ui['overview-policy-status'].textContent = policyCount ? policyCount + '개 연결' : selectedWork.draft ? '초안' : '미연결';
+  ui['overview-policy-status'].toggleAttribute('data-available', Boolean(policyCount));
+  ui['overview-policy-summary'].textContent = accepted?.title ?? selectedRules[0]?.title ?? selectedWork.draft?.title ??
+    '이 화면에 적용할 정책을 작성하거나 기존 정책을 연결합니다.';
+  ui['open-policy'].textContent = policyCount ? '정책 보기' : selectedWork.draft ? '정책 초안 보기' : '정책 만들기';
+  ui['edit-screen'].hidden = !frameEditor || selected !== frameEditor.frameId;
+  ui['edit-screen'].disabled = busy;
+  ui['edit-screen'].setAttribute('aria-pressed', String(Boolean(screenEditing)));
   ui['no-linked-policy'].hidden = Boolean(framePolicies(id).length || activePolicy(id) || editing);
   ui['policy-editor'].hidden = !editing;
   ui['save-policy-draft'].disabled = busy;
   ui['edit-policy-draft'].hidden = !draft?.input || confirmed || editing;
-  ui['run-example'].disabled = !selected || !ui.scenario.value || busy;
   ui['write-with-ai'].disabled = !frame;
   ui['write-manually'].disabled = !frame || busy;
   renderContext();
-  renderPolicy();
+  if (tab === 'policy') renderPolicy();
+  renderPrototype();
   renderComposer();
   ui['draft-content'].hidden = !draft || editing;
   ui.source.hidden = !inspected && !confirmed && valid;
@@ -484,8 +1168,6 @@ function renderWork() {
   historyLink.href = '/p/' + (projectPath.split('/')[2] || 'unad-agent') + '/settings#project-approvals';
   ui.approve.hidden = !valid || confirmed || editing;
   ui.approve.disabled = busy || !inspected;
-  ui.review.hidden = !confirmed || draft.manifest.interaction !== 'send-and-complete';
-  ui.review.disabled = busy;
   ui['spec-components'].replaceChildren();
   const specifications = new Map((project?.components ?? []).filter(entry => entry.frames.includes(selected))
     .map(entry => [entry.title, entry.catalog]));
@@ -520,6 +1202,17 @@ async function perform(text, action) {
   finally { busy = false; renderWork(); recordReview(); }
 }
 
+function selectModel(option, fallback = '모델 연결 필요') {
+  const label = option?.textContent ?? fallback;
+  ui.model.value = option?.value ?? '';
+  ui['model-label'].textContent = label;
+  ui.model.setAttribute('aria-label', '모델 선택 · ' + label);
+  for (const button of ui['model-options'].children) {
+    button.setAttribute('aria-pressed', String(button === option));
+    button.autofocus = button === option;
+  }
+}
+
 async function loadModels(refresh = false) {
   ui.refresh.disabled = true;
   try {
@@ -531,18 +1224,46 @@ async function loadModels(refresh = false) {
     ready = data.status === 'ready' && data.models.length > 0;
     const prior = localStorage.getItem('policy-canvas.model');
     const preferred = data.models.find(item => item.id === prior) || data.models.find(item => item.default) || data.models[0];
-    ui.model.replaceChildren(...(ready ? data.models.map(model => new Option(model.label, model.id)) :
-      [new Option(statuses[data.status] || '모델 연결 필요', '')]));
-    if (preferred) ui.model.value = preferred.id;
-    ui.model.disabled = !ready;
+    const options = ready ? data.models.map(model => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.value = model.id;
+      button.textContent = model.label;
+      return button;
+    }) : [];
+    ui['model-options'].replaceChildren(...options);
+    const status = statuses[data.status] || '모델 연결 필요';
+    ui['model-status'].textContent = ready ? '' : status;
+    ui['model-status'].hidden = ready;
+    selectModel(options.find(option => option.value === preferred?.id), status);
     renderWork();
   } finally { ui.refresh.disabled = false; }
 }
 
 ui.refresh.addEventListener('click', () => loadModels(true).catch(error => notice(error.message, true)));
-ui.model.addEventListener('change', () => localStorage.setItem('policy-canvas.model', ui.model.value));
+ui['model-options'].addEventListener('click', event => {
+  const option = event.target.closest('button');
+  if (!option) return;
+  selectModel(option);
+  localStorage.setItem('policy-canvas.model', option.value);
+  ui['model-picker'].hidePopover();
+  ui.model.focus({ preventScroll: true });
+});
+ui['model-options'].addEventListener('keydown', event => {
+  const option = event.target.closest('button');
+  if (!option) return;
+  const next = ({
+    ArrowDown: option.nextElementSibling ?? ui['model-options'].firstElementChild,
+    ArrowUp: option.previousElementSibling ?? ui['model-options'].lastElementChild,
+    Home: ui['model-options'].firstElementChild,
+    End: ui['model-options'].lastElementChild,
+  })[event.key];
+  if (!next) return;
+  event.preventDefault();
+  next.focus();
+});
 ui.message.addEventListener('input', () => {
-  messageDrafts.set(policyTarget(), ui.message.value);
+  messageDrafts.set(conversationKey(), ui.message.value);
   renderComposer();
 });
 ui.message.addEventListener('compositionstart', () => { composing = true; });
@@ -556,7 +1277,7 @@ ui.message.addEventListener('keydown', event => {
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
   if (matchMedia('(pointer: coarse)').matches) return;
   event.preventDefault();
-  if (!ui['talk-send'].disabled) ui.talk.requestSubmit(ui['talk-send']);
+  if (!dialoguePending && !ui['talk-send'].disabled) ui.talk.requestSubmit(ui['talk-send']);
 });
 ui['screens-toggle'].addEventListener('click', () => boardAction('workspace:screens'));
 ui['zoom-out'].addEventListener('click', () => boardAction('workspace:zoom', { increment: -1 }));
@@ -567,7 +1288,10 @@ ui['properties-toggle'].addEventListener('click', () => {
   if (tab === 'ai') openTab('screen');
   else setProperties(!workspace.hasAttribute('data-properties'));
 });
-ui['properties-close'].addEventListener('click', () => setProperties(false));
+ui['properties-close'].addEventListener('click', () => {
+  setProperties(false);
+  ui[tab === 'ai' ? 'ai-toggle' : 'properties-toggle'].focus({ preventScroll: true });
+});
 function openDialogue() {
   openTab('ai');
   if (!ui.talk.hidden && !allowSpaceForSuggestion && !matchMedia('(pointer: coarse)').matches) {
@@ -594,20 +1318,28 @@ function openEditor() {
 }
 
 function openPolicyAction() {
-  const frame = frames.get(policyTarget());
-  if (!frame) return;
+  if (!selected) return;
   openTab('policy');
-  const links = framePolicies(frame.id);
-  const rule = links.find(policy => policy.scenarios.length) ?? links[0] ?? activePolicy(frame.id);
-  if (rule) {
-    setPolicy(rule.id);
-    ui['policy-raw'].open = true;
-  }
+  ui['tab-policy'].focus({ preventScroll: true });
 }
 
-for (const button of [ui['open-policy'], ui['screen-policy-action']]) button.addEventListener('click', openPolicyAction);
+ui['open-policy'].addEventListener('click', openPolicyAction);
+ui['open-prototype'].addEventListener('click', () => {
+  openTab('prototype');
+  ui['tab-prototype'].focus({ preventScroll: true });
+});
+ui.scenario.addEventListener('change', renderPrototype);
+ui['show-prototype-policy'].addEventListener('click', () => {
+  const scenario = prototypeScenarios().find(item => item.id === ui.scenario.value);
+  if (!scenario) return;
+  openPolicyAction();
+  setPolicy(scenario.policyId);
+});
 ui['edit-policy-draft'].addEventListener('click', openEditor);
 ui['write-manually'].addEventListener('click', openEditor);
+ui['policy-discovery'].addEventListener('toggle', () => {
+  if (ui['policy-discovery'].open) renderCandidates();
+});
 ui['policy-search'].addEventListener('input', () => {
   candidateId = undefined;
   renderCandidates();
@@ -634,15 +1366,21 @@ ui['switch-target'].addEventListener('click', () => {
   openTab(tab);
 });
 ui['ai-view-candidate'].addEventListener('click', () => {
-  const id = work().history.at(-1)?.recommendedPolicyId;
+  const frameId = dialogueTarget();
+  const id = work(frameId).history.at(-1)?.recommendedPolicyId;
   if (!policies.has(id)) return;
-  if (framePolicies(policyTarget()).some(policy => policy.id === id)) {
+  if (selected !== frameId) {
+    select(frameId);
+    boardAction('workspace:show-screen', { id: frameId });
+  }
+  if (framePolicies(frameId).some(policy => policy.id === id)) {
     openTab('policy');
     setPolicy(id);
     ui['policy-read'].scrollIntoView({ block: 'nearest' });
     return;
   }
   candidateId = id;
+  ui['policy-discovery'].open = true;
   ui['candidate-raw'].open = false;
   openTab('policy');
   ui['candidate-detail'].scrollIntoView({ block: 'nearest' });
@@ -664,6 +1402,7 @@ ui['revise-policy'].addEventListener('click', () => {
     (policyId === 'workspace:approved' ? activePolicy(id) : undefined);
   if (!base) return;
   revisionBases.set(id, base);
+  target = id;
   reviewFrame = undefined;
   openTab('ai');
   messageGuide = '이 정책에서 바꿀 조건이나 기대 결과를 알려 주세요.';
@@ -671,7 +1410,7 @@ ui['revise-policy'].addEventListener('click', () => {
   ui.message.focus({ preventScroll: true });
 });
 ui['clear-base'].addEventListener('click', () => {
-  revisionBases.delete(policyTarget());
+  revisionBases.delete(dialogueTarget());
   renderComposer();
 });
 ui['cancel-policy-editor'].addEventListener('click', () => {
@@ -690,6 +1429,7 @@ ui['policy-editor'].addEventListener('submit', event => {
   });
 });
 ui['write-with-ai'].addEventListener('click', () => {
+  target = selected;
   reviewFrame = undefined;
   openTab('ai');
   ui.message.focus({ preventScroll: true });
@@ -698,51 +1438,142 @@ for (const panel of panels) {
   ui['tab-' + panel].addEventListener('click', () => panel === 'ai' ? openDialogue() : openTab(panel));
 }
 
+function freeUpCanvas() {
+  if (document.body.hasAttribute('data-compact') &&
+      !matchMedia('(min-width: 900px) and (orientation: landscape) and (pointer: coarse)').matches) setProperties(false);
+}
+
 function runExample(scenario, id = selected) {
   if (!scenario || busy) return;
-  setProperties(false);
+  freeUpCanvas();
   boardAction('workspace:example', { id, scenario });
   notice('선택한 프레임에서 프로토타입을 엽니다.');
 }
 ui['run-example'].addEventListener('click', () => runExample(ui.scenario.value));
+ui['close-example'].addEventListener('click', () => boardAction('workspace:example-close', { id: selected }));
+ui['view-design'].addEventListener('click', () => {
+  freeUpCanvas();
+  boardAction('workspace:design-open', { id: selected, designRevision: ui['design-preview-area'].value });
+});
+ui['design-preview-area'].addEventListener('change', () => {
+  designPreviewRevision = ui['design-preview-area'].value;
+  renderPrototype();
+});
+ui['close-design'].addEventListener('click', () => boardAction('workspace:design-close', { id: selected }));
+function launchPm(mode) {
+  if (!pmReview || selected !== pmReview.frameId) return;
+  if (mode !== 'compare') freeUpCanvas();
+  boardAction('workspace:pm-open', { id: selected, mode });
+}
+ui['pm-run'].addEventListener('click', () => launchPm(pmSession?.mode === 'no-reply' ? 'no-reply' : 'send'));
+ui['pm-no-reply'].addEventListener('click', () => launchPm('no-reply'));
+ui['pm-compare'].addEventListener('click', () => launchPm('compare'));
+for (const id of ['pm-close-run', 'pm-close-compare']) {
+  ui[id].addEventListener('click', () => boardAction('workspace:pm-close'));
+}
+for (const version of ['before', 'after']) {
+  ui['pm-' + version].addEventListener('click', () => {
+    if (pmSession?.mode !== 'compare' || pmSession.step !== 'ready') return;
+    boardAction('workspace:pm-compare', { version, spacing: version === 'after' ? pmReview.comparison : null });
+  });
+}
 
-function sendDialogue(intent) {
-  const frameId = policyTarget();
+function restoreDialogueDraft(key, draft) {
+  if (!draft) return '';
+  if (messageDrafts.get(key)) return draft;
+  messageDrafts.set(key, draft);
+  if (conversationKey() === key) ui.message.value = draft;
+  return '';
+}
+
+async function stopDialogue() {
+  const pending = dialoguePending;
+  if (!pending || pending.cancelling || pending.key !== conversationKey()) return;
+  pending.cancelling = true;
+  pending.cancelError = '';
+  renderComposer();
+  if (!pending.requestStarted) {
+    pending.cancelledBeforeRequest = true;
+    return;
+  }
+  try {
+    const { cancelled } = await request('/api/dialogue/cancel', { frameId: pending.frameId, dialogueId: pending.id });
+    if (cancelled) return;
+    pending.cancelError = '응답 중지를 확인하지 못했습니다. 다시 시도해 주세요.';
+  } catch (error) {
+    pending.cancelError = error.message;
+  }
+  if (dialoguePending === pending) {
+    pending.cancelling = false;
+    renderComposer();
+  }
+}
+
+function sendDialogue(intent, areaRequest) {
+  const frameId = dialogueTarget();
   const model = ui.model.value;
-  const draft = intent === 'chat' ? ui.message.value : '';
+  const editing = intent === 'design';
+  const editor = editing ? screenEditing?.editor : undefined;
+  const composingMessage = intent !== 'propose';
+  const key = conversationKey(frameId, editing);
+  const current = () => conversationKey() === key && conversationActive();
+  const draft = areaRequest?.text ?? (composingMessage ? ui.message.value : '');
   const text = draft.trim();
-  if (busy || !ready || !frameId || (intent === 'chat' && !text)) return;
-  dialoguePending = { frameId, intent, text };
-  dialogueErrors.delete(frameId);
-  if (intent === 'chat') {
-    messageDrafts.delete(frameId);
-    ui.message.value = '';
-    unreadResponses.delete(frameId);
-    historyPositions.set(frameId, null);
+  const screenSelection = areaRequest?.area ?? areaForDialogue(frameId);
+  const files = intent === 'chat' && !areaRequest ? attachmentDrafts.get(frameId) ?? [] : [];
+  if (busy || openingAreaRequest || !ready || !frameId || (composingMessage && !text && !files.length) ||
+      (editing && (!screenEditing?.selected || frameId !== editor?.frameId))) return;
+  const dialogueId = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+  const pending = dialoguePending = { id: dialogueId, key, frameId, intent, text,
+    createdAt: new Date().toISOString(), cancelling: false, attachments: files };
+  dialogueFeedback.delete(key);
+  if (!editing) attachmentNotices.delete(frameId);
+  if (composingMessage) {
+    if (areaRequest) areaDrafts.delete(areaDraftKey(areaRequest.area));
+    else {
+      messageDrafts.delete(key);
+      ui.message.value = '';
+    }
+    unreadResponses.delete(key);
+    historyPositions.set(key, null);
     renderHistory();
+    if (areaRequest && current()) ui.history.focus({ preventScroll: true });
   } else saveHistoryPosition();
   void perform('', async () => {
     restoreHistoryPosition();
     try {
-      state = await request('/api/dialogue', { text, intent, model, frameId, references: referenceFrames.get(frameId),
-        basePolicyId: revisionBases.get(frameId)?.id });
-      if (policyTarget() === frameId && tab === 'ai') saveHistoryPosition();
-      if (intent === 'chat' && historyPositions.get(frameId) != null) unreadResponses.add(frameId);
-      if (policyTarget() === frameId && intent === 'propose' && work().draft) {
+      const attachments = files.length ? await Promise.all(files.map(encodeAttachment)) : undefined;
+      let result = { cancelled: true };
+      if (!pending.cancelledBeforeRequest) {
+        pending.requestStarted = true;
+        const context = editor ? { artifact: editor.artifact, component: editor.component, designRevision: editor.designRevision } :
+          { attachments, references: referenceFrames.get(frameId), basePolicyId: revisionBases.get(frameId)?.id };
+        result = await request('/api/dialogue', { dialogueId, text, intent, model, frameId, screenSelection, ...context });
+      }
+      if (current()) saveHistoryPosition();
+      if (result.cancelled) {
+        const unrestoredText = restoreDialogueDraft(key, draft);
+        dialogueFeedback.set(key, { message: '응답을 중지했습니다.', stopped: true, unrestoredText });
+        return;
+      }
+      state = result;
+      if (editing && current() && screenEditing) screenEditing.original = false;
+      if (files.length) {
+        attachmentDrafts.delete(frameId);
+        for (const { preview } of files) if (preview) URL.revokeObjectURL(preview);
+      }
+      if (composingMessage && historyPositions.get(key) != null) unreadResponses.add(key);
+      if (dialogueTarget() === frameId && intent === 'propose' && work(frameId).draft) {
         editingFrame = undefined;
         reviewMode = 'changes';
       }
     } catch (error) {
-      if (policyTarget() === frameId && tab === 'ai') saveHistoryPosition();
-      const unrestoredText = draft && messageDrafts.get(frameId) ? draft : '';
-      if (draft && !unrestoredText) {
-        messageDrafts.set(frameId, draft);
-        if (policyTarget() === frameId) ui.message.value = draft;
-      }
-      dialogueErrors.set(frameId, { message: error.message, unrestoredText });
+      if (current()) saveHistoryPosition();
+      const unrestoredText = restoreDialogueDraft(key, draft);
+      dialogueFeedback.set(key, { message: error.message, unrestoredText });
     } finally {
       dialoguePending = undefined;
-      if (policyTarget() === frameId && tab === 'ai') {
+      if (current()) {
         renderHistory();
         restoreHistoryPosition();
       }
@@ -752,7 +1583,10 @@ function sendDialogue(intent) {
 
 ui.talk.addEventListener('submit', event => {
   event.preventDefault();
-  sendDialogue('chat');
+  sendDialogue(screenEditing ? 'design' : 'chat');
+});
+ui['talk-send'].addEventListener('click', () => {
+  if (dialoguePending) void stopDialogue();
 });
 ui['talk-propose'].addEventListener('click', () => sendDialogue('propose'));
 ui['open-ai-draft'].addEventListener('click', () => {
@@ -764,11 +1598,9 @@ ui['close-ai-draft'].addEventListener('click', () => {
   setDraftReview(false);
   ui['open-ai-draft'].focus({ preventScroll: true });
 });
-function inspectDraft() {
-  const frameId = policyTarget();
+function inspectDraft(frameId, inReview = false) {
   const { draft } = work(frameId);
   if (busy || !draft || !currentDraft(frameId) || approved(frameId) || inspectionFor(frameId)) return;
-  const inReview = tab === 'ai' && reviewFrame === frameId;
   const revision = state.revision;
   inspectionFailure = undefined;
   void perform('', async () => {
@@ -782,8 +1614,8 @@ function inspectDraft() {
     }
   });
 }
-ui['read-draft'].addEventListener('click', inspectDraft);
-ui['retry-ai-source'].addEventListener('click', inspectDraft);
+ui['read-draft'].addEventListener('click', () => inspectDraft(policyTarget()));
+ui['retry-ai-source'].addEventListener('click', () => inspectDraft(dialogueTarget(), true));
 ui['ai-source-expand'].addEventListener('click', () => {
   if (portraitTouch.matches) setSourceFocus(!workspace.hasAttribute('data-source-focus'));
 });
@@ -802,16 +1634,16 @@ for (const mode of ['changes', 'source', 'preview']) {
     reviewMode = mode;
     renderComposer();
     ui['ai-draft-body'].scrollTop = 0;
-    if (mode === 'source') inspectDraft();
+    if (mode === 'source') inspectDraft(dialogueTarget(), true);
   });
 }
-ui['ai-focus-target'].addEventListener('click', () => boardAction('workspace:show-screen', { id: policyTarget() }));
+ui['ai-focus-target'].addEventListener('click', () => boardAction('workspace:show-screen', { id: dialogueTarget() }));
 ui['ai-run-base'].addEventListener('click', () => {
   const { scenario, frameId } = ui['ai-run-base'].dataset;
   runExample(scenario, frameId);
 });
 ui['ai-revise'].addEventListener('click', () => {
-  const id = policyTarget();
+  const id = dialogueTarget();
   const base = approved(id) ? activePolicy(id) : work(id).draft?.base;
   if (base) revisionBases.set(id, base);
   setDraftReview(false);
@@ -820,8 +1652,7 @@ ui['ai-revise'].addEventListener('click', () => {
   ui.message.focus({ preventScroll: true });
 });
 
-function approveDraft() {
-  const frameId = policyTarget();
+function approveDraft(frameId) {
   const digest = work(frameId).draft?.digest;
   const viewed = inspectionFor(frameId);
   if (!digest || !viewed) return;
@@ -831,11 +1662,11 @@ function approveDraft() {
   });
 }
 
-ui.approve.addEventListener('click', approveDraft);
-ui['ai-approve'].addEventListener('click', approveDraft);
+ui.approve.addEventListener('click', () => approveDraft(policyTarget()));
+ui['ai-approve'].addEventListener('click', () => approveDraft(dialogueTarget()));
 
 ui.review.addEventListener('click', () => {
-  const frameId = policyTarget();
+  const frameId = selected;
   void perform('선택한 화면에서 검수를 준비하고 있습니다.', async () => {
     currentRun = await request('/api/run', { frameId });
     setProperties(false);
@@ -855,19 +1686,40 @@ function recordReview() {
 }
 
 function loadComposer() {
-  const id = policyTarget();
-  ui.message.value = messageDrafts.get(id) ?? '';
-  messageGuide = defaultMessageGuide;
+  ui.message.value = messageDrafts.get(conversationKey()) ?? '';
+  messageGuide = screenEditing ? designPropertyLabel(screenEditing.editor.property) + ' 변경을 설명해 주세요.' : defaultMessageGuide;
 }
 
 function select(id) {
   if (!frames.has(id) || id === selected) return;
   selected = id;
+  selectedArea = undefined;
+  areaComposerOpen = false;
+  pmSession = undefined;
+  ui['pm-source-details'].open = false;
+  policyId = undefined;
+  candidateId = undefined;
+  ui['policy-search'].value = '';
+  ui['policy-discovery'].open = false;
+  ui['screen-details'].open = false;
+  for (const panel of ['screen', 'policy', 'prototype']) ui['panel-' + panel].firstElementChild.scrollTop = 0;
+  workspace.setAttribute('data-policy-work', '');
   if (lastScreenKey) {
     try { localStorage.setItem(lastScreenKey, id); } catch { /* project stays usable without storage */ }
   }
   if (!target) loadComposer();
   renderFrame();
+  if (pmReview?.frameId === selected && document.body.hasAttribute('data-compact')) {
+    setProperties(true);
+    requestAnimationFrame(() => { if (selected === id) boardAction('workspace:focus'); });
+  }
+  openBridgeFrame();
+}
+
+function openBridgeFrame() {
+  if (boardVisible && selected && selected === areaInspectionFrame) {
+    boardAction('workspace:pm-open', { id: selected, mode: 'inspect' });
+  }
 }
 
 function compact(value) {
@@ -891,6 +1743,11 @@ addEventListener('message', event => {
     case 'board:visible':
       clearTimeout(boardTimer);
       ui['frame-empty'].hidden = true;
+      if (!boardVisible) {
+        boardVisible = true;
+        if (openDialogueOnLoad && selected) openTab('ai');
+        openBridgeFrame();
+      }
       if (!verifiedDevice && location.hostname === 'canvas.reord.kr') {
         verifiedDevice = true;
         fetch('/_device/ready', { method: 'POST' }).catch(() => { verifiedDevice = false; });
@@ -902,6 +1759,85 @@ addEventListener('message', event => {
     case 'board:compact': compact(item.compact); break;
     case 'board:zoom': ui.zoom.value = item.value; break;
     case 'board:selected': select(item.id); break;
+    case 'board:area':
+      if (item.frameId !== selected || !item.anchor?.cssPath || !item.section ||
+          typeof item.label !== 'string' || !Number.isFinite(item.point?.x) || !Number.isFinite(item.point?.y) ||
+          openingAreaRequest) break;
+      selectedArea = { frameId: item.frameId, label: item.label, anchor: item.anchor, section: item.section,
+        artifact: frames.get(item.frameId)?.artifact ?? project?.artifact };
+      areaPoint = item.point;
+      areaComposerOpen = true;
+      areaMessage.value = areaDrafts.get(areaDraftKey(selectedArea)) ?? '';
+      renderAreaContext();
+      if (!areaComposer.hidden && !matchMedia('(pointer: coarse)').matches) areaMessage.focus({ preventScroll: true });
+      break;
+    case 'board:area-position':
+      if (item.frameId === selectedArea?.frameId && Number.isFinite(item.point?.x) && Number.isFinite(item.point?.y)) {
+        areaPoint = item.point;
+        positionAreaComposer();
+      }
+      break;
+    case 'board:area-closed':
+      if (item.frameId === selectedArea?.frameId) {
+        selectedArea = undefined;
+        areaComposerOpen = false;
+        renderAreaContext();
+      }
+      break;
+    case 'board:example':
+      activeExample = item.frameId ? { frameId: item.frameId, scenario: item.scenario } : undefined;
+      if (!activeExample && document.activeElement === ui['close-example']) {
+        renderPrototype();
+        ui['run-example'].focus({ preventScroll: true });
+      } else renderPrototype();
+      break;
+    case 'board:design':
+      activeDesign = item.designRevision;
+      renderPrototype();
+      break;
+    case 'board:design-unavailable':
+      notice('현재 화면에서 수정 시안을 열지 못했습니다.', true);
+      break;
+    case 'board:pm-open':
+      if (item.frameId !== selected || item.frameId !== pmReview?.frameId) break;
+      pmSession = { mode: item.mode, step: 'loading', version: 'before' };
+      renderPm();
+      break;
+    case 'board:pm-close':
+      if (item.frameId !== selected || item.mode !== pmSession?.mode) break;
+      pmSession = undefined;
+      renderPm();
+      break;
+    case 'board:pm-step':
+      if (item.frameId !== selected || item.mode !== pmSession?.mode) break;
+      pmSession.step = item.step;
+      renderPm();
+      break;
+    case 'board:pm-compared':
+      if (item.frameId !== selected || pmSession?.mode !== 'compare') break;
+      pmSession.version = item.version;
+      renderPm();
+      break;
+    case 'board:edit-selected':
+      if (item.designRevision && item.designRevision === screenEditing?.editor.designRevision &&
+          item.component === screenEditing.editor.component) {
+        screenEditing.selected = true;
+        if (areaEditor(selectedArea) === screenEditing.editor) screenEditing.selection ??= selectedArea;
+        const areaRequest = openingAreaRequest;
+        openingAreaRequest = undefined;
+        if (areaRequest) sendDialogue('design', areaRequest);
+        renderComposer();
+        if (!areaRequest && !matchMedia('(pointer: coarse)').matches) ui.message.focus({ preventScroll: true });
+      }
+      break;
+    case 'board:edit-closed':
+      if (item.designRevision && item.designRevision === screenEditing?.editor.designRevision) exitScreenEdit(false);
+      break;
+    case 'board:edit-unavailable':
+      if (item.designRevision && item.designRevision === screenEditing?.editor.designRevision) {
+        notice('선택 영역과 디자인 규칙이 현재 화면 빌드에서 일치하지 않습니다.', true);
+      }
+      break;
     case 'board:screens': ui['screens-toggle'].setAttribute('aria-expanded', String(item.open)); break;
     case 'board:closed-run':
       if (currentRun?.token === item.token) currentRun = undefined;
@@ -924,6 +1860,7 @@ function canvasLoadError(message) {
 
 function openBoard(retry = false) {
   clearTimeout(boardTimer);
+  boardVisible = false;
   ui['frame-message'].textContent = '제품 화면을 불러오고 있습니다.';
   ui['frame-retry'].hidden = true;
   ui['frame-empty'].hidden = false;
@@ -943,8 +1880,19 @@ async function start(retry = false) {
   if (boardReopening) return;
   boardReopening = true;
   try {
-    const snapshot = await request('/api/workspace');
-    ({ state, project, requestKey } = snapshot);
+    const snapshot = await request(pmMode ? '/api/workspace?review=pm' : '/api/workspace');
+    ({ state, project, requestKey, frameEditor } = snapshot);
+    frameEditors = snapshot.frameEditors ?? (frameEditor ? [frameEditor] : []);
+    areaInspectionFrame = snapshot.areaInspectionFrame;
+    projectDesign = snapshot.design;
+    pmReview = snapshot.pmReview;
+    if (pmReview) {
+      ui['pm-source'].textContent = pmReview.source;
+      ui['pm-policy-version'].textContent = pmReview.policyRevision.slice(0, 8);
+      ui['pm-spacing-label'].textContent = pmReview.comparison ? frameEditor.spacing[frameEditor.baseline] + 'px → ' +
+        frameEditor.spacing[pmReview.comparison] + 'px' : '';
+      ui['pm-compare-title'].parentElement.hidden = !pmReview.comparison;
+    }
     if (snapshot.projects?.length) {
       const select = ui['project-select'];
       const active = snapshot.projects.find(item => item.id === snapshot.activeProject);

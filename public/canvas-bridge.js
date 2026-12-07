@@ -42,6 +42,7 @@
   let overview = !compact.matches;
   let focusRequest = 0;
   let preview;
+  let activeExample;
   let draftTags = {};
   let workTarget;
   let references = new Set();
@@ -94,6 +95,7 @@
   }
 
   byId('screens-heading').textContent = '화면';
+  const navigationPane = byId('canvas-navigation');
   const navigation = byId('canvas-screens');
   const filters = document.createElement('div');
   filters.className = 'screen-filters';
@@ -192,8 +194,9 @@
     refreshSelection();
   }
 
-  function closeNavigation() {
-    if (layout.dataset.panel === 'screens') byId('canvas-screen-toggle').click();
+  function setNavigation(open) {
+    layout.toggleAttribute('data-screens-open', open);
+    notify('board:screens', { open });
   }
 
   function statusFor(frame) {
@@ -229,7 +232,8 @@
 
   function select(id, fit = false) {
     if (!frames.has(id)) return;
-    closeNavigation();
+    if ((preview?.editing || preview?.designView || preview?.pmMode) && preview.frameId !== id) closePreview();
+    if (layout.hasAttribute('data-screens-open')) setNavigation(false);
     selected = id;
     overview = false;
     refreshSelection();
@@ -240,6 +244,7 @@
 
   function endPreview() {
     if (!preview) return;
+    if (preview.areaPoint) notify('board:area-closed', { frameId: preview.frameId });
     preview.frame.remove();
     preview.image.hidden = false;
     preview.hit.hidden = false;
@@ -248,34 +253,87 @@
     preview = undefined;
   }
 
-  function startReview(run, sample) {
-    const node = nodes.get(run?.frameId);
-    if (!node || !/^[a-f0-9]{48}$/.test(run.token) || run.frame !== projectPath + '/frame?run=' + run.token) return;
+  function closePreview() {
+    if (!preview) return;
+    const { designView, editing, pmMode, token, frameId, designRevision } = preview;
     endPreview();
+    if (editing) notify('board:edit-closed', { frameId, designRevision });
+    else if (designView) notify('board:design');
+    else if (pmMode) notify('board:pm-close', { frameId, mode: pmMode });
+    else notify('board:closed-run', { token });
+  }
+
+  function closePreviewFromControl() {
+    const returnToInspect = preview?.returnToInspect;
+    const frameId = preview?.frameId;
+    closePreview();
+    if (returnToInspect && frameId === selected) openPmPilot(frameId, 'inspect');
+  }
+
+  function mountPreview(frameId, src, title, closeLabel, initialStatus) {
+    const node = nodes.get(frameId);
+    closePreview();
     world.querySelector('.canvas-artboard[data-live] .inline-actions > button:last-child')?.click();
     const media = node.querySelector('.artboard-preview');
     const image = media.querySelector('img');
     const hit = media.querySelector('.frame-hit');
     const controls = node.querySelector('.inline-controls');
     const frame = document.createElement('iframe');
-    const close = makeButton('실행 닫기', () => {
-      endPreview();
-      notify('board:closed-run', { token: run.token });
-    });
+    const close = makeButton(closeLabel, closePreviewFromControl);
     const status = document.createElement('span');
-    status.textContent = '검수 문장 «' + sample + '»을 보내고 응답 완료를 누르세요.';
+    status.textContent = initialStatus;
     controls.append(status, close);
     frame.className = 'inline-frame';
-    frame.title = frames.get(run.frameId).title + ' · 승인 정책 검수';
+    frame.title = frames.get(frameId).title + ' · ' + title;
     frame.setAttribute('sandbox', 'allow-scripts allow-forms');
-    frame.src = run.frame;
+    frame.src = src;
     image.hidden = true;
     hit.hidden = true;
     node.dataset.live = 'true';
     media.append(frame);
-    preview = { ...run, frame, node, image, hit, controls, status };
-    select(run.frameId);
-    focus(run.frameId, true);
+    preview = { frameId, frame, node, image, hit, controls, status };
+    select(frameId);
+    focus(frameId, true);
+    return preview;
+  }
+
+  function startReview(run, sample) {
+    if (!nodes.has(run?.frameId) || !/^[a-f0-9]{48}$/.test(run.token) || run.frame !== projectPath + '/frame?run=' + run.token) return;
+    const result = mountPreview(run.frameId, run.frame, '승인 정책 검수', '실행 닫기',
+      '검수 문장 «' + sample + '»을 보내고 응답 완료를 누르세요.');
+    result.token = run.token;
+  }
+
+  function startEdit(frameId, designRevision, preselected) {
+    if (!nodes.has(frameId) || !/^[a-f0-9]{64}$/.test(designRevision)) return;
+    const query = new URLSearchParams({ edit: frameId, design: designRevision });
+    if (preselected) query.set('selected', preselected);
+    const returnToInspect = preview?.pmMode === 'inspect' || preview?.returnToInspect;
+    const result = mountPreview(frameId, projectPath + '/frame?' + query,
+      '화면 수정 시안', '수정 닫기',
+      '등록된 컴포넌트를 불러오는 중입니다.');
+    result.editing = true;
+    result.designRevision = designRevision;
+    result.returnToInspect = returnToInspect;
+  }
+
+  function showDesign(frameId, designRevision) {
+    if (!nodes.has(frameId) || !/^[a-f0-9]{64}$/.test(designRevision)) return;
+    const query = new URLSearchParams({ edit: frameId, design: designRevision, view: 'design' });
+    const result = mountPreview(frameId, projectPath + '/frame?' + query,
+      'AI 수정 시안', '시안 닫기', '화면 시안을 불러오는 중입니다.');
+    result.designView = true;
+    notify('board:design', { frameId, designRevision });
+  }
+
+  function openPmPilot(frameId, mode) {
+    if (frameId !== 'layout' || !nodes.has(frameId) || !['send', 'no-reply', 'compare', 'inspect'].includes(mode)) return;
+    const comparison = mode === 'compare';
+    const title = mode === 'inspect' ? 'HTML 화면' : comparison ? '입력창 여백 비교' : '메시지 전송 검토';
+    const result = mountPreview(frameId, projectPath + '/frame?pm=' + mode, title, '닫기',
+      mode === 'inspect' ? '클릭해서 HTML 영역을 선택하세요.' : '검토 화면을 불러오는 중입니다.');
+    result.pmMode = mode;
+    if (mode !== 'inspect') notify('board:pm-open', { frameId, mode });
   }
 
   function startOriginal(id, scenarioId) {
@@ -284,19 +342,30 @@
       item.scenarios.some(scenario => scenario.frameId === id && scenario.id === scenarioId));
     const node = nodes.get(id);
     if (!rule || !node) return;
-    if (preview) {
-      notify('board:closed-run', { token: preview.token });
-      endPreview();
-    }
+    closePreview();
     node.parentElement.querySelector(`[data-policy-id="${CSS.escape(rule.id)}"]`)?.click();
     legacyInspector.querySelector(`[data-scenario-id="${CSS.escape(scenarioId)}"]`)?.click();
     select(id);
+    if (node.dataset.run) {
+      activeExample = id;
+      notify('board:example', { frameId: id, scenario: scenarioId });
+    }
   }
 
-  function requestNavigation() {
-    if (!compact.matches) return;
-    byId('canvas-screen-toggle').click();
-    notify('board:screens', { open: layout.dataset.panel === 'screens' });
+  new MutationObserver(() => {
+    if (!activeExample || nodes.get(activeExample)?.dataset.run) return;
+    activeExample = undefined;
+    notify('board:example');
+  }).observe(world, { subtree: true, attributes: true, attributeFilter: ['data-run'] });
+
+  function areaPosition() {
+    const { x, y } = preview.areaPoint;
+    const box = preview.frame.getBoundingClientRect();
+    return { x: box.left + x * box.width, y: box.top + y * box.height };
+  }
+
+  function publishAreaPosition() {
+    if (preview?.areaPoint) notify('board:area-position', { frameId: preview.frameId, point: areaPosition() });
   }
 
   function publish() {
@@ -374,8 +443,13 @@
     if (!entry) return;
     event.stopPropagation();
     select(entry.dataset.choiceKey, true);
-    notify('board:screens', { open: false });
   }, true);
+  document.addEventListener('pointerdown', event => {
+    if (layout.hasAttribute('data-screens-open') && !navigationPane.contains(event.target)) setNavigation(false);
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && layout.hasAttribute('data-screens-open')) setNavigation(false);
+  });
 
   new MutationObserver(refreshSelection).observe(navigation, { childList: true, subtree: true });
   new MutationObserver(() => notify('board:zoom', { value: zoom.value })).observe(zoom, { childList: true, subtree: true, characterData: true });
@@ -399,10 +473,45 @@
   });
 
   addEventListener('message', event => {
-    if (preview && event.source === preview.frame.contentWindow && event.origin === 'null' &&
-        event.data?.type === 'policy-canvas:pass' && event.data.token === preview.token) {
-      preview.status.textContent = '질문과 최종 답변이 같은 대화에 표시됐습니다.';
-      notify('board:pass', { token: preview.token });
+    if (preview && event.source === preview.frame.contentWindow && event.origin === 'null') {
+      if (event.data?.type === 'policy-canvas:area') {
+        if (preview.pmMode !== 'inspect' && !preview.editing) return;
+        const { anchor, section, label, point } = event.data;
+        preview.areaPoint = [point?.x, point?.y].every(value => Number.isFinite(value) && value >= 0 && value <= 1)
+          ? point : { x: .5, y: .5 };
+        notify('board:area', { frameId: preview.frameId, anchor, section, label, point: areaPosition() });
+      } else if (preview.pmMode) {
+        const { type, step, version } = event.data ?? {};
+        const comparison = preview.pmMode === 'compare';
+        if (comparison && type === 'policy-canvas:pm-compared' && ['before', 'after'].includes(version)) {
+          preview.status.textContent = version === 'after' ? '비교용 시안' : '현재 기준 화면';
+          notify('board:pm-compared', { frameId: preview.frameId, version });
+          return;
+        }
+        const status = comparison
+          ? { 'policy-canvas:edit-ready': 'ready', 'policy-canvas:edit-unavailable': 'unavailable' }[type]
+          : type === 'policy-canvas:pm-step' ? step : undefined;
+        if (!['ready', 'unavailable', 'sent', 'answered', 'missing'].includes(status)) return;
+        preview.status.textContent = status === 'unavailable' ? '검토 화면을 불러오지 못했습니다.' :
+          comparison ? '현재 기준 화면' : '메시지 전송 검토';
+        notify('board:pm-step', { frameId: preview.frameId, mode: preview.pmMode, step: status });
+      } else if (preview.designView && event.data?.type === 'policy-canvas:edit-ready') {
+        preview.status.textContent = 'AI 수정 시안';
+      } else if (preview.designView && event.data?.type === 'policy-canvas:edit-unavailable') {
+        closePreview();
+        notify('board:design-unavailable');
+      } else if (preview.editing && event.data?.type === 'policy-canvas:edit-ready') {
+        preview.status.textContent = '수정할 컴포넌트를 선택하세요.';
+      } else if (preview.editing && event.data?.type === 'policy-canvas:edit-selected') {
+        preview.status.textContent = '등록 컴포넌트 선택됨';
+        notify('board:edit-selected', { frameId: preview.frameId, designRevision: preview.designRevision, component: event.data.component });
+      } else if (preview.editing && event.data?.type === 'policy-canvas:edit-unavailable') {
+        notify('board:edit-unavailable', { frameId: preview.frameId, designRevision: preview.designRevision });
+        closePreviewFromControl();
+      } else if (!preview.editing && event.data?.type === 'policy-canvas:pass' && event.data.token === preview.token) {
+        preview.status.textContent = '질문과 최종 답변이 같은 대화에 표시됐습니다.';
+        notify('board:pass', { token: preview.token });
+      }
       return;
     }
     if (event.source !== parent || event.origin !== location.origin) return;
@@ -413,9 +522,36 @@
       case 'workspace:show-screen': select(action.id, true); break;
       case 'workspace:all': overviewMode(); break;
       case 'workspace:zoom': byId(action.increment > 0 ? 'canvas-zoom-in' : 'canvas-zoom-out')?.click(); break;
-      case 'workspace:screens': requestNavigation(); break;
+      case 'workspace:screens': setNavigation(!layout.hasAttribute('data-screens-open')); break;
       case 'workspace:example': startOriginal(action.id, action.scenario); break;
+      case 'workspace:example-close':
+        if (action.id === activeExample) nodes.get(action.id)?.querySelector('.inline-actions > button:last-child')?.click();
+        break;
+      case 'workspace:design-open': showDesign(action.id, action.designRevision); break;
+      case 'workspace:design-close':
+        if (preview?.designView && preview.frameId === action.id) closePreview();
+        break;
+      case 'workspace:pm-open': openPmPilot(action.id, action.mode); break;
+      case 'workspace:pm-close':
+        if (preview?.pmMode) closePreview();
+        break;
+      case 'workspace:pm-compare':
+        if (preview?.pmMode === 'compare' && ['before', 'after'].includes(action.version)) {
+          preview.frame.contentWindow?.postMessage({ type: 'policy-canvas:edit-spacing', spacing: action.spacing }, '*');
+        }
+        break;
       case 'workspace:run': startReview(action.run, action.sample); break;
+      case 'workspace:edit-open': startEdit(action.frameId, action.designRevision, action.preselected); break;
+      case 'workspace:area-clear':
+        if (preview) preview.areaPoint = undefined;
+        preview?.frame.contentWindow?.postMessage({ type: 'policy-canvas:area-clear' }, '*');
+        break;
+      case 'workspace:edit-close': if (preview?.editing) closePreviewFromControl(); break;
+      case 'workspace:edit-spacing':
+        if (preview?.editing && preview.frameId === action.frameId && preview.designRevision === action.designRevision) {
+          preview.frame.contentWindow?.postMessage({ type: 'policy-canvas:edit-spacing', spacing: action.spacing }, '*');
+        }
+        break;
       case 'workspace:state': draftTags = action.tags; refreshTags(); refreshSelection(); break;
       case 'workspace:context':
         workTarget = action.target;
@@ -425,10 +561,14 @@
     }
   });
   showImage(nodes.get(selected));
-  new MutationObserver(updateImages).observe(world, { attributes: true, attributeFilter: ['style'] });
+  new MutationObserver(() => {
+    updateImages();
+    publishAreaPosition();
+  }).observe(world, { subtree: true, attributes: true, attributeFilter: ['style'] });
   new ResizeObserver(() => {
     if (firstVisible && !overview) focus(selected, true);
     updateImages();
+    publishAreaPosition();
   }).observe(viewport);
   refreshTags();
   setup();

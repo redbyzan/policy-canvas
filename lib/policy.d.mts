@@ -10,6 +10,7 @@ export interface Frame {
   commit?: string;
   artifact?: string;
   capture?: boolean;
+  component?: string;
   policyIds: string[];
 }
 
@@ -39,6 +40,8 @@ export interface Project {
   canvas?: { board: string; demo?: string };
   contract?: typeof contract;
   inventory?: ProjectInventory;
+  components?: { title: string; catalog: string; frames: string[] }[];
+  designEdit?: unknown;
 }
 
 export interface PolicySource {
@@ -69,13 +72,21 @@ export interface Draft {
   base?: PolicySource;
 }
 
+export interface Attachment {
+  name: string;
+  kind: 'image' | 'document';
+  previewId?: string;
+}
+
 export interface Message {
   role: 'user' | 'assistant';
   text: string;
+  createdAt?: string;
   model?: string;
   recommendedPolicyId?: string | null;
   draftReady?: boolean;
   followUp?: string;
+  attachments?: Attachment[];
 }
 
 export const contract: { component: string; token: string; interaction: string };

@@ -67,9 +67,9 @@ app.use(async (req, res) => {
     }
     const record = settings.prepareChange(projectSettings, body.field, body.value);
     let runtime;
-    if (body.field === 'build') {
-      if (handlers.get(projectSettings)?.isBusy()) throw new HttpError(409, '정책 작업이 끝난 뒤 화면 빌드를 바꿔 주세요.');
-      runtime = instantiate(settings.location(record), true);
+    if (body.field === 'build' || body.field === 'design') {
+      if (handlers.get(projectSettings)?.isBusy()) throw new HttpError(409, '작업이 끝난 뒤 화면 빌드 또는 디자인 시스템을 바꿔 주세요.');
+      runtime = instantiate(settings.location(record), body.field === 'build');
     }
     settings.save(record);
     if (runtime) handlers.set(projectSettings, runtime);

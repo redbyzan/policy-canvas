@@ -19,6 +19,7 @@ interface Build extends Source {
 interface Design extends Source {
   version: string;
   file: string;
+  editContract?: string;
 }
 
 interface Settings extends ProjectEntry {
@@ -99,7 +100,11 @@ export function openProjectSettings(seed: ProjectLocation[], stateDirectory: str
     const build = buildOf(record);
     const projectRoot = record.build ? (build ? resolve(dirname(sourcePath), build.directory) : null)
       : originalDirectories.get(record.id) ?? null;
+    const design = designList.find(item => item.id === record.design && visible(item, record.id));
     return { id: record.id, name: record.name, repository: record.repository, projectRoot,
+      ...(record.design ? { design: { id: record.design, label: design?.label ?? '등록 디자인 시스템',
+        source: design?.source ?? '', version: design?.version ?? '', file: design ? resolve(dirname(sourcePath), design.file) : '',
+        editContract: design?.editContract ? resolve(dirname(sourcePath), design.editContract) : undefined } } : {}),
       stateDirectory: originalStates.get(record.id) ?? resolve(stateDirectory, 'projects', record.id) };
   }
 
@@ -145,6 +150,10 @@ export function openProjectSettings(seed: ProjectLocation[], stateDirectory: str
           const file = resolve(dirname(sourcePath), design.file);
           const stat = statSync(file);
           if (!stat.isFile() || stat.size > 256_000 || !readFileSync(file, 'utf8').trim()) throw new Error();
+          if (design.editContract) {
+            const rule = statSync(resolve(dirname(sourcePath), design.editContract));
+            if (!rule.isFile() || rule.size > 256_000) throw new Error();
+          }
         } catch {
           throw new HttpError(422, '디자인 시스템 원본 파일을 읽을 수 없습니다.');
         }
