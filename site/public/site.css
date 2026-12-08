@@ -31,7 +31,7 @@ a { color: inherit; text-underline-offset: 4px; }
 img { display: block; max-width: 100%; height: auto; }
 button { font: inherit; color: inherit; cursor: pointer; }
 h1, h2, h3, p, pre, figure { margin: 0; }
-h1, h2, h3 { line-height: 1.16; letter-spacing: -.045em; text-wrap: balance; }
+h1, h2, h3 { line-height: 1.2; letter-spacing: -.035em; text-wrap: balance; }
 .wrap { width: min(1280px, calc(100% - 96px)); margin-inline: auto; }
 .sr-only, .skip:not(:focus) {
   position: absolute;
@@ -65,7 +65,7 @@ h1, h2, h3 { line-height: 1.16; letter-spacing: -.045em; text-wrap: balance; }
   gap: clamp(28px, 4vw, 64px);
   padding-block: clamp(42px, 7vw, 105px);
 }
-.hero h1 { font-size: clamp(3rem, 4.05vw, 4.3rem); font-weight: 760; }
+.hero h1 { font-size: clamp(2.125rem, 3.125vw, 3rem); font-weight: 760; }
 .hero-copy p { color: var(--muted); margin-block: 23px 28px; max-width: 32ch; font-size: 1.08rem; }
 .actions { display: flex; gap: 9px; flex-wrap: wrap; }
 .actions a {
@@ -107,7 +107,7 @@ h1, h2, h3 { line-height: 1.16; letter-spacing: -.045em; text-wrap: balance; }
   gap: clamp(28px, 4vw, 64px);
   padding-block: clamp(54px, 7vw, 100px);
 }
-.workflow h2, .install h2 { font-size: clamp(2rem, 3.3vw, 3.45rem); font-weight: 740; }
+.workflow h2, .install h2 { font-size: clamp(1.625rem, 2.45vw, 2.375rem); font-weight: 740; }
 .workflow-overview p, .install-layout > div:first-child > p { max-width: 36ch; color: var(--muted); margin: 16px 0 22px; }
 .stages { display: grid; max-width: 330px; border-top: 1px solid var(--line); }
 .stages button {
@@ -127,7 +127,7 @@ h1, h2, h3 { line-height: 1.16; letter-spacing: -.045em; text-wrap: balance; }
 .stages button[aria-selected="true"] { box-shadow: inset 3px 0 var(--accent); background: var(--selected); }
 .examples { display: grid; align-items: start; gap: 18px; }
 .example { padding: clamp(17px, 3vw, 35px); border: 1px solid var(--line); border-radius: 11px; background: var(--panel); }
-.example h3 { font-size: clamp(1.31rem, 2.1vw, 2.1rem); }
+.example h3 { font-size: clamp(1.1875rem, 1.75vw, 1.625rem); }
 .example p { color: var(--muted); margin-block: 10px 19px; }
 .example pre { margin-bottom: 15px; }
 pre {
@@ -169,13 +169,13 @@ details p { margin: 0; }
 @media (max-width: 1000px) {
   .wrap { width: calc(100% - 56px); }
   .hero-layout { min-height: 490px; }
-  .hero h1 { font-size: clamp(2.35rem, 5vw, 3.55rem); }
+  .hero h1 { font-size: clamp(2rem, 4vw, 2.5rem); }
 }
 @media (max-width: 760px) {
   .wrap { width: calc(100% - 40px); }
   .hero-layout, .workflow, .install-layout { grid-template-columns: minmax(0, 1fr); }
   .hero-layout { min-height: unset; gap: 30px; padding-block: 44px 37px; }
-  .hero h1 { font-size: clamp(2.45rem, 8vw, 3.55rem); }
+  .hero h1 { font-size: clamp(1.875rem, 7.5vw, 2.375rem); }
   .hero-copy p { margin-block: 16px 19px; font-size: 1rem; }
   .product figcaption { font-size: .73rem; }
   .workflow, .install-layout { padding-block: 48px; gap: 23px; }
