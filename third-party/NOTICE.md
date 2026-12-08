@@ -16,3 +16,8 @@ Relevant attribution from the upstream NOTICE:
 Policy Canvas changes the implementation to use one local, ephemeral
 structured policy turn with a dedicated permission profile. Apache License
 2.0 is included in [ieumoffice-Apache-2.0.txt](ieumoffice-Apache-2.0.txt).
+
+## React, React DOM, and Scheduler
+
+The web application bundle includes React, React DOM, and Scheduler.
+Their shared [MIT license and copyright notice](react-MIT.txt) is included here.

@@ -1,7 +1,16 @@
 {
-  "name": "policy-canvas",
+  "name": "@redbyzan/policy-canvas",
   "version": "0.1.0",
-  "private": true,
+  "description": "Review project policies, approve Gherkin, and verify running product behavior.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/redbyzan/policy-canvas.git"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "type": "module",
   "workspaces": [
     "apps/*",
@@ -25,6 +34,7 @@
     "packages/contracts/review.mjs",
     "pilot/pm-review.feature",
     "third-party/",
+    "NOTICE",
     "README.md"
   ],
   "scripts": {
