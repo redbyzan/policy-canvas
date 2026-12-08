@@ -35,7 +35,8 @@
     "pilot/pm-review.feature",
     "third-party/",
     "NOTICE",
-    "README.md"
+    "README.md",
+    "README.en.md"
   ],
   "scripts": {
     "build": "npm run build --workspaces --if-present",
