@@ -14,7 +14,18 @@ type Json = Record<string, unknown>;
 type Verify = () => void;
 type GitHubRequest = (path: string, body?: Json, paginate?: boolean) => Promise<unknown>;
 const reservedBranch = 'codex/canvas-handoff/';
-const fileNames = ['policy.feature', 'prototype.html', 'manifest.json'] as const;
+// Typed artifact sets: a screen-policy handoff carries the offline prototype, an
+// operation-policy handoff carries the verified contract and server-side review.
+const artifactSets = [
+  ['policy.feature', 'prototype.html', 'manifest.json'],
+  ['policy.feature', 'contract.json', 'review.json', 'manifest.json'],
+];
+function artifactSet(files: HandoffInput['files']): readonly string[] {
+  const names = Object.keys(files).sort();
+  const set = artifactSets.find(names2 => [...names2].sort().join('\0') === names.join('\0'));
+  if (!set) failure('전달할 파일의 형식과 크기를 확인해 주세요.');
+  return set;
+}
 const idPattern = /^[0-9a-f]{64}$/;
 const shaPattern = /^[0-9a-f]{40}$/;
 const retryDelayMs = 120_000;
@@ -95,6 +106,7 @@ async function existingRef(request: GitHubRequest, base: string, ref: string) {
   }
 }
 async function verifyFiles(request: GitHubRequest, base: string, path: string, commit: string, files: HandoffInput['files']) {
+  const fileNames = artifactSet(files);
   const entries = await request(base + '/contents/' + path + '?ref=' + commit);
   if (!Array.isArray(entries) || entries.length !== fileNames.length ||
       !fileNames.every(name => entries.some(entry =>
@@ -104,6 +116,7 @@ async function verifyFiles(request: GitHubRequest, base: string, path: string, c
 }
 async function getOrUpload(request: GitHubRequest, base: string, path: string, input: HandoffInput, defaultBranch: string, verify: Verify) {
   const ref = reservedBranch + input.id;
+  const fileNames = artifactSet(input.files);
   let commit = await existingRef(request, base, ref);
   if (!commit) {
     const parent = validSha(object(object(await request(base + '/git/ref/heads/' + encodeURIComponent(defaultBranch))).object).sha);
@@ -172,9 +185,8 @@ async function reserveIssueAttempt(directory: string, id: string, commit: string
 }
 
 export async function publishHandoff(input: HandoffInput, stateDirectory: string, verify: Verify, request: GitHubRequest = gh) {
-  if (!idPattern.test(input.id) || Object.keys(input.files).length !== fileNames.length ||
-      fileNames.some(name => typeof input.files[name] !== 'string' || !input.files[name] ||
-        Buffer.byteLength(input.files[name]) > 24 * 1024 * 1024)) {
+  if (!idPattern.test(input.id) || !artifactSet(input.files).every(name => typeof input.files[name] === 'string' && input.files[name] &&
+        Buffer.byteLength(input.files[name]!) <= 24 * 1024 * 1024)) {
     failure('전달할 파일의 형식과 크기를 확인해 주세요.');
   }
   verify();
@@ -205,7 +217,7 @@ export async function publishHandoff(input: HandoffInput, stateDirectory: string
   const finished = await completedIssue(completed, commit);
   if (finished) return receipt({ number: finished });
   const { journal, retrying } = await reserveIssueAttempt(directory, input.id, commit);
-  const links = fileNames.map(name => '- [' + name + '](' + root + '/blob/' + commit + '/' + path + '/' + name + ')');
+  const links = artifactSet(input.files).map(name => '- [' + name + '](' + root + '/blob/' + commit + '/' + path + '/' + name + ')');
   let started = false;
   try {
     verify();

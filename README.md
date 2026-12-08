@@ -123,6 +123,30 @@ Contents 쓰기와 Issues 쓰기 권한이 필요하다. 캔버스는 로컬 `gh
 
 서버는 모델이 반환한 토큰을 프로젝트의 허용 목록과 대조합니다. 실행 프레임은 선택자가 유일한 요소를 가리키는지와 실제 토큰 및 원본 속성값을 확인합니다. 편집 규칙을 갱신한 뒤 설정을 저장하면 새 기준이 적용됩니다. 영역별 시안은 원본 화면 빌드와 디자인 규칙에 연결해 저장합니다.
 
+## 화면 없는 도구·API 정책
+
+프로젝트의 **도구·API**에서 대상별로 Gherkin 초안을 저장하고, 원문과 기대 계약을 확인한 뒤 승인합니다. **검수 실행**에서 실제 응답과 기대 계약을 확인합니다. 통과한 버전은 **개발 요청**에서 승인 원문, 계약, 검수 기록과 그 파일들의 지문을 비공개 GitHub 이슈로 전달합니다. 보내기 직전에 같은 검수기를 한 번 더 실행해 제품 리비전과 응답이 바뀌었는지 확인합니다.
+
+설치한 프로젝트에서는 운영자가 `.policy-canvas/operations.local.json`에 도구·API를 등록합니다. 소스에서 서버를 직접 실행할 때는 `POLICY_CANVAS_OPERATION_REGISTRY`에 같은 파일을 지정합니다. 프로젝트별 설정이며 브라우저에서는 등록된 대상만 선택합니다.
+
+```json
+{
+  "unad-agent": [{
+    "id": "health",
+    "policyId": "example.health",
+    "title": "서비스 상태 조회",
+    "protocol": "http",
+    "operation": "GET /healthz",
+    "directory": "/absolute/path/to/developer-checkout",
+    "script": "policy:probe:health",
+    "feature": "Feature: Health\n  Scenario: Read status\n    Then the service is healthy\n",
+    "expected": { "status": 200 }
+  }]
+}
+```
+
+로컬 등록부는 프로젝트의 신뢰된 npm 스크립트만 가리킵니다. 검수기는 합성 인증과 서명되지 않은 응답 데이터처럼 외부 전송 가능한 관측값만 모아 표준 출력에 `{ "revision": "<40자리 Git SHA>", "observed": { "status": 200 } }`를 하나 출력합니다. 브라우저 입력은 스크립트 인자나 인증에 전달되지 않습니다. 기존 설치에 등록부를 처음 추가할 때는 `.policy-canvas/.gitignore`에 `operations.local.json`을 추가하세요.
+
 ## 화면 중심 시범 흐름
 
 1. 캔버스나 상단 **화면 목록**에서 화면을 선택하면 오른쪽에 연결된 정책과 실행 시나리오가 표시됩니다. 태블릿에서 검토 패널을 열려면 상단의 **화면 검토**를 누릅니다.

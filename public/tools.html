@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>도구·API | 정책 캔버스</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/projects.css">
+  <link rel="stylesheet" href="/tools.css">
+  <script src="/tools.js" type="module"></script>
+</head>
+<body class="project-page">
+  <header class="top">
+    <a class="identity" href="/"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>정책 캔버스</a>
+    <nav class="tools-nav" aria-label="프로젝트 탐색">
+      <a class="project-link" href="/projects">프로젝트 목록</a>
+      <a class="project-link" href="./">화면 캔버스</a>
+      <a class="project-link" href="tools" aria-current="page">도구·API</a>
+    </nav>
+  </header>
+  <main class="project-content tools-content">
+    <div class="project-heading">
+      <div><p class="tools-context" id="tools-title"></p><h1>도구·API 정책</h1></div>
+    </div>
+    <p class="tools-context" id="tools-empty">이 프로젝트에 등록된 도구·API가 없습니다.</p>
+    <p class="tools-status" id="operation-status" role="status"></p>
+    <div class="tools-layout">
+      <ul class="tools-list" id="operation-list" aria-label="등록된 도구·API"></ul>
+      <article class="project-section tools-work" id="operation-work" aria-labelledby="operation-heading" hidden>
+        <header class="project-heading">
+          <div><h2 id="operation-heading"></h2><p class="tools-context" id="operation-target"></p></div>
+          <span class="tools-context" id="operation-stage"></span>
+        </header>
+        <section class="tools-step">
+          <label for="operation-source">Gherkin 원문</label>
+          <textarea class="tools-source" id="operation-source" rows="12" spellcheck="false"></textarea>
+          <div class="project-actions">
+            <button type="button" class="primary" id="operation-save">초안 저장</button>
+            <button type="button" class="secondary" id="operation-inspect">원문 확인</button>
+            <button type="button" class="primary" id="operation-approve" hidden>이 버전 승인</button>
+          </div>
+        </section>
+        <section class="tools-step" aria-labelledby="verify-heading">
+          <h3 id="verify-heading">실행 검수</h3>
+          <div class="project-actions">
+            <button type="button" class="primary" id="operation-verify">검수 실행</button>
+          </div>
+          <p class="tools-result" id="operation-result" role="status"></p>
+          <div class="tools-comparison">
+            <details><summary>기대 계약</summary><pre id="operation-expected"></pre></details>
+            <details id="operation-observation" hidden><summary>실제 응답</summary><pre id="operation-observed"></pre></details>
+          </div>
+        </section>
+        <section class="tools-step" aria-labelledby="handoff-heading">
+          <h3 id="handoff-heading">개발 요청</h3>
+          <button type="button" class="secondary" id="operation-handoff">보낼 내용 확인</button>
+          <div class="tools-handoff-preview" id="operation-preview" hidden>
+            <p>대상 저장소 <strong id="operation-preview-repo"></strong></p>
+            <p class="tools-context">승인된 Gherkin, 기대 계약, 검수 결과를 이슈에 첨부합니다.</p>
+            <div class="project-actions">
+              <button type="button" class="primary" id="operation-submit">GitHub 이슈 등록</button>
+              <button type="button" class="secondary" id="operation-cancel">닫기</button>
+            </div>
+          </div>
+          <a class="tools-issue" id="operation-issue" target="_blank" rel="noopener noreferrer" hidden></a>
+        </section>
+      </article>
+    </div>
+  </main>
+</body>
+</html>

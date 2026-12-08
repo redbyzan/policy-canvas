@@ -16,9 +16,11 @@ import { screenGallery } from '../../../lib/screen-gallery.mjs';
 import { attachAgentScreens } from '../../../lib/agent-screens.mjs';
 import { composerEditFrame, frameScript, isolatedStorage, pmReviewFrame } from '../../../lib/frame.mjs';
 import { parseScreenSelection } from '../../../lib/screen-selection.mjs';
-import { readWorkspace, type ScreenWork, type Workspace } from './workspace.js';
+import { readWorkspace, type ScreenWork, type Workspace, type OperationWork } from './workspace.js';
 import { defaultProjectId, type ProjectEntry, type ProjectLocation } from './project-registry.js';
 import { inspectHandoffRepository, publishHandoff, type HandoffInput } from './github-handoff.js';
+import { canonicalJson, leaksCredentials, loadOperationRegistry, observeMatches, operationVersion, operationView,
+  parseOperationFeature, projectOperations, runOperationProbe, type OperationEntry } from '../../../lib/operations.mjs';
 
 const publicRoot = fileURLToPath(new URL('../../../public/', import.meta.url));
 const reviewRoot = fileURLToPath(new URL('../../web/dist/', import.meta.url));
@@ -69,6 +71,9 @@ const staticFiles = new Map<string, [file: string, type: string, directory?: str
   ['/settings', ['projects.html', 'text/html']],
   ['/projects.js', ['projects.js', 'text/javascript']],
   ['/projects.css', ['projects.css', 'text/css']],
+  ['/tools', ['tools.html', 'text/html']],
+  ['/tools.js', ['tools.js', 'text/javascript']],
+  ['/tools.css', ['tools.css', 'text/css']],
   ['/review-pilot', ['index.html', 'text/html', reviewRoot]],
   ['/review-pilot-assets/main.js', ['review-pilot-assets/main.js', 'text/javascript', reviewRoot]],
   ['/review-pilot-assets/main.css', ['review-pilot-assets/main.css', 'text/css', reviewRoot]],
@@ -157,6 +162,9 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
   if (asset && !asset.includes('<script>')) throw new HttpError(422, '제품 프레임의 어댑터 위치를 확인해 주세요.');
   const requestKey = randomBytes(24).toString('hex');
   const inspectionKey = randomBytes(32);
+  // Tool/API operations come from the administrator's machine-local trusted
+  // registry file. Nothing registered here can be influenced by requests.
+  const operations = projectOperations(loadOperationRegistry(process.env.POLICY_CANVAS_OPERATION_REGISTRY), id);
   let busy = false;
   let activeDialogue: { id: unknown; frameId: string; controller: AbortController } | undefined;
   let reviewToken: { token: string; digest: string; frameId: string } | null = null;
@@ -169,6 +177,10 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     state = next;
   }
   const screenWork = (id: string): ScreenWork => state.screens[id] ?? { history: [] };
+  const operationWork = (key: string): OperationWork => state.operations?.[key] ?? {};
+  const storeOperation = (key: string, work: OperationWork) => save({
+    ...state, revision: state.revision + 1, operations: { ...(state.operations ?? {}), [key]: work },
+  });
   const executable = (work: Pick<ScreenWork, 'draft'>) => work.draft?.manifest.interaction === contract.interaction;
   function canApprove<T extends Pick<ScreenWork, 'draft'>>(work: T, id: string): work is T & { draft: Draft } {
     const manifest = work.draft?.manifest;
@@ -185,7 +197,9 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
   function currentApproval<T extends Pick<ScreenWork, 'draft' | 'approved'>>(work: T, id: string): work is T & { draft: Draft; approved: NonNullable<T['approved']> } {
     return canApprove(work, id) && work.approved?.digest === work.draft.digest;
   }
-  const storeScreen = (id: string, work: ScreenWork) => save({ revision: state.revision + 1, screens: { ...state.screens, [id]: work } });
+  const storeScreen = (id: string, work: ScreenWork) => save({
+    ...state, revision: state.revision + 1, screens: { ...state.screens, [id]: work },
+  });
   const bundleTokens = pixelTokens([...asset.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map(match => match[1]).join('\n'));
   const selectedDesign = location.design;
   const design = selectedDesign ? { id: selectedDesign.id, label: selectedDesign.label, version: selectedDesign.version } :
@@ -409,6 +423,72 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       build, screen, design, review: { at: review.at, observed: review.observed }, files: Object.keys(input.files) } };
   }
 
+  function operationHandoffPackage(entry: OperationEntry, work: OperationWork) {
+    if (process.env.POLICY_CANVAS_LOCAL_HANDOFF !== '1') reject('프로젝트 로컬 모드에서 개발 요청을 보내 주세요.', 403);
+    const version = work.draft && operationVersion(entry, work.draft.digest);
+    if (!work.draft || !work.approved || work.approved.version !== version) {
+      reject('현재 도구·API의 Gherkin과 기대 계약을 먼저 승인해 주세요.', 409);
+    }
+    if (!work.review || work.review.version !== version) {
+      reject('현재 원문과 기대 결과로 실행 검증을 다시 진행해 주세요.', 409);
+    }
+    const repository = listProjects().find(record => record.id === id)?.repository;
+    if (!repository) reject('프로젝트 설정에서 비공개 GitHub 저장소를 연결해 주세요.', 409);
+    const { source, digest } = work.draft;
+    const observedJson = canonicalJson(work.review.observed);
+    const contract = { formatVersion: 1, policyId: entry.policyId,
+      target: { id: entry.id, protocol: entry.protocol, operation: entry.operation }, expected: entry.expected };
+    if (leaksCredentials(source, observedJson, canonicalJson(contract.expected))) {
+      reject('전달할 정책과 검증 기록에서 로컬 경로 또는 인증정보를 제거해 주세요.');
+    }
+    const files = {
+      'policy.feature': source,
+      'contract.json': JSON.stringify(contract, null, 2) + '\n',
+      'review.json': JSON.stringify({ formatVersion: 1, policyId: entry.policyId, verifiedAt: work.review.at,
+        revision: work.review.revision, observed: work.review.observed }, null, 2) + '\n',
+    };
+    const requestId = hash(JSON.stringify([id, repository.toLowerCase(), entry.policyId, version, work.review.revision, work.review.at]));
+    const manifest = { formatVersion: 1, requestId, project: id, repository, policyId: entry.policyId,
+      policyDigest: digest, approvalVersion: version, approvedAt: work.approved.at, verifiedAt: work.review.at, revision: work.review.revision,
+      files: Object.fromEntries(Object.entries(files).map(([name, content]) => [name, hash(content)])) };
+    const input: HandoffInput = {
+      repository, id: requestId, title: entry.title,
+      issueMarkdown: [
+        '## 승인된 Gherkin',
+        source.trimEnd().split('\n').map(line => '    ' + line).join('\n'),
+        '## 식별된 대상',
+        '`' + entry.id + '` — 프로토콜 `' + entry.protocol + '`, 연산 `' + entry.operation + '`',
+        '## 실행 명령',
+        '개발자 체크아웃에서 `npm run --silent ' + entry.script + '` 를 실행해 확인합니다.',
+        '## 실행 검증',
+        '검증 리비전 `' + work.review.revision + '`에서 기대 계약과 실제 관찰이 서버에서 일치함을 확인했습니다.',
+        '전달 파일은 이 커밋에 고정되어 있습니다.',
+      ].join('\n\n'),
+      files: { ...files, 'manifest.json': JSON.stringify(manifest, null, 2) + '\n' },
+    };
+    return { input, preview: { id: requestId, repository, title: entry.title, policyId: entry.policyId,
+      gherkin: source, target: contract.target, expected: entry.expected, script: entry.script,
+      review: { at: work.review.at, revision: work.review.revision }, files: Object.keys(input.files) } };
+  }
+
+  async function observeOperation(entry: OperationEntry, work: OperationWork) {
+    const clearReview = () => {
+      if (work.review) storeOperation(entry.id, { ...work, review: null });
+    };
+    try {
+      const probe = await runOperationProbe(entry);
+      if (leaksCredentials(canonicalJson(probe.observed))) {
+        reject('검수 결과에 로컬 경로나 인증정보가 포함되어 있습니다.', 409);
+      }
+      const match = observeMatches(probe.observed, entry.expected);
+      if (!match) clearReview();
+      return { ...probe, match };
+    } catch (error) {
+      clearReview();
+      reject(error instanceof Error ? error.message : '등록된 검수기를 실행하지 못했습니다.', 409);
+    }
+  }
+
   async function handoffOperation<T>(action: () => Promise<T>): Promise<T> {
     try { return await action(); }
     catch (error) {
@@ -580,6 +660,16 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         review: draft ? { title: draft.title, source: draft.source, digest: draft.digest, status: 'approved' } : null,
       }));
     }
+    if (req.method === 'GET' && url.pathname === '/api/operations') {
+      return respond(res, 200, { project: { id, name }, requestKey, revision: state.revision,
+        operations: operations.map(entry => {
+          const work = operationWork(entry.id);
+          const version = work.draft && operationVersion(entry, work.draft.digest);
+          const approved = Boolean(version && work.approved?.version === version);
+          const review = approved && work.review?.version === version ? work.review : null;
+          return { ...operationView(entry), work: { draft: work.draft, approved, verified: Boolean(review), review } };
+        }) });
+    }
     if (req.method === 'GET' && url.pathname === '/api/models') {
       return respond(res, 200, await connector.detect(url.searchParams.get('refresh') === '1'));
     }
@@ -603,7 +693,84 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     const frameId = body.frameId ?? 'layout';
     if (!['/api/dialogue', '/api/screen-edit', '/api/draft', '/api/link-policy', '/api/inspect-draft', '/api/approve',
       '/api/export-request', '/api/run', '/api/review', '/api/handoff-review-start', '/api/handoff-review-finish',
-      '/api/handoff-preview', '/api/handoff-submit'].includes(url.pathname)) reject('요청한 동작을 찾지 못했습니다.', 404);
+      '/api/handoff-preview', '/api/handoff-submit', '/api/operation-draft', '/api/operation-inspect',
+      '/api/operation-approve', '/api/operation-verify', '/api/operation-handoff-preview',
+      '/api/operation-handoff-submit'].includes(url.pathname)) reject('요청한 동작을 찾지 못했습니다.', 404);
+    if (url.pathname.startsWith('/api/operation-')) {
+      const operationEntry = (value: unknown): OperationEntry => {
+        if (typeof value !== 'string') reject('도구/API 등록을 확인해 주세요.');
+        const entry = operations.find(operation => operation.id === value);
+        if (!entry) reject('등록된 도구/API를 찾지 못했습니다.', 404);
+        return entry;
+      };
+      const entry = operationEntry(body.operationId);
+      const work = operationWork(entry.id);
+      busy = true;
+      try {
+        if (url.pathname === '/api/operation-draft') {
+          const source = body.source === undefined ? entry.feature : body.source;
+          if (typeof source !== 'string' || !source.trim() || source.length > 20000) reject('정책 원문을 확인해 주세요.');
+          try { parseOperationFeature(source); }
+          catch (error) { reject(error instanceof Error ? error.message : 'Gherkin 시나리오를 확인해 주세요.'); }
+          if (leaksCredentials(source)) reject('정책 원문에서 로컬 경로 또는 인증정보를 제거해 주세요.');
+          const digest = hash(source);
+          if (work.draft?.digest !== digest) {
+            storeOperation(entry.id, { draft: { source, digest }, approved: null, review: null });
+          }
+        } else if (url.pathname === '/api/operation-inspect') {
+          if (!work.draft || body.digest !== work.draft.digest) {
+            reject('현재 도구/API의 Gherkin 원문을 다시 불러와 주세요.', 409);
+          }
+          const until = String(Date.now() + 30 * 60_000);
+          const version = operationVersion(entry, work.draft.digest);
+          return respond(res, 200, { source: work.draft.source,
+            inspection: until + '.' + inspection('operation:' + entry.id + ':' + version, body.digest, until).toString('hex') });
+        } else if (url.pathname === '/api/operation-approve') {
+          const version = work.draft && operationVersion(entry, work.draft.digest);
+          if (!work.draft || !version || body.digest !== work.draft.digest ||
+              !inspected(body, 'operation:' + entry.id + ':' + version)) {
+            reject('이 버전의 Gherkin과 기대 계약을 다시 열어 확인해 주세요.', 409);
+          }
+          if (work.approved?.version !== version) {
+            storeOperation(entry.id, { ...work, review: null,
+              approved: { digest: work.draft.digest, version, at: new Date().toISOString() } });
+          }
+        } else if (url.pathname === '/api/operation-verify') {
+          const version = work.draft && operationVersion(entry, work.draft.digest);
+          if (!work.draft || !version || work.approved?.version !== version) {
+            reject('현재 도구·API의 Gherkin과 기대 계약을 먼저 승인해 주세요.', 409);
+          }
+          const probe = await observeOperation(entry, work);
+          if (probe.match && (work.review?.version !== version || work.review.revision !== probe.revision)) {
+            const { revision, observed } = probe;
+            storeOperation(entry.id, { ...work, review: { version, at: new Date().toISOString(),
+              revision, digest: work.draft.digest, observed } });
+          }
+          return respond(res, 200, probe);
+        } else if (url.pathname === '/api/operation-handoff-preview') {
+          const { input, preview } = operationHandoffPackage(entry, work);
+          await handoffOperation(() => inspectHandoffRepository(input.repository));
+          return respond(res, 200, preview);
+        } else if (url.pathname === '/api/operation-handoff-submit') {
+          const { input } = operationHandoffPackage(entry, work);
+          const verify = () => {
+            const target = listProjects().find(record => record.id === id)?.repository;
+            if (!isCurrent() || target !== input.repository || body.id !== input.id) {
+              reject('작업 내용 또는 대상 저장소가 바뀌었습니다. 개발 요청을 다시 확인해 주세요.', 409);
+            }
+          };
+          verify();
+          const latest = await observeOperation(entry, work);
+          if (!latest.match || latest.revision !== work.review?.revision) {
+            if (latest.match) storeOperation(entry.id, { ...work, review: null });
+            reject('검수 결과 또는 제품 리비전이 바뀌었습니다. 검수를 다시 실행해 주세요.', 409);
+          }
+          const issue = await handoffOperation(() => publishHandoff(input, stateDirectory, verify));
+          return respond(res, 200, issue);
+        }
+        return respond(res, 200, state);
+      } finally { busy = false; }
+    }
     if (typeof frameId !== 'string' || (screens.size ? !screens.has(frameId) : frameId !== 'layout')) {
       reject('캔버스에서 작업할 화면을 선택해 주세요.', 409);
     }

@@ -2219,6 +2219,7 @@ async function start(retry = false) {
   if (!retry) await loadModels().catch(error => notice(error.message, true));
 }
 ui['frame-list'].href = projectUrl('/screens');
+document.getElementById('project-tools').href = projectUrl('/tools');
 document.querySelector('.identity').href = projectUrl('/');
 ui['project-select'].addEventListener('change', event => {
   if (/^[a-z0-9-]{1,64}$/.test(event.target.value)) location.assign('/p/' + event.target.value + '/');
