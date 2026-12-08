@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { OnboardError, buildOnboarding, isOwnedBuild, writeOnboarding } from '../lib/onboard.mjs';
+import { installSkills } from '../lib/skills-install.mjs';
 import { AstBuilder, GherkinClassicTokenMatcher, Parser } from '@cucumber/gherkin';
 import { IdGenerator } from '@cucumber/messages';
 
@@ -92,18 +94,61 @@ function commandInit(options) {
   mkdirSync(configDirectory, { recursive: true });
   const ignore = resolve(safeRepoRelative(configDirectory + '/.gitignore', '제외 목록'));
   const previous = existsSync(ignore) ? readFileSync(ignore, 'utf8') : '';
-  const exclusions = ['state/', 'operations.local.json'].filter(path => !previous.split(/\r?\n/).includes(path));
+  const exclusions = ['state/', 'operations.local.json', 'onboarded/'].filter(path => !previous.split(/\r?\n/).includes(path));
   if (exclusions.length) writeFileSync(ignore, previous + (previous && !previous.endsWith('\n') ? '\n' : '') + exclusions.join('\n') + '\n');
   writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n', { flag: 'wx' });
   process.stdout.write('준비 완료: ' + configPath + '\n');
   process.stdout.write('다음: 정책 시나리오를 scenarioBindings에 연결하고 `policy-canvas check --base <git-ref>` 를 실행하세요.\n');
 }
 
-function commandDev() {
+function commandSkills(args) {
+  if (args[0] !== 'install' || args.length > 1) fail('사용법: policy-canvas skills install');
+  for (const { target, action } of installSkills(realpathSync(process.cwd()))) {
+    process.stdout.write((action === 'same' ? '이미 최신: ' : '설치: ') + target + '/SKILL.md\n');
+  }
+}
+
+function commandOnboard(options) {
+  if (!options.manifest) fail('--manifest <저장소 상대 경로>가 필요합니다.');
+  const root = realpathSync(process.cwd());
+  const built = buildOnboarding(root, safeRepoRelative(options.manifest, '--manifest'));
+  const { directory, created } = writeOnboarding(root, built);
+  const { report } = built;
+  process.stdout.write((created ? '생성: ' : '변경 없음: ') + directory + '\n');
+  process.stdout.write('화면 ' + report.frames + '개 (캡처 ' + report.captured + ', 공백 ' + report.gaps.length + '), 등록 정책 ' + report.policies + '개, 검토 초안 ' + report.proposals + '개\n');
+  for (const gap of report.gaps) process.stdout.write('공백: ' + gap.id + ' — ' + gap.reason + '\n');
+  for (const item of report.unobserved) process.stdout.write('미관찰: ' + item.item + ' — ' + item.reason + '\n');
+  if (report.standardsWithEvidence.length) process.stdout.write('근거 파일이 연결된 표준: ' + report.standardsWithEvidence.join(', ') + '\n');
+  if (report.standardsUnobserved.length) process.stdout.write('증거 없음(미관찰): ' + report.standardsUnobserved.join(', ') + '\n');
+  if (report.unlinkedPolicies.length) process.stdout.write('화면에 연결되지 않은 정책: ' + report.unlinkedPolicies.join(', ') + '\n');
+  if (!existsSync(configPath)) {
+    commandInit({ 'project-build': directory });
+    return;
+  }
+  const before = readFileSync(safeRepoRelative(configDirectory + '/config.json', '설정'), 'utf8');
+  const config = readConfig();
+  if (config.projectBuild === directory) return;
+  if (isOwnedBuild(root, config.projectBuild, built.id)) {
+    const temporary = mkdtempSync(resolve(configDirectory, '.config-'));
+    const path = resolve(temporary, 'config.json');
+    try {
+      writeFileSync(path, JSON.stringify({ ...config, projectBuild: directory }, null, 2) + '\n', { mode: 0o600 });
+      if (readFileSync(configPath, 'utf8') !== before) throw new OnboardError('설정이 변경됐습니다. 새 설정을 확인하고 다시 실행해 주세요.');
+      renameSync(path, configPath);
+    } finally {
+      rmSync(temporary, { recursive: true, force: true });
+    }
+    process.stdout.write('이전 온보딩 빌드에서 새 빌드로 projectBuild를 바꿨습니다. 다른 설정과 이전 폴더는 그대로입니다.\n');
+  } else {
+    process.stdout.write('기존 설정을 유지했습니다. 이 빌드를 보려면: policy-canvas dev --project-build ' + directory + '\n');
+  }
+}
+
+function commandDev(options = {}) {
   const config = readConfig();
   const port = parsePort(config.port);
   const stateDirectory = resolve(safeRepoRelative(configDirectory + '/state', '상태'));
-  const projectBuild = readProjectPath(config.projectBuild);
+  const projectBuild = readProjectPath(options['project-build'] ?? config.projectBuild);
   const projects = resolve(stateDirectory, 'projects.json');
   const sources = resolve(stateDirectory, 'project-sources.json');
   const registry = configDirectory + '/operations.local.json';
@@ -259,8 +304,16 @@ function commandCheck(options) {
   process.stdout.write('정책 확인을 통과했습니다. (' + queue.length + ' 바인딩)\n');
 }
 
-const { command, options } = parseArgs(process.argv.slice(2));
-if (command === 'init') commandInit(options);
-else if (command === 'dev') commandDev();
+const args = process.argv.slice(2);
+if (args[0] === 'skills') {
+  try { commandSkills(args.slice(1)); } catch (error) { if (error instanceof OnboardError) fail(error.message); throw error; }
+  process.exit(0);
+}
+const { command, options } = parseArgs(args);
+if (command === 'onboard') {
+  try { commandOnboard(options); } catch (error) { if (error instanceof OnboardError) fail(error.message); throw error; }
+}
+else if (command === 'init') commandInit(options);
+else if (command === 'dev') commandDev(options);
 else if (command === 'check') commandCheck(options);
-else fail('사용법: policy-canvas <init|dev|check> [옵션]');
+else fail('사용법: policy-canvas <init|dev|check|onboard|skills install> [옵션]');

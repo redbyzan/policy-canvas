@@ -78,7 +78,7 @@ app.use(async (req, res) => {
     return respond(res, 200, settingsView(projectSettings));
   }
   const scoped = /^\/p\/([a-z0-9-]{1,64})(?=\/|$)/.exec(url.pathname);
-  const id = scoped?.[1] ?? defaultProjectId;
+  const id = scoped?.[1] ?? projects[0]?.id ?? defaultProjectId;
   const prefix = scoped?.[0] ?? '';
   const handle = handlers.get(id);
   if (!handle) return respond(res, 404, { error: '연결된 프로젝트를 찾지 못했습니다.' });

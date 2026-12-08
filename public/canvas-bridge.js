@@ -37,8 +37,9 @@
     return button;
   };
   const requestedScreen = new URLSearchParams(location.search).get('screen');
+  const firstCapture = Array.isArray(catalog.proposals) ? catalog.frames.find(frame => frame.capture)?.id : undefined;
   let selected = frames.has(requestedScreen) ? requestedScreen :
-    frames.has('agent-pc-chat') ? 'agent-pc-chat' : frames.keys().next().value;
+    frames.has('agent-pc-chat') ? 'agent-pc-chat' : firstCapture ?? frames.keys().next().value;
   let overview = !compact.matches;
   let focusRequest = 0;
   let preview;
@@ -75,7 +76,13 @@
   async function showFirstFrame(id) {
     const node = nodes.get(id);
     const image = node?.querySelector('img');
-    if (!image) return;
+    if (!image) {
+      if (id === selected && node && frames.get(id)?.gap && !firstVisible) {
+        firstVisible = true;
+        notify('board:visible', { id });
+      }
+      return;
+    }
     showImage(node);
     try {
       await image.decode();

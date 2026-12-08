@@ -29,6 +29,35 @@ const pmReviewSource = readFileSync(new URL('../../../pilot/pm-review.feature', 
 const bridgeBundle = process.env.POLICY_CANVAS_REVIEW_BRIDGE_BUNDLE;
 const reviewBridge = bridgeBundle ? readFileSync(bridgeBundle, 'utf8').replace(/<\/script/gi, '<\\/script') : '';
 
+interface Proposal {
+  id: string;
+  frameId: string;
+  label: '검토 초안';
+  input: Record<'title' | 'scenario' | 'given' | 'when' | 'then', string>;
+  evidence: { path: string; sha256: string }[];
+  source: { commit: string; captureSha256: string | null };
+}
+// Imported suggestions stay outside policies/policyIds: this is the only place they are read.
+function reviewProposals(value: unknown, frames: Map<string, Frame>): Proposal[] {
+  if (value === undefined) return [];
+  const limits = { title: 90, scenario: 100, given: 280, when: 280, then: 280 };
+  const seen = new Set<string>();
+  if (!Array.isArray(value)) throw new Error('검토 초안 형식을 확인해 주세요.');
+  return value.map((item: Proposal) => {
+    const frame = frames.get(item?.frameId);
+    if (!frame || seen.has(item.id) || item.label !== '검토 초안' || !/^[0-9a-f]{40}$/.test(item.source?.commit) ||
+        !Array.isArray(item.evidence) || !item.evidence.length ||
+        Object.entries(limits).some(([key, max]) => typeof item.input?.[key as keyof Proposal['input']] !== 'string' ||
+          !item.input[key as keyof Proposal['input']].trim() || item.input[key as keyof Proposal['input']].length > max)) {
+      throw new Error('검토 초안의 화면 연결과 근거를 확인해 주세요.');
+    }
+    seen.add(item.id);
+    return { id: item.id, frameId: item.frameId, label: item.label, input: item.input,
+      evidence: item.evidence.map(({ path, sha256 }) => ({ path: String(path), sha256: String(sha256) })),
+      source: { commit: item.source.commit, captureSha256: item.source.captureSha256 ?? null } };
+  });
+}
+
 function errorCode(error: unknown) {
   return error instanceof Error && 'code' in error ? error.code : undefined;
 }
@@ -97,6 +126,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
   let screenImages: ReturnType<typeof attachAgentScreens>['images'] = new Map();
   let screens = new Map<string, Frame>();
   let policies = new Map<string, Policy & { digest: string }>();
+  let proposals: Proposal[] = [];
   if (projectRoot) try {
     const loaded: Project = JSON.parse(readFileSync(resolve(projectRoot, 'project.json'), 'utf8'));
     if (strictBuild && (!/^[0-9a-f]{40}$/.test(loaded.commit) || !loaded.canvas || !/^[0-9a-f]{64}$/.test(loaded.artifact))) {
@@ -122,7 +152,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       if (attached.inventory) project = { ...project, name, inventory: attached.inventory };
       const embedded = /<script type="application\/json" id="policy-canvas-data">([^<]*)<\/script>/.exec(board);
       if (!embedded?.[1]) throw new Error('Canvas artboards missing');
-      const catalog: { frames: (Frame & { image?: string })[]; policies: Policy[] } = JSON.parse(embedded[1]);
+      const catalog: { frames: (Frame & { image?: string })[]; policies: Policy[]; proposals?: unknown } = JSON.parse(embedded[1]);
       if (strictBuild && (!board.includes('id="canvas-world"') || !board.includes('id="policy-canvas-viewport"') ||
           !board.includes('</body>') || !catalog.frames.length || new Set(catalog.frames.map(frame => frame.id)).size !== catalog.frames.length ||
           catalog.frames.some(frame => !isReviewFrameId(frame.id) || typeof frame.title !== 'string' || !frame.title.trim() ||
@@ -134,6 +164,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         [id, { id, title, device, surface, notes, imageUrl, width, height, commit, artifact, capture, component, policyIds }]));
       policies = new Map(catalog.policies.map(({ id, title, markdown, status, source, scenarios }) =>
         [id, { id, title, markdown, status, source, scenarios, digest: hash(markdown) }]));
+      proposals = reviewProposals(catalog.proposals, screens);
       const layout = catalog.frames.find(frame => frame.id === 'layout');
       const preview = layout?.imageUrl?.startsWith('/agent-screens/')
         ? screenImages.get(layout.imageUrl.slice('/agent-screens/'.length)) : undefined;
@@ -157,6 +188,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     screenImages = new Map();
     screens = new Map();
     policies = new Map();
+    proposals = [];
     if (errorCode(error) !== 'ENOENT') console.error('제품 프레임 해시를 확인해 주세요.');
   }
   if (asset && !asset.includes('<script>')) throw new HttpError(422, '제품 프레임의 어댑터 위치를 확인해 주세요.');
@@ -653,7 +685,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     }
     if (req.method === 'GET' && url.pathname === '/api/workspace') {
       const projects = listProjects();
-      return respond(res, 200, { state, project, requestKey, frameEditor, frameEditors, areaInspectionFrame, design, handoffEnabled, policies: [...policies.values()],
+      return respond(res, 200, { state, project, requestKey, frameEditor, frameEditors, areaInspectionFrame, design, handoffEnabled, policies: [...policies.values()], proposals,
         activeProject: id, projects, ...(url.searchParams.get('review') === 'pm' ? { pmReview } : {}) });
     }
     if (req.method === 'GET' && url.pathname === '/api/review-pilot') {
