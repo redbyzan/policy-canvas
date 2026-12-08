@@ -91,7 +91,15 @@ function present() {
   source.value = selected.work.draft?.source ?? selected.feature;
   $('operation-expected').textContent = JSON.stringify(selected.expected, null, 2);
   showObservation();
+  if (selected.work.issue) showIssue(selected.work.issue);
   toggleActions();
+}
+
+function showIssue(issue) {
+  const link = $('operation-issue');
+  link.href = issue.url;
+  link.textContent = 'GitHub 이슈 #' + issue.number + ' 열기';
+  link.hidden = false;
 }
 
 function showObservation() {
@@ -165,6 +173,11 @@ action('operation-verify', async () => {
 });
 action('operation-handoff', async () => {
   const preview = await call('handoff-preview');
+  if (preview.issue) {
+    showIssue(preview.issue);
+    setStatus('이 승인에 연결된 개발 요청이 있습니다.');
+    return;
+  }
   $('operation-preview').dataset.id = preview.id;
   $('operation-preview-repo').textContent = preview.repository;
   $('operation-preview').hidden = false;
@@ -172,11 +185,9 @@ action('operation-handoff', async () => {
 $('operation-cancel').addEventListener('click', () => { $('operation-preview').hidden = true; });
 action('operation-submit', async () => {
   const issue = await call('handoff-submit', { id: $('operation-preview').dataset.id });
-  $('operation-preview').hidden = true;
-  const link = $('operation-issue');
-  link.href = issue.url;
-  link.textContent = 'GitHub 이슈 #' + issue.number + ' 열기';
-  link.hidden = false;
+  await refresh();
+  present();
+  showIssue(issue);
   setStatus('개발 요청을 등록했습니다.');
 });
 

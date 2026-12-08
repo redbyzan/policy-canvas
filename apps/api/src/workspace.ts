@@ -33,6 +33,7 @@ export interface OperationWork {
   draft?: { source: string; digest: string };
   approved?: { digest: string; version: string; at: string } | null;
   review?: { version: string; at: string; revision: string; digest: string; observed: unknown } | null;
+  handoff?: { version: string; repository: string; issue: { number: number; url: string; commit: string; folderUrl: string } };
 }
 
 export interface Workspace {

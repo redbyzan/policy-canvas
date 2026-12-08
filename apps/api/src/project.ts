@@ -423,6 +423,10 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       build, screen, design, review: { at: review.at, observed: review.observed }, files: Object.keys(input.files) } };
   }
 
+  function currentOperationIssue(work: OperationWork, repository: string | undefined, version: string | undefined) {
+    return work.handoff?.repository === repository && work.handoff?.version === version ? work.handoff?.issue : undefined;
+  }
+
   function operationHandoffPackage(entry: OperationEntry, work: OperationWork) {
     if (process.env.POLICY_CANVAS_LOCAL_HANDOFF !== '1') reject('프로젝트 로컬 모드에서 개발 요청을 보내 주세요.', 403);
     const version = work.draft && operationVersion(entry, work.draft.digest);
@@ -466,7 +470,8 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       ].join('\n\n'),
       files: { ...files, 'manifest.json': JSON.stringify(manifest, null, 2) + '\n' },
     };
-    return { input, preview: { id: requestId, repository, title: entry.title, policyId: entry.policyId,
+    const issue = currentOperationIssue(work, repository, version);
+    return { input, issue, version, preview: { id: requestId, repository, title: entry.title, policyId: entry.policyId, issue,
       gherkin: source, target: contract.target, expected: entry.expected, script: entry.script,
       review: { at: work.review.at, revision: work.review.revision }, files: Object.keys(input.files) } };
   }
@@ -664,6 +669,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       }));
     }
     if (req.method === 'GET' && url.pathname === '/api/operations') {
+      const repository = listProjects().find(record => record.id === id)?.repository;
       return respond(res, 200, { project: { id, name }, requestKey, revision: state.revision,
         operations: operations.map(entry => {
           const work = operationWork(entry.id);
@@ -671,7 +677,8 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
           const approved = Boolean(version && work.approved?.version === version);
           const connected = work.draft?.source === entry.feature;
           const review = approved && connected && work.review?.version === version ? work.review : null;
-          return { ...operationView(entry), work: { draft: work.draft, approved, connected, verified: Boolean(review), review } };
+          const issue = approved ? currentOperationIssue(work, repository, version) : undefined;
+          return { ...operationView(entry), work: { draft: work.draft, approved, connected, verified: Boolean(review), review, issue } };
         }) });
     }
     if (req.method === 'GET' && url.pathname === '/api/models') {
@@ -752,11 +759,11 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
           }
           return respond(res, 200, probe);
         } else if (url.pathname === '/api/operation-handoff-preview') {
-          const { input, preview } = operationHandoffPackage(entry, work);
-          await handoffOperation(() => inspectHandoffRepository(input.repository));
+          const { input, preview, issue } = operationHandoffPackage(entry, work);
+          if (!issue) await handoffOperation(() => inspectHandoffRepository(input.repository));
           return respond(res, 200, preview);
         } else if (url.pathname === '/api/operation-handoff-submit') {
-          const { input } = operationHandoffPackage(entry, work);
+          const { input, issue: previousIssue, version } = operationHandoffPackage(entry, work);
           const verify = () => {
             const target = listProjects().find(record => record.id === id)?.repository;
             if (!isCurrent() || target !== input.repository || body.id !== input.id) {
@@ -769,7 +776,10 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
             if (latest.match) storeOperation(entry.id, { ...work, review: null });
             reject('검수 결과 또는 제품 리비전이 바뀌었습니다. 검수를 다시 실행해 주세요.', 409);
           }
+          if (previousIssue) return respond(res, 200, previousIssue);
           const issue = await handoffOperation(() => publishHandoff(input, stateDirectory, verify));
+          storeOperation(entry.id, { ...work,
+            handoff: { version, repository: input.repository, issue } });
           return respond(res, 200, issue);
         }
         return respond(res, 200, state);

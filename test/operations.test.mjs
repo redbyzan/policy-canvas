@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import { contract, hash } from '../lib/policy.mjs';
+import { operationVersion } from '../lib/operations.mjs';
 
 const feature = [
   '# language: ko',
@@ -22,7 +23,7 @@ const editedFeature = feature.replace('등록된 도구 ID 목록을 반환한�
 const expected = { tools: [{ name: 'browser_navigate', description: '브라우저를 제어한다' }] };
 const probeRevision = 'e'.repeat(40);
 
-async function withServer(run, { observed = expected, registryExpected = expected, screens = null, registry = null } = {}) {
+async function withServer(run, { observed = expected, registryExpected = expected, screens = null, registry = null, persistedIssue = null } = {}) {
   const state = await mkdtemp(join(tmpdir(), 'policy-canvas-operations-'));
   const project = join(state, 'fixture');
   const probe = join(state, 'unad-agent');
@@ -77,6 +78,20 @@ async function withServer(run, { observed = expected, registryExpected = expecte
         expected: { status: 'ok' }, descriptor: 'HTTP 엔드포인트 GET /healthz 가 200 OK 를 반환한다.' },
     ],
   };
+  if (persistedIssue) {
+    const [entry] = registryFile['unad-agent'];
+    const digest = hash(feature);
+    const version = operationVersion(entry, digest);
+    const at = '2026-12-08T00:00:00.000Z';
+    const operation = {
+      draft: { source: feature, digest },
+      approved: { digest, version, at },
+      review: { version, at, revision: 'd'.repeat(40), digest, observed: expected },
+      handoff: { version, repository: 'thepsyentist/unad-hyunjin', issue: persistedIssue },
+    };
+    await writeFile(join(state, 'workspace.json'), JSON.stringify({ revision: 0, screens: {},
+      operations: { [entry.id]: operation } }));
+  }
   const registryPath = join(state, 'operation-registry.json');
   await writeFile(registryPath, JSON.stringify(registryFile));
   const gh = join(state, 'gh');
@@ -205,6 +220,20 @@ test('HTTP 검수기가 실행되고, 성공 후 결과가 바뀌면 같은 요�
     assert.deepEqual(failed.payload.observed, { status: 'unavailable' });
     assert.equal((await send('operation-handoff-preview', { operationId })).status, 409);
   });
+});
+
+test('같은 승인으로 제품 리비전을 다시 검수한 뒤 기존 이슈를 재사용한다', { timeout: 20000 }, async () => {
+  const issue = { number: 42, url: 'https://github.com/thepsyentist/unad-hyunjin/issues/42',
+    commit: 'a'.repeat(40), folderUrl: 'https://github.com/thepsyentist/unad-hyunjin/tree/' + 'a'.repeat(40) };
+  await withServer(async ({ send }) => {
+    const operationId = 'browser-tools-list';
+    const verified = await send('operation-verify', { operationId });
+    assert.equal(verified.payload.revision, probeRevision);
+    const preview = await send('operation-handoff-preview', { operationId });
+    assert.deepEqual(preview.payload.issue, issue);
+    const sent = await send('operation-handoff-submit', { operationId, id: preview.payload.id });
+    assert.deepEqual(sent.payload, issue);
+  }, { persistedIssue: issue });
 });
 
 test('등록부 형식이 잘못되면 서버가 시작되지 않는다', { timeout: 20000 }, async () => {
