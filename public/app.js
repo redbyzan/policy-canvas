@@ -41,6 +41,7 @@ const referenceFrames = new Map();
 const revisionBases = new Map();
 let state = { revision: 0, screens: {} };
 let project;
+let proposals = [];
 let requestKey;
 let frameEditor;
 let frameEditors = [];
@@ -1001,8 +1002,37 @@ function renderCandidates() {
   ui['link-existing'].disabled = busy || !policy || !targetId;
 }
 
+function renderProposals(id) {
+  const items = proposals.filter(item => item.frameId === id);
+  ui.proposals.hidden = !items.length;
+  ui['proposal-list'].replaceChildren(...items.map(item => {
+    const row = document.createElement('div');
+    const title = document.createElement('strong');
+    title.textContent = '검토 초안 · ' + item.input.title;
+    const meta = document.createElement('p');
+    meta.className = 'screen-notes';
+    meta.textContent = '리비전 ' + item.source.commit.slice(0, 8) + (item.source.captureSha256 ? ' · 캡처 ' + item.source.captureSha256.slice(0, 8) : '') +
+      ' · 근거 ' + item.evidence.map(entry => entry.path).join(', ');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = '편집기로 가져오기';
+    button.disabled = busy || Boolean(work(id).draft) || editingFrame === id;
+    button.title = button.disabled ? '이 화면에 진행 중인 초안이 있어 가져오지 않습니다.' : '';
+    button.addEventListener('click', () => {
+      if (work(id).draft || editingFrame === id) return;
+      for (const field of ui['policy-editor'].querySelectorAll('input')) field.value = item.input[field.name] ?? '';
+      editingFrame = id;
+      openTab('policy');
+      renderWork();
+    });
+    row.append(title, meta, button);
+    return row;
+  }));
+}
+
 function renderPolicy() {
   const id = selected;
+  renderProposals(id);
   const links = framePolicies(id);
   const accepted = activePolicy(id);
   if (accepted) links.push(accepted);
@@ -1123,9 +1153,18 @@ function renderFrame() {
   if (!frame) return;
   updatePanelHeading();
   ui['screen-notes'].textContent = frame.notes;
-  ui['screen-size'].textContent = frame.width + ' × ' + frame.height;
+  ui['screen-size'].textContent = frame.gap ? '캡처 공백 · ' + frame.gap : frame.width + ' × ' + frame.height;
   ui['screen-version'].textContent = (frame.commit || project.commit).slice(0, 9);
   ui['screen-design-system'].textContent = projectDesign ? projectDesign.label + ' · ' + projectDesign.version : '연결된 디자인 시스템 없음';
+  const designFrames = (frame.designRefs ?? []).map(id => frames.get(id)).filter(Boolean);
+  ui['design-links'].hidden = !designFrames.length;
+  ui['design-link-list'].replaceChildren(...designFrames.map(design => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = design.title;
+    button.addEventListener('click', () => boardAction('workspace:show-screen', { id: design.id }));
+    return button;
+  }));
   ui.scenario.replaceChildren(...prototypeScenarios().map(item => new Option(item.title, item.id)));
   renderPm();
   if (conversationActive()) renderHistory();
@@ -2177,6 +2216,7 @@ async function start(retry = false) {
   try {
     const snapshot = await request(pmMode ? '/api/workspace?review=pm' : '/api/workspace');
     ({ state, project, requestKey, frameEditor } = snapshot);
+    proposals = snapshot.proposals ?? [];
     frameEditors = snapshot.frameEditors ?? (frameEditor ? [frameEditor] : []);
     areaInspectionFrame = snapshot.areaInspectionFrame;
     projectDesign = snapshot.design;

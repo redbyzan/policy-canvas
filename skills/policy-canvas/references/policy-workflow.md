@@ -1,0 +1,19 @@
+# Policy workflow
+
+## Connect and review
+
+1. Run `npm exec -- policy-canvas dev` from the configured project root. In the browser, select the project and the exact screen or registered tool/API.
+2. Review the applicable policy ID, Gherkin text, source revision, and related design frames in the policy and screen panels. Link the existing source when it already governs the behavior.
+3. For a new or changed behavior, agree on the condition, action, and observable result. Separate unresolved cases from the draft. Write concrete Gherkin without phrases such as “~수 있다”. An onboarding suggestion opens in the editor as a draft.
+4. Show the exact Gherkin to the person responsible for the policy. Keep the draft pending while it is under review. Use the approval control for the revision the person reviewed and explicitly accepted.
+
+## Verify execution
+
+- For a screen, run its registered prototype scenario and record the actual results alongside the expected Gherkin. For a capture-only frame, verify behavior in the project's own tests or local app and record which environment you exercised.
+- For a tool or API, select the registered operation in **도구·API**, check that its trusted verifier matches the approved feature, and use **검수 실행**. Report observed and expected results and product revision.
+- Keep a failed or unrun test distinct from a passing test. A changed approval or build should be checked against the current revision before handoff.
+
+## Handoff and CI
+
+- Use the development-request download for the available approved policy and evidence. When the project has a verified prototype or operation, an authorized request can be sent through the configured GitHub handoff. Confirm the target repository and the approved revision.
+- For each changed scenario, map `<policy path>::<scenario name>` in `.policy-canvas/config.json` under `scenarioBindings` to an existing npm script. Use `removalBindings` for deleted policy paths. Run `npm exec -- policy-canvas check --base origin/main` with the project's comparison ref. Verify that the bound test exercises the approved behavior.

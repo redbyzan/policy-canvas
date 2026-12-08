@@ -144,6 +144,10 @@
               <h2>디자인 시스템</h2>
               <dl class="specs" id="spec-components"></dl>
             </div>
+            <div class="section" id="design-links" hidden>
+              <h2>연결된 디자인 프레임</h2>
+              <div class="linked-policies" id="design-link-list"></div>
+            </div>
           </details>
         </div>
       </section>
@@ -194,6 +198,11 @@
             <p id="policy-doc-source" class="screen-notes" hidden></p>
             <div id="policy-scenarios" class="policy-scenarios" hidden></div>
             <button type="button" class="secondary" id="revise-policy">이 정책 수정안 작성</button>
+          </div>
+          <div class="section" id="proposals" hidden>
+            <h2>검토 초안</h2>
+            <p class="screen-notes">가져온 제안이며 승인된 정책이 아닙니다. 편집기로 옮긴 뒤 저장·검토·승인하세요.</p>
+            <div id="proposal-list" class="linked-policies"></div>
           </div>
           <details class="section policy-discovery" id="policy-discovery">
             <summary>기존 정책 찾아 연결하기</summary>

@@ -16,6 +16,14 @@ npm exec -- policy-canvas dev
 
 PM은 개발자가 준비한 실행 기기의 브라우저에서 로컬 주소를 엽니다. **정책 → Gherkin 원문 확인 → 이 버전 승인 → 개발 요청 내려받기** 순서로 진행합니다. 다운로드에는 승인한 원문, 지문, 화면 ID, 빌드 커밋, 프로토타입 정보가 들어갑니다. 팀은 다운로드의 `gherkin` 값을 프로젝트 정책 파일에 반영하고 기존 PR에서 검토합니다. 로컬 대화와 승인 작업 상태는 `.policy-canvas/state/`에 저장합니다.
 
+### 정책 캔버스 통합 스킬
+
+프로젝트 루트에서 `npm exec -- policy-canvas skills install`을 실행하면 공통 **policy-canvas** 스킬이 Codex의 `.agents/skills/`와 Claude Code의 `.claude/skills/`에 설치됩니다. Codex에서는 `$policy-canvas`, Claude Code에서는 `/policy-canvas`로 불러옵니다. 같은 스킬에서 초기 화면 등록, Gherkin 검토·승인, 실행 검수, 개발 요청과 CI 연결을 안내합니다. 기존 스킬 파일의 내용이 다르면 설치에서 충돌을 보고합니다.
+
+기존 프로젝트의 첫 설정에는 [온보딩 절차](skills/policy-canvas/references/onboarding.md)를 사용합니다. 에이전트가 정리한 근거와 화면 캡처를 `npm exec -- policy-canvas onboard --manifest policy-canvas.manifest.json`으로 검증·등록합니다. 제품 화면, 디자인 시스템, 토큰과 컴포넌트 미리보기를 캔버스에 열고 화면에서 연결된 디자인 프레임으로 이동합니다. 기존 정책 원문과 검토 초안은 각각 표시합니다. 사람이 초안을 편집기로 가져와 저장하고 Gherkin을 확인한 뒤 승인합니다.
+
+빌드는 `.policy-canvas/onboarded/` 아래에 저장합니다. 같은 프로젝트 ID로 다시 가져오면 이전 승인 기록을 유지합니다. 화면 캡처나 출처 리비전이 달라진 화면은 현재 버전의 승인 요건을 다시 확인합니다. 이미 별도 빌드를 설정한 프로젝트에서는 CLI가 제시하는 `dev --project-build` 경로로 온보딩 결과를 미리 봅니다. 검수와 전달 절차는 [정책 작업 흐름](skills/policy-canvas/references/policy-workflow.md)을 참조하세요.
+
 ### 정책 검증 연결
 
 `.policy-canvas/config.json`의 `scenarioBindings`에 정책 파일 경로와 시나리오 이름을 `::`로 연결한 키를 등록합니다. 값은 제품 저장소에 이미 등록한 npm 스크립트 이름입니다.
