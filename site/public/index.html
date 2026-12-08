@@ -96,7 +96,7 @@
         <div>
           <h2 id="install-title">프로젝트에서 시작하기</h2>
           <ol class="checks">
-            <li>프로젝트 루트에서 패키지와 통합 스킬을 설치하세요.</li>
+            <li>프로젝트 루트에서 명령을 실행하고, 통합 스킬을 설치할지 묻는 메시지에 <code>y</code>를 입력하세요.</li>
             <li>Codex의 <code>$policy-canvas</code> 또는 Claude Code의 <code>/policy-canvas</code>로 화면, 디자인 시스템, 토큰, 컴포넌트와 기존 정책을 조사해 등록 목록을 작성하세요.</li>
             <li>아래 명령으로 목록을 가져오고 실행하세요. CLI에 표시된 주소를 브라우저에서 엽니다.</li>
             <li>화면에서 Gherkin을 검토·승인하고, 연결된 프로토타입을 검수한 뒤 개발 요청을 내려받으세요.</li>
@@ -105,8 +105,7 @@
         </div>
         <div class="install-command">
           <div class="command-meta"><span>Node.js 22.13 이상</span><button type="button" data-copy data-label="복사" data-success="복사 완료" data-failure="명령을 직접 선택해 복사하세요." hidden>복사</button></div>
-          <pre><code id="install-code">npm install --save-dev --save-exact <!--email_off-->@redbyzan/policy-canvas@0.2.0<!--/email_off-->
-npm exec -- policy-canvas skills install</code></pre>
+          <pre><code id="install-code">npm install --save-dev --save-exact --foreground-scripts <!--email_off-->@redbyzan/policy-canvas@0.3.0<!--/email_off--></code></pre>
           <p class="command-note">에이전트가 작성한 <code>policy-canvas.manifest.json</code>을 확인한 뒤 실행하세요.</p>
           <pre><code>npm exec -- policy-canvas onboard --manifest policy-canvas.manifest.json
 npm exec -- policy-canvas dev</code></pre>

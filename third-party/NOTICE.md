@@ -21,3 +21,9 @@ structured policy turn with a dedicated permission profile. Apache License
 
 The web application bundle includes React, React DOM, and Scheduler.
 Their shared [MIT license and copyright notice](react-MIT.txt) is included here.
+
+## MCP review card
+
+The MCP review card bundle includes `@modelcontextprotocol/ext-apps`,
+`@modelcontextprotocol/sdk`, Zod, and `zod-to-json-schema`.
+Their [license and copyright notices](mcp-review-card-licenses.txt) are included here.

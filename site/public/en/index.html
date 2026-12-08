@@ -96,7 +96,7 @@
         <div>
           <h2 id="install-title">Get started in your project</h2>
           <ol class="checks">
-            <li>Install the package and the shared skill from your project root.</li>
+            <li>Run the install command from your project root and answer <code>y</code> to install the shared skill.</li>
             <li>Use <code>$policy-canvas</code> in Codex or <code>/policy-canvas</code> in Claude Code to inventory your screens, design system, tokens, components and existing policies.</li>
             <li>Import the manifest, start the app and open the address printed by the CLI.</li>
             <li>Review and approve the Gherkin for a screen, verify its connected prototype and download the development request.</li>
@@ -105,8 +105,7 @@
         </div>
         <div class="install-command">
           <div class="command-meta"><span>Node.js 22.13 or later</span><button type="button" data-copy data-label="Copy" data-success="Copied" data-failure="Select the commands to copy them." hidden>Copy</button></div>
-          <pre><code id="install-code">npm install --save-dev --save-exact <!--email_off-->@redbyzan/policy-canvas@0.2.0<!--/email_off-->
-npm exec -- policy-canvas skills install</code></pre>
+          <pre><code id="install-code">npm install --save-dev --save-exact --foreground-scripts <!--email_off-->@redbyzan/policy-canvas@0.3.0<!--/email_off--></code></pre>
           <p class="command-note">Review the agent’s <code>policy-canvas.manifest.json</code>, then run these commands.</p>
           <pre><code>npm exec -- policy-canvas onboard --manifest policy-canvas.manifest.json
 npm exec -- policy-canvas dev</code></pre>

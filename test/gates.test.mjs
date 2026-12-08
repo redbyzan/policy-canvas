@@ -10,13 +10,14 @@ import assert from 'node:assert/strict';
 import { AstBuilder, GherkinClassicTokenMatcher, Parser, compile } from '@cucumber/gherkin';
 import { IdGenerator } from '@cucumber/messages';
 import { contract, hash } from '../lib/policy.mjs';
+import { reviewPrototypeUrl } from '../lib/review-prototype.mjs';
 
 const editRule = { frameId: 'layout', component: contract.component, domId: 'composer', label: '메시지 입력창',
   property: 'margin-block-end', baseline: '--space-5', spacing: { '--space-2': 8, '--space-5': 20 } };
 const headerRule = { frameId: 'layout', component: 'chat_header', selector: 'header.app-bar', label: '대화 헤더',
   property: 'padding-inline', baseline: '--space-5' };
 
-async function withServer(run, { multiple = false, editable = false, handoff = false, configure = async () => {} } = {}) {
+async function withServer(run, { multiple = false, editable = false, handoff = false, reviewPrototypes, configure = async () => {} } = {}) {
   const state = await mkdtemp(join(tmpdir(), 'policy-canvas-test-'));
   const project = join(state, 'fixture');
   const content = (editable ? '<style>:root{--space-2:8px;--space-5:20px;--other-gap:12px}</style>' +
@@ -35,6 +36,7 @@ async function withServer(run, { multiple = false, editable = false, handoff = f
     await mkdir(directory);
     await Promise.all([
       writeFile(join(directory, 'project.json'), JSON.stringify({ commit: 'a'.repeat(40), artifact: hash(html), contract,
+        reviewPrototypes,
         offlineHandoff: handoff ? { frameId: 'layout' } : undefined,
         designEdit: editable ? { ...editRule, regions: [headerRule] } : undefined,
         canvas: { board: hash(canvas), ...(withDemo ? { demo: hash(html) } : {}) } })),
@@ -540,4 +542,70 @@ test('승인된 다중 프로젝트 정책의 저장과 승인 기록 분리', {
       assert.deepEqual(savedCanvas.screens.target, approved);
     });
   }, { multiple: true });
+});
+
+test('review prototype URLs accept only plain loopback HTTP with an explicit port', () => {
+  for (const url of ['http://127.0.0.1:18480/', 'http://localhost:3000/a?b=1', 'http://[::1]:8080/']) {
+    assert.ok(reviewPrototypeUrl(url), url);
+  }
+  for (const url of ['https://127.0.0.1:18480/', 'http://127.0.0.1/', 'http://127.0.0.1:0/', 'http://127.0.0.1:70000/',
+    'http://user:pw@127.0.0.1:3000/', 'http://127.0.0.1:3000/#x', 'http://127.0.0.1:3000/#', 'http://example.test:3000/',
+    'http://127.0.0.1:3000@example.test/', 'http://localhost.:3000/', 'http://127.0.0.2:3000/', 'javascript:alert(1)',
+    'http://127.0.0.1:3000/ x', 'http://127.0.0.1:3000\\@example.test/', '', null, 3000]) {
+    assert.equal(reviewPrototypeUrl(url), null, String(url));
+  }
+});
+
+test('등록한 시안은 현재 초안의 정확한 지문과 화면이 같을 때만 노출한다', { timeout: 20000 }, async () => {
+  const input = { title: '채팅 최신 응답', scenario: '이전 메시지를 읽는 중 새 응답이 도착한다',
+    given: '사용자가 이전 메시지를 읽고 있다', when: '같은 대화에 응답이 도착한다',
+    then: '입력창 위에 최신 응답 보기를 표시한다' };
+  let digest;
+  await withServer(async ({ send }) => {
+    const response = await send('draft', { input });
+    assert.equal(response.status, 200);
+    digest = (await response.json()).screens.target.draft.digest;
+  });
+  const url = 'http://127.0.0.1:18480/prototype';
+  const valid = { id: 'target-prototype', frameId: 'target', digest, label: '합성 시안', url };
+  const registrations = [
+    { ...valid, id: 'bad-scheme', frameId: 'reference', url: 'https://127.0.0.1:18480/' },
+    { ...valid, id: 'external', frameId: 'reference', url: 'http://example.test:18480/' },
+    { ...valid, id: 'credentials', frameId: 'reference', url: 'http://user:pw@127.0.0.1:18480/' },
+    { ...valid, id: 'unknown-frame', frameId: 'missing' },
+    { ...valid, id: 'bad-digest', frameId: 'reference', digest: 'abc' },
+    valid,
+    { ...valid, id: 'duplicate-frame' },
+    null, 'text',
+  ];
+  await withServer(async ({ send, getWorkspace, origin }) => {
+    const launchUrl = origin + '/open-review-prototype?screen=target&draft=' + digest;
+    const launch = () => fetch(launchUrl, { redirect: 'manual' });
+    let workspace = await getWorkspace();
+    assert.ok(workspace.project, 'invalid registrations never drop the project');
+    assert.equal(Object.hasOwn(workspace.project, 'reviewPrototypes'), false);
+    assert.deepEqual(workspace.reviewPrototypes, [], 'no draft yet');
+    let response = await send('draft', { input: { ...input, then: '다른 위치에 최신 응답 보기를 표시한다' } });
+    assert.equal(response.status, 200);
+    assert.deepEqual((await getWorkspace()).reviewPrototypes, [], 'a different digest is stale');
+    response = await send('draft', { revision: (await response.json()).revision, input });
+    assert.equal(response.status, 200);
+    workspace = await getWorkspace();
+    assert.equal(workspace.state.screens.target.draft.digest, digest);
+    assert.deepEqual(workspace.reviewPrototypes, [{ ...valid, url }]);
+    const opened = await launch();
+    assert.equal(opened.status, 302);
+    assert.equal(opened.headers.get('location'), url);
+    response = await send('draft', { revision: workspace.state.revision, input: { ...input, when: '새 응답이 도착한다' } });
+    assert.equal(response.status, 200);
+    assert.deepEqual((await getWorkspace()).reviewPrototypes, [], 'a newer draft never reuses the registration');
+    const stale = await launch();
+    assert.equal(stale.status, 409, 'an already-open browser tab cannot launch a changed registration');
+    assert.equal(stale.headers.get('location'), null);
+  }, { reviewPrototypes: registrations });
+  await withServer(async ({ getWorkspace }) => {
+    const workspace = await getWorkspace();
+    assert.ok(workspace.project);
+    assert.deepEqual(workspace.reviewPrototypes, []);
+  }, { reviewPrototypes: 'not-a-list' });
 });

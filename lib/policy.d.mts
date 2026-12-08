@@ -43,6 +43,8 @@ export interface Project {
   inventory?: ProjectInventory;
   components?: { title: string; catalog: string; frames: string[] }[];
   designEdit?: unknown;
+  /** Optional, unvalidated registration list; the server exposes only validated entries separately. */
+  reviewPrototypes?: unknown;
 }
 
 export interface PolicySource {

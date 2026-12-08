@@ -1,0 +1,4 @@
+[mcp_servers.policy_canvas]
+command = "node"
+args = ["scripts/policy-canvas.mjs", "mcp"]
+env_vars = ["POLICY_CANVAS_MCP_URL"]
