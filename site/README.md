@@ -13,3 +13,5 @@ wrangler pages deploy site/public --project-name policy-canvas --branch main
 ```
 
 The product image is a browser capture of the U NAD Agent chat sample in Policy Canvas at commit `a046316`. The sample uses synthetic messages.
+
+Maintain the [Korean](public/releases/index.html) and [English](public/en/releases/index.html) release notes together. For each public npm release, add the same version and date, its user-facing changes and links to the exact package version and source changes. Use the [project release skill](../.agents/skills/policy-canvas-release/SKILL.md) for the publishing sequence.
