@@ -1,5 +1,6 @@
 import { isSuggestionKey, isVirtualSpace, suggestedComposerText, supportsSpaceAcceptance } from './composer-suggestion.js';
 import { attachmentAccept, attachmentBytes, attachmentFormat, attachmentLimit } from './attachment-rules.mjs';
+import { reviewPrototypeUrl } from './review-prototype.mjs';
 import { designBaselineValue, designPropertyLabel, matchesDesignArea } from './composer-edit.mjs';
 
 const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(element => [element.id, element]));
@@ -44,6 +45,8 @@ const revisionBases = new Map();
 let state = { revision: 0, screens: {} };
 let project;
 let proposals = [];
+let reviewPrototypes = [];
+let sourceBaseHidden = true;
 let requestKey;
 let frameEditor;
 let frameEditors = [];
@@ -257,6 +260,25 @@ function currentDraft(id = policyTarget()) {
 function approved(id = policyTarget()) {
   const record = work(id);
   return currentDraft(id) && record.approved?.digest === record.draft.digest;
+}
+
+// A registered prototype is offered only for the screen's exact current draft digest.
+// A review link made for an older draft never reaches a newer draft's prototype.
+function reviewPrototypeFor(id = selected) {
+  const draft = work(id).draft;
+  if (!id || !draft || !currentDraft(id) || changedReviewLink(id)) return;
+  const entry = reviewPrototypes.find(item => item?.frameId === id && item.digest === draft.digest);
+  const url = entry && reviewPrototypeUrl(entry.url);
+  if (url && typeof entry.label === 'string') return { label: entry.label, digest: entry.digest, url };
+}
+
+function syncSource() {
+  const text = ui.source.textContent;
+  // One approved copy: hide the editor-side source only while the identical current approval is
+  // already shown by the policy reader. Pending, stale, previous or different text stays visible.
+  const duplicate = Boolean(text) && approved(policyTarget()) && !ui['policy-read'].hidden &&
+    policyId === 'workspace:approved' && ui['policy-doc'].textContent === text;
+  ui.source.hidden = sourceBaseHidden || duplicate;
 }
 
 function historyAtEnd(distance = 44) {
@@ -974,6 +996,7 @@ function setPolicy(id) {
   for (const choice of ui['linked-policies'].querySelectorAll('button')) {
     choice.setAttribute('aria-pressed', String(choice.dataset.policyId === id));
   }
+  syncSource();
 }
 
 function renderCandidates() {
@@ -1114,8 +1137,15 @@ function renderPrototype() {
   const hasDesign = Boolean(designSpacing);
   const designOpen = hasDesign && activeDesign === designEditor.designRevision;
   const count = scenarios.length + designChoices.length;
+  const registered = reviewPrototypeFor(selected);
   ui['prototype-options'].hidden = !scenario;
-  ui['prototype-empty'].hidden = Boolean(scenario || approvedRun || hasDesign);
+  ui['prototype-empty'].hidden = Boolean(scenario || approvedRun || hasDesign || registered);
+  ui['review-prototype'].hidden = !registered;
+  ui['policy-prototype'].hidden = !registered;
+  ui['review-prototype-label'].textContent = registered?.label ?? '';
+  ui['review-prototype-status'].textContent = approved(selected) ? '승인된 정책과 일치' : '현재 초안과 일치';
+  ui['review-prototype-detail'].textContent = registered ? 'Gherkin 지문 ' + registered.digest.slice(0, 8) + ' · ' + new URL(registered.url).origin : '';
+  ui['open-review-prototype'].disabled = !registered;
   ui['approved-prototype'].hidden = !approvedRun;
   ui['design-prototype'].hidden = !hasDesign;
   const areaPicker = ui['design-preview-area'];
@@ -1146,13 +1176,14 @@ function renderPrototype() {
     ? '검수 통과 · ' + formatReviewTime(reviewRecord.at) +
       (reviewRecord.observed ? ' · ' + reviewRecord.observed : '')
     : '';
-  ui['overview-prototype-status'].textContent = hasDesign ? 'AI 시안 포함' : scenarios.length ? scenarios.length + '개 시나리오' : approvedRun ? '검수 가능' : '미등록';
-  ui['overview-prototype-status'].toggleAttribute('data-available', Boolean(count || approvedRun));
+  ui['overview-prototype-status'].textContent = hasDesign ? 'AI 시안 포함' : scenarios.length ? scenarios.length + '개 시나리오' : approvedRun ? '검수 가능' : registered ? '등록된 시안' : '미등록';
+  ui['overview-prototype-status'].toggleAttribute('data-available', Boolean(count || approvedRun || registered));
   ui['overview-prototype-summary'].textContent = hasDesign ? (scenarios.length ? '저장된 화면 시안과 검수 시나리오를 실행합니다.' : '저장된 화면 시안을 실행합니다.') :
     scenarios.length === 1 ? scenarios[0].title :
     scenarios.length ? '화면에서 시나리오를 실행해 동작을 확인합니다.' :
-    approvedRun ? '승인한 정책의 동작을 확인하고 결과를 기록합니다.' : '등록된 실행 시나리오가 없습니다.';
-  ui['open-prototype'].hidden = !count && !approvedRun;
+    approvedRun ? '승인한 정책의 동작을 확인하고 결과를 기록합니다.' :
+    registered ? '개발자가 등록한 로컬 시안을 새 탭에서 직접 엽니다.' : '등록된 실행 시나리오가 없습니다.';
+  ui['open-prototype'].hidden = !count && !approvedRun && !registered;
 }
 
 function renderFrame() {
@@ -1213,8 +1244,9 @@ function renderWork() {
   renderPrototype();
   renderComposer();
   ui['draft-content'].hidden = !draft || editing;
-  ui.source.hidden = !inspected && !confirmed && valid;
+  sourceBaseHidden = !inspected && !confirmed && valid;
   ui.source.textContent = inspected?.source ?? (confirmed || !valid ? draft?.source ?? '' : '');
+  syncSource();
   ui['read-draft'].hidden = !valid || confirmed || Boolean(inspected);
   ui['read-draft'].disabled = busy;
   ui['policy-status'].textContent = tested ? '검수 통과' : confirmed ? '승인됨' : valid ? '초안' : '제품 버전 변경';
@@ -1391,6 +1423,21 @@ ui['open-policy'].addEventListener('click', openPolicyAction);
 ui['open-prototype'].addEventListener('click', () => {
   openTab('prototype');
   ui['tab-prototype'].focus({ preventScroll: true });
+});
+ui['policy-open-prototype'].addEventListener('click', () => {
+  openTab('prototype');
+  (ui['open-review-prototype'].disabled ? ui['tab-prototype'] : ui['open-review-prototype']).focus({ preventScroll: true });
+});
+ui['open-review-prototype'].addEventListener('click', () => {
+  const registered = reviewPrototypeFor(selected);
+  if (!registered) return;
+  // Explicit user action only: a separate top-level context, no opener, no referrer.
+  const link = document.createElement('a');
+  const params = new URLSearchParams({ screen: selected, draft: registered.digest });
+  link.href = projectUrl('/open-review-prototype?' + params);
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.click();
 });
 ui.scenario.addEventListener('change', renderPrototype);
 ui['show-prototype-policy'].addEventListener('click', () => {
@@ -2231,6 +2278,7 @@ async function start(retry = false) {
     const snapshot = await request(pmMode ? '/api/workspace?review=pm' : '/api/workspace');
     ({ state, project, requestKey, frameEditor } = snapshot);
     proposals = snapshot.proposals ?? [];
+    reviewPrototypes = Array.isArray(snapshot.reviewPrototypes) ? snapshot.reviewPrototypes : [];
     frameEditors = snapshot.frameEditors ?? (frameEditor ? [frameEditor] : []);
     areaInspectionFrame = snapshot.areaInspectionFrame;
     projectDesign = snapshot.design;

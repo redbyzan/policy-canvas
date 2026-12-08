@@ -16,6 +16,7 @@ import { screenGallery } from '../../../lib/screen-gallery.mjs';
 import { attachAgentScreens } from '../../../lib/agent-screens.mjs';
 import { composerEditFrame, frameScript, isolatedStorage, pmReviewFrame } from '../../../lib/frame.mjs';
 import { parseScreenSelection } from '../../../lib/screen-selection.mjs';
+import { reviewPrototypeEntries, type ReviewPrototype } from '../../../lib/review-prototype.mjs';
 import { readWorkspace, type ScreenWork, type Workspace, type OperationWork } from './workspace.js';
 import { defaultProjectId, type ProjectEntry, type ProjectLocation } from './project-registry.js';
 import { inspectHandoffRepository, publishHandoff, type HandoffInput } from './github-handoff.js';
@@ -94,6 +95,7 @@ const staticFiles = new Map<string, [file: string, type: string, directory?: str
   ['/', ['index.html', 'text/html']], ['/app.js', ['app.js', 'text/javascript']],
   ['/styles.css', ['styles.css', 'text/css']], ['/colors.css', ['colors.css', 'text/css']],
   ['/composer-suggestion.js', ['composer-suggestion.js', 'text/javascript']],
+  ['/review-prototype.mjs', ['review-prototype.mjs', 'text/javascript', fileURLToPath(new URL('../../../lib/', import.meta.url))]],
   ['/composer-edit.mjs', ['composer-edit.mjs', 'text/javascript', fileURLToPath(new URL('../../../lib/', import.meta.url))]],
   ['/attachment-rules.mjs', ['attachment-rules.mjs', 'text/javascript', fileURLToPath(new URL('../../../lib/', import.meta.url))]],
   ['/projects', ['projects.html', 'text/html']],
@@ -127,6 +129,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
   let screens = new Map<string, Frame>();
   let policies = new Map<string, Policy & { digest: string }>();
   let proposals: Proposal[] = [];
+  let registeredPrototypes: ReviewPrototype[] = [];
   if (projectRoot) try {
     const loaded: Project = JSON.parse(readFileSync(resolve(projectRoot, 'project.json'), 'utf8'));
     if (strictBuild && (!/^[0-9a-f]{40}$/.test(loaded.commit) || !loaded.canvas || !/^[0-9a-f]{64}$/.test(loaded.artifact))) {
@@ -165,6 +168,8 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       policies = new Map(catalog.policies.map(({ id, title, markdown, status, source, scenarios }) =>
         [id, { id, title, markdown, status, source, scenarios, digest: hash(markdown) }]));
       proposals = reviewProposals(catalog.proposals, screens);
+      // Optional and best-effort: invalid entries are dropped, never fatal to the project.
+      registeredPrototypes = reviewPrototypeEntries(loaded.reviewPrototypes, new Set(screens.keys()));
       const layout = catalog.frames.find(frame => frame.id === 'layout');
       const preview = layout?.imageUrl?.startsWith('/agent-screens/')
         ? screenImages.get(layout.imageUrl.slice('/agent-screens/'.length)) : undefined;
@@ -189,7 +194,13 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     screens = new Map();
     policies = new Map();
     proposals = [];
+    registeredPrototypes = [];
     if (errorCode(error) !== 'ENOENT') console.error('제품 프레임 해시를 확인해 주세요.');
+  }
+  // The raw registration list never leaves the server; only validated entries are exposed.
+  if (project && 'reviewPrototypes' in project) {
+    const { reviewPrototypes: _registrations, ...publicProject } = project;
+    project = publicProject;
   }
   if (asset && !asset.includes('<script>')) throw new HttpError(422, '제품 프레임의 어댑터 위치를 확인해 주세요.');
   const requestKey = randomBytes(24).toString('hex');
@@ -231,6 +242,11 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
   }
   const storeScreen = (id: string, work: ScreenWork) => save({
     ...state, revision: state.revision + 1, screens: { ...state.screens, [id]: work },
+  });
+  // Usable only while the screen's current draft is the exact registered Gherkin digest.
+  const usablePrototypes = () => registeredPrototypes.filter(entry => {
+    const work = screenWork(entry.frameId);
+    return canApprove(work, entry.frameId) && work.draft.digest === entry.digest;
   });
   const bundleTokens = pixelTokens([...asset.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map(match => match[1]).join('\n'));
   const selectedDesign = location.design;
@@ -686,7 +702,19 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     if (req.method === 'GET' && url.pathname === '/api/workspace') {
       const projects = listProjects();
       return respond(res, 200, { state, project, requestKey, frameEditor, frameEditors, areaInspectionFrame, design, handoffEnabled, policies: [...policies.values()], proposals,
+        reviewPrototypes: usablePrototypes(),
         activeProject: id, projects, ...(url.searchParams.get('review') === 'pm' ? { pmReview } : {}) });
+    }
+    if (req.method === 'GET' && url.pathname === '/open-review-prototype') {
+      const frameId = url.searchParams.get('screen');
+      const digest = url.searchParams.get('draft');
+      if (!isReviewFrameId(frameId) || !digest || !/^[a-f0-9]{64}$/.test(digest)) {
+        reject('검수할 화면과 Gherkin 지문을 확인해 주세요.', 400);
+      }
+      const entry = usablePrototypes().find(item => item.frameId === frameId && item.digest === digest);
+      if (!isCurrent() || !entry) reject('등록한 시안 또는 초안 버전이 바뀌었습니다. 검수 링크를 다시 열어 주세요.', 409);
+      res.writeHead(302, { Location: entry.url });
+      return res.end();
     }
     if (req.method === 'GET' && url.pathname === '/api/review-pilot') {
       const id = url.searchParams.get('screen');

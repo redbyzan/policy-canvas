@@ -44,6 +44,8 @@ npm 패키지를 설치한 제품 저장소에서는 두 클라이언트의 프�
 
 에이전트가 검수 링크나 카드를 보여주면 사용자가 캔버스에서 원문과 프로토타입을 확인하고 승인합니다. 에이전트는 같은 Gherkin 지문의 승인 여부를 조회하고 구현을 이어갑니다. [검수 절차](skills/policy-canvas/references/agent-review.md)
 
+실행 중인 로컬 시안은 제품 빌드의 `project.json`에 `reviewPrototypes`로 등록합니다. 화면 ID, MCP 검수 응답의 `review.digest`, 시안 이름과 브라우저가 접속할 로컬 URL을 지정합니다. 등록한 지문이 현재 버전과 일치하면 검수 링크의 **프로토타입** 탭에서 시안을 엽니다.
+
 ### 정책 검증 연결
 
 `.policy-canvas/config.json`의 `scenarioBindings`에 정책 파일 경로와 시나리오 이름을 `::`로 연결한 키를 등록합니다. 값은 제품 저장소에 이미 등록한 npm 스크립트 이름입니다.
