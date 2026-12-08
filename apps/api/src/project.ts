@@ -429,7 +429,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     if (!work.draft || !work.approved || work.approved.version !== version) {
       reject('현재 도구·API의 Gherkin과 기대 계약을 먼저 승인해 주세요.', 409);
     }
-    if (!work.review || work.review.version !== version) {
+    if (!work.review || work.review.version !== version || work.draft.source !== entry.feature) {
       reject('현재 원문과 기대 결과로 실행 검증을 다시 진행해 주세요.', 409);
     }
     const repository = listProjects().find(record => record.id === id)?.repository;
@@ -476,6 +476,9 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       if (work.review) storeOperation(entry.id, { ...work, review: null });
     };
     try {
+      if (work.draft?.source !== entry.feature) {
+        reject('이 Gherkin을 실행하는 검수기를 프로젝트 등록부에 먼저 연결해 주세요.', 409);
+      }
       const probe = await runOperationProbe(entry);
       if (leaksCredentials(canonicalJson(probe.observed))) {
         reject('검수 결과에 로컬 경로나 인증정보가 포함되어 있습니다.', 409);
@@ -666,8 +669,9 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
           const work = operationWork(entry.id);
           const version = work.draft && operationVersion(entry, work.draft.digest);
           const approved = Boolean(version && work.approved?.version === version);
-          const review = approved && work.review?.version === version ? work.review : null;
-          return { ...operationView(entry), work: { draft: work.draft, approved, verified: Boolean(review), review } };
+          const connected = work.draft?.source === entry.feature;
+          const review = approved && connected && work.review?.version === version ? work.review : null;
+          return { ...operationView(entry), work: { draft: work.draft, approved, connected, verified: Boolean(review), review } };
         }) });
     }
     if (req.method === 'GET' && url.pathname === '/api/models') {

@@ -134,7 +134,7 @@ test('도구/API 정책을 작성·승인하고 실행 검증과 전달 파일�
     assert.equal(mcp.policyId, 'fde.browser.tools-list');
     assert.equal(mcp.protocol, 'mcp');
     assert.equal(mcp.directory, 'unad-agent');
-    assert.deepEqual(mcp.work, { approved: false, verified: false, review: null });
+    assert.deepEqual(mcp.work, { approved: false, connected: false, verified: false, review: null });
     assert.equal(http.protocol, 'http');
     assert.equal(http.descriptor, 'HTTP 엔드포인트 GET /healthz 가 200 OK 를 반환한다.');
 
@@ -177,6 +177,11 @@ test('도구/API 정책을 작성·승인하고 실행 검증과 전달 파일�
     assert.equal(state.operations['browser-tools-list'].approved, null);
     assert.equal(state.operations['browser-tools-list'].review, null);
     assert.deepEqual(state.screens.target.history, screens.target.history);
+    const editedDigest = state.operations['browser-tools-list'].draft.digest;
+    const edited = await send('operation-inspect', { operationId: 'browser-tools-list', digest: editedDigest });
+    await send('operation-approve', { operationId: 'browser-tools-list', digest: editedDigest,
+      inspection: edited.payload.inspection });
+    assert.equal((await send('operation-verify', { operationId: 'browser-tools-list' })).status, 409);
     assert.equal((await send('operation-handoff-preview', { operationId: 'browser-tools-list' })).status, 409);
   }, { screens });
 });

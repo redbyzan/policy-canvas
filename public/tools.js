@@ -69,7 +69,7 @@ function toggleActions() {
   $('operation-inspect').disabled = pending || changed || !work?.draft || work.approved;
   $('operation-approve').hidden = !inspection || changed || work?.approved;
   $('operation-approve').disabled = pending;
-  $('operation-verify').disabled = pending || changed || !work?.approved;
+  $('operation-verify').disabled = pending || changed || !work?.approved || !work.connected;
   $('operation-handoff').disabled = pending || changed || !work?.verified;
   $('operation-submit').disabled = pending;
   source.readOnly = pending;
@@ -85,6 +85,7 @@ function present() {
   setStatus('');
   if (!selected) return;
   $('operation-heading').textContent = selected.title;
+  $('operation-binding').hidden = !selected.work.approved || selected.work.connected;
   $('operation-target').textContent = [selected.protocol.toUpperCase() + ' ' + selected.operation, selected.policyId].join('  ·  ');
   $('operation-stage').textContent = selected.work.verified ? '검수 통과' : selected.work.approved ? '승인됨' : '승인 대기';
   source.value = selected.work.draft?.source ?? selected.feature;
