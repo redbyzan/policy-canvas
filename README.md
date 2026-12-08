@@ -9,7 +9,7 @@
 Node.js 22.13 이상을 사용합니다. 처음 연결할 U NAD Agent 화면은 아래 **Mac 시범 실행**의 가져오기 단계에서 생성한 빌드를 사용합니다. 제품 저장소에 화면 빌드 폴더를 따로 복사한 뒤 프로젝트 루트에서 실행합니다.
 
 ```sh
-npm install --save-dev --save-exact @redbyzan/policy-canvas@0.1.0
+npm install --save-dev --save-exact @redbyzan/policy-canvas@0.2.0
 npm exec -- policy-canvas init --project-build .policy-canvas/build --port 18479
 npm exec -- policy-canvas dev
 ```
