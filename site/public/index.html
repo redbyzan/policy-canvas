@@ -19,7 +19,7 @@
       <a class="identity" href="/"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>정책 캔버스</a>
       <nav class="nav" aria-label="주 메뉴">
         <a class="overview-link" href="#workflow">사용 흐름</a>
-        <a href="#install">설치</a>
+        <a href="#install">사용법</a>
         <a class="language" href="/en/" lang="en" hreflang="en">English</a>
       </nav>
     </div>
@@ -93,16 +93,22 @@
     <section class="install" id="install" aria-labelledby="install-title">
       <div class="wrap install-layout">
         <div>
-          <h2 id="install-title">팀의 프로젝트에<br>정책 캔버스를 설치하세요.</h2>
-          <p>개발자가 화면 빌드와 저장소를 연결하면, 기획자는 실행 기기의 브라우저에서 정책을 검토하고 승인합니다.</p>
-          <a class="text-link" href="https://github.com/redbyzan/policy-canvas#프로젝트에-설치">전체 설치 가이드</a>
+          <h2 id="install-title">프로젝트에서 시작하기</h2>
+          <ol class="checks">
+            <li>프로젝트 루트에서 패키지와 통합 스킬을 설치하세요.</li>
+            <li>Codex의 <code>$policy-canvas</code> 또는 Claude Code의 <code>/policy-canvas</code>로 화면, 디자인 시스템, 토큰, 컴포넌트와 기존 정책을 조사해 등록 목록을 작성하세요.</li>
+            <li>아래 명령으로 목록을 가져오고 실행하세요. CLI에 표시된 주소를 브라우저에서 엽니다.</li>
+            <li>화면에서 Gherkin을 검토·승인하고, 연결된 프로토타입을 검수한 뒤 개발 요청을 내려받으세요.</li>
+          </ol>
+          <a class="text-link" href="https://github.com/redbyzan/policy-canvas#프로젝트에-설치">전체 사용 가이드와 CI 연결</a>
         </div>
         <div class="install-command">
           <div class="command-meta"><span>Node.js 22.13 이상</span><button type="button" data-copy data-label="복사" data-success="복사 완료" data-failure="명령을 직접 선택해 복사하세요." hidden>복사</button></div>
-          <pre><code id="install-code">npm install --save-dev --save-exact @redbyzan/policy-canvas@0.1.0
-npm exec -- policy-canvas init --project-build .policy-canvas/build --port 18479
+          <pre><code id="install-code">npm install --save-dev --save-exact @redbyzan/policy-canvas@0.2.0
+npm exec -- policy-canvas skills install</code></pre>
+          <p class="command-note">에이전트가 작성한 <code>policy-canvas.manifest.json</code>을 확인한 뒤 실행하세요.</p>
+          <pre><code>npm exec -- policy-canvas onboard --manifest policy-canvas.manifest.json
 npm exec -- policy-canvas dev</code></pre>
-          <p class="command-note">프로젝트 화면 빌드를 <code>.policy-canvas/build</code>에 준비한 뒤 프로젝트 루트에서 실행하세요.</p>
           <span class="sr-only" data-copy-status role="status"></span>
         </div>
       </div>

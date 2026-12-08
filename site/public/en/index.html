@@ -19,7 +19,7 @@
       <a class="identity" href="/en/"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>Policy Canvas</a>
       <nav class="nav" aria-label="Main menu">
         <a class="overview-link" href="#workflow">Workflow</a>
-        <a href="#install">Install</a>
+        <a href="#install">Quick start</a>
         <a class="language" href="/" lang="ko" hreflang="ko">한국어</a>
       </nav>
     </div>
@@ -93,16 +93,22 @@
     <section class="install" id="install" aria-labelledby="install-title">
       <div class="wrap install-layout">
         <div>
-          <h2 id="install-title">Install Policy Canvas in your project.</h2>
-          <p>A developer connects a screen build and repository. The product team opens the workspace in a browser to review and approve policies.</p>
-          <a class="text-link" href="https://github.com/redbyzan/policy-canvas">Full setup guide</a>
+          <h2 id="install-title">Get started in your project</h2>
+          <ol class="checks">
+            <li>Install the package and the shared skill from your project root.</li>
+            <li>Use <code>$policy-canvas</code> in Codex or <code>/policy-canvas</code> in Claude Code to inventory your screens, design system, tokens, components and existing policies.</li>
+            <li>Import the manifest, start the app and open the address printed by the CLI.</li>
+            <li>Review and approve the Gherkin for a screen, verify its connected prototype and download the development request.</li>
+          </ol>
+          <a class="text-link" href="https://github.com/redbyzan/policy-canvas#quick-start-in-english">Full quick start and CI setup</a>
         </div>
         <div class="install-command">
           <div class="command-meta"><span>Node.js 22.13 or later</span><button type="button" data-copy data-label="Copy" data-success="Copied" data-failure="Select the commands to copy them." hidden>Copy</button></div>
-          <pre><code id="install-code">npm install --save-dev --save-exact @redbyzan/policy-canvas@0.1.0
-npm exec -- policy-canvas init --project-build .policy-canvas/build --port 18479
+          <pre><code id="install-code">npm install --save-dev --save-exact @redbyzan/policy-canvas@0.2.0
+npm exec -- policy-canvas skills install</code></pre>
+          <p class="command-note">Review the agent’s <code>policy-canvas.manifest.json</code>, then run these commands.</p>
+          <pre><code>npm exec -- policy-canvas onboard --manifest policy-canvas.manifest.json
 npm exec -- policy-canvas dev</code></pre>
-          <p class="command-note">Place your screen build in <code>.policy-canvas/build</code>, then run these commands from the project root.</p>
           <span class="sr-only" data-copy-status role="status"></span>
         </div>
       </div>
