@@ -26,6 +26,7 @@
   "files": [
     "server.mjs",
     "scripts/policy-canvas.mjs",
+    "scripts/install-project-skill.mjs",
     "lib/",
     "!lib/review-bridge-client.mjs",
     "public/",
@@ -48,12 +49,16 @@
     "test": "node --test test/*.test.mjs",
     "import:agent": "node scripts/import-agent-screens.mjs",
     "import:canvas": "node scripts/import-policy-canvas.mjs",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "postinstall": "node scripts/install-project-skill.mjs"
   },
   "dependencies": {
     "@cucumber/gherkin": "42.0.1",
     "@cucumber/messages": "34.2.1",
-    "express": "^5.1.0"
+    "@modelcontextprotocol/ext-apps": "1.7.5",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "express": "^5.1.0",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "turbo": "2.11.13"

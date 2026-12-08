@@ -700,6 +700,32 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         review: draft ? { title: draft.title, source: draft.source, digest: draft.digest, status: 'approved' } : null,
       }));
     }
+    if (req.method === 'GET' && url.pathname === '/api/agent-review') {
+      const projectInfo = { id, name };
+      const frameId = url.searchParams.get('screen');
+      if (frameId === null) {
+        return respond(res, 200, {
+          project: projectInfo,
+          screens: [...screens.values()].map(({ id, title }) => ({ id, title })),
+        });
+      }
+      if (!isReviewFrameId(frameId)) reject('검토할 화면 ID를 확인해 주세요.', 400);
+      const frame = screens.get(frameId);
+      if (!frame) reject('검토할 화면을 찾지 못했습니다.', 404);
+      const work = screenWork(frameId);
+      const approved = currentApproval(work, frameId);
+      const previousApproval = work.active && currentApproval(work.active, frameId) ? work.active.approved : null;
+      return respond(res, 200, {
+        project: projectInfo,
+        screen: { id: frame.id, title: frame.title },
+        review: work.draft ? {
+          title: work.draft.title, source: work.draft.source, digest: work.draft.digest,
+          status: approved ? 'approved' : canApprove(work, frameId) ? 'pending' : 'stale',
+          approvedAt: approved ? work.approved.at : null,
+        } : null,
+        previousApproval: previousApproval ? { digest: previousApproval.digest, at: previousApproval.at } : null,
+      });
+    }
     if (req.method === 'GET' && url.pathname === '/api/operations') {
       const repository = listProjects().find(record => record.id === id)?.repository;
       return respond(res, 200, { project: { id, name }, requestKey, revision: state.revision,

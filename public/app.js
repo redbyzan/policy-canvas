@@ -18,6 +18,8 @@ const projectUrl = path => projectPath + path;
 const pageParams = new URLSearchParams(location.search);
 const pmMode = pageParams.get('review') === 'pm';
 const openDialogueOnLoad = pageParams.get('panel') === 'ai' || pageParams.get('chat') === 'center';
+const reviewLinkScreen = pageParams.get('panel') === 'policy' ? pageParams.get('screen') : null;
+const reviewLinkDigest = pageParams.get('draft');
 let lastScreenKey;
 const portraitTouch = matchMedia('(orientation: portrait) and (pointer: coarse) and (max-width: 1440px)');
 const panels = ['screen', 'policy', 'prototype', 'ai'];
@@ -76,6 +78,7 @@ let verifiedDevice = false;
 let boardTimer;
 let boardReopening = false;
 let boardVisible = false;
+let reviewLinkHandled = false;
 let editingFrame;
 let dialoguePending;
 let attachmentPreview;
@@ -222,6 +225,10 @@ function openTab(next, reveal = true) {
 
 function policyTarget() { return tab === 'ai' ? target ?? selected : selected; }
 function work(id = policyTarget()) { return state.screens[id] ?? { history: [] }; }
+function changedReviewLink(id) {
+  return id === reviewLinkScreen && /^[a-f0-9]{64}$/.test(reviewLinkDigest ?? '') &&
+    work(id).draft?.digest !== reviewLinkDigest;
+}
 function screenEditWork(editor = screenEditing?.editor) {
   if (!editor) return;
   const record = work(editor.frameId);
@@ -1213,13 +1220,14 @@ function renderWork() {
   ui['policy-status'].textContent = tested ? '검수 통과' : confirmed ? '승인됨' : valid ? '초안' : '제품 버전 변경';
   ui.previous.hidden = !record.previous;
   ui['previous-source'].textContent = record.previous || '';
-  ui['review-note'].textContent = tested ? '같은 대화의 질문과 최종 답변을 확인했습니다.' :
+  ui['review-note'].textContent = changedReviewLink(id) ? '검수 링크의 초안이 바뀌었습니다. 새 검수 링크를 열어 주세요.' :
+    tested ? '같은 대화의 질문과 최종 답변을 확인했습니다.' :
     draft && !valid ? '화면 빌드가 변경됐습니다. 현재 정책을 다시 검토해 주세요.' : '';
   const historyLink = ui['review-history'];
   historyLink.hidden = !(record.approved || record.active?.approved || record.approvalHistory?.length);
   historyLink.href = '/p/' + (projectPath.split('/')[2] || 'unad-agent') + '/settings#project-approvals';
   ui.approve.hidden = !valid || confirmed || editing;
-  ui.approve.disabled = busy || !inspected;
+  ui.approve.disabled = busy || !inspected || changedReviewLink(id);
   ui['download-request'].hidden = !confirmed;
   ui['download-request'].disabled = busy;
   ui['handoff-request'].hidden = !confirmed || id !== handoffFrameId;
@@ -1711,7 +1719,7 @@ ui['ai-revise'].addEventListener('click', () => {
 function approveDraft(frameId) {
   const digest = work(frameId).draft?.digest;
   const viewed = inspectionFor(frameId);
-  if (!digest || !viewed) return;
+  if (!digest || !viewed || changedReviewLink(frameId)) return;
   void perform('선택한 화면의 정책을 승인하고 있습니다.', async () => {
     state = await request('/api/approve', { digest, frameId, inspection: viewed.inspection });
     notice('이 화면에 승인한 Gherkin을 연결했습니다.');
@@ -2072,6 +2080,11 @@ addEventListener('message', event => {
       for (const frame of item.frames) frames.set(frame.id, frame);
       compact(item.compact);
       select(item.selected);
+      if (reviewLinkScreen && !reviewLinkHandled) {
+        reviewLinkHandled = true;
+        if (selected === reviewLinkScreen) openTab('policy');
+        else notice('검수 링크에서 지정한 화면을 찾지 못했습니다.', true, true);
+      }
       ui.zoom.value = item.zoom || '—';
       break;
     case 'board:visible':
@@ -2079,7 +2092,7 @@ addEventListener('message', event => {
       ui['frame-empty'].hidden = true;
       if (!boardVisible) {
         boardVisible = true;
-        if (openDialogueOnLoad && selected) openTab('ai');
+        if (!reviewLinkScreen && openDialogueOnLoad && selected) openTab('ai');
         openBridgeFrame();
       }
       if (!verifiedDevice && location.hostname === 'canvas.reord.kr') {
@@ -2195,6 +2208,7 @@ function canvasLoadError(message) {
 function openBoard(retry = false) {
   clearTimeout(boardTimer);
   boardVisible = false;
+  reviewLinkHandled = false;
   ui['frame-message'].textContent = '제품 화면을 불러오고 있습니다.';
   ui['frame-retry'].hidden = true;
   ui['frame-empty'].hidden = false;

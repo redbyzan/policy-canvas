@@ -316,4 +316,16 @@ if (command === 'onboard') {
 else if (command === 'init') commandInit(options);
 else if (command === 'dev') commandDev(options);
 else if (command === 'check') commandCheck(options);
-else fail('사용법: policy-canvas <init|dev|check|onboard|skills install> [옵션]');
+else if (command === 'mcp') {
+  const explicitUrl = options.url ?? process.env.POLICY_CANVAS_MCP_URL;
+  const port = explicitUrl ? undefined : parsePort(existsSync(configPath) ? readConfig().port : undefined, 18473);
+  const origin = explicitUrl ?? 'http://127.0.0.1:' + port;
+  try {
+    const { runAgentReviewMcp } = await import('../lib/agent-review-mcp.mjs');
+    const { version } = JSON.parse(readFileSync(resolve(packageRoot, 'package.json'), 'utf8'));
+    await runAgentReviewMcp({ origin, version });
+  } catch (error) {
+    fail(error.message);
+  }
+}
+else fail('사용법: policy-canvas <init|dev|check|onboard|skills install|mcp> [옵션]');

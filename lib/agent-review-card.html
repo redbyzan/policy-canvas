@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>정책 검수</title>
+  <style>
+    :root { color-scheme: light dark; font: 14px/1.55 system-ui, sans-serif; }
+    [hidden] { display: none !important; }
+    body { margin: 0; color: CanvasText; }
+    main { border: 1px solid color-mix(in srgb, CanvasText 20%, transparent); border-radius: 10px; padding: 16px; }
+    h1, p { margin: 0; }
+    h1 { font-size: 17px; line-height: 1.35; overflow-wrap: anywhere; }
+    #project { font-size: 12px; overflow-wrap: anywhere; }
+    #status { margin: 6px 0 12px; }
+    summary { cursor: pointer; }
+    pre { max-height: 18rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px; background: color-mix(in srgb, CanvasText 7%, transparent); border-radius: 6px; }
+    a { display: inline-block; color: LinkText; margin-top: 12px; text-underline-offset: 3px; }
+    #link-fallback { display: block; margin-top: 6px; overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <main aria-labelledby="screen">
+    <p id="project"></p>
+    <h1 id="screen">정책 검수</h1>
+    <p id="status" role="status">검수 정보를 불러오는 중</p>
+    <details id="source" open hidden>
+      <summary>Gherkin 원문</summary>
+      <pre id="gherkin"></pre>
+    </details>
+    <a id="canvas-link" hidden>캔버스에서 열기</a>
+    <code id="link-fallback" hidden></code>
+  </main>
+  <!-- MCP card script -->
+</body>
+</html>

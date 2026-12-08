@@ -8,6 +8,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
 const cli = resolve(fileURLToPath(new URL('..', import.meta.url)), 'scripts/policy-canvas.mjs');
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -53,7 +55,7 @@ test('skills install writes both locations, is idempotent, and refuses edited or
   const codex = join(root, '.agents/skills/policy-canvas/SKILL.md');
   const claude = join(root, '.claude/skills/policy-canvas/SKILL.md');
   assert.equal(readFileSync(codex, 'utf8'), readFileSync(claude, 'utf8'));
-  for (const reference of ['onboarding.md', 'policy-workflow.md']) {
+  for (const reference of ['onboarding.md', 'policy-workflow.md', 'agent-review.md']) {
     const file = prefix => join(root, prefix, 'skills/policy-canvas/references', reference);
     assert.equal(readFileSync(file('.agents'), 'utf8'), readFileSync(file('.claude'), 'utf8'));
   }
@@ -140,6 +142,55 @@ test('onboard preserves a foreign config and the real server shows labelled fram
     assert.deepEqual(workspace.state.screens, {});
     const canvas = await (await fetch(base + '/canvas-board')).text();
     for (const label of ['제품 화면', '디자인 토큰', '컴포넌트 미리보기', '리비전 aaaaaaaa', '출처 src/login.tsx', '캡처 공백']) assert.ok(canvas.includes(label), label);
+    await t.test('MCP checks the exact digest through approval and revision changes', async () => {
+      const transport = new StdioClientTransport({
+        command: process.execPath, args: [cli, 'mcp'], cwd: root,
+      });
+      const client = new Client({ name: 'policy-canvas-test', version: '1.0.0' });
+      await client.connect(transport);
+      const args = { projectId: 'acme-web', screenId: 'login' };
+      const call = (name, parameters) => client.callTool({ name: 'policy_canvas_' + name, arguments: parameters });
+      const scope = base + '/p/acme-web/api/';
+      async function post(endpoint, fields) {
+        const snapshot = await (await fetch(scope + 'workspace')).json();
+        const response = await fetch(scope + endpoint, {
+          method: 'POST', headers: {
+            'Content-Type': 'application/json', Origin: base, 'X-Policy-Session': snapshot.requestKey,
+          },
+          body: JSON.stringify({ frameId: args.screenId, revision: snapshot.state.revision, ...fields }),
+        });
+        return { status: response.status, data: await response.json() };
+      }
+      try {
+        const tools = (await client.listTools()).tools;
+        assert.equal(tools.length, 3);
+        assert.ok(tools.every(tool => tool.annotations.readOnlyHint));
+        assert.deepEqual((await call('find_screens', { projectId: args.projectId })).structuredContent.screens.map(item => item.id),
+          ['login', 'home', 'tokens']);
+        assert.equal((await call('review', { ...args, screenId: 'unknown' })).isError, true);
+        assert.equal((await call('review', args)).structuredContent.review, null);
+        const input = { title: '검수 시범', scenario: '검수 화면을 연다', given: '기존 프로젝트가 있다',
+          when: '검수 링크를 연다', then: '프로젝트 설정 화면을 표시한다' };
+        assert.equal((await post('draft', { input })).status, 200);
+        const pending = (await call('review', args)).structuredContent;
+        assert.equal(pending.review.status, 'pending');
+        const { source, digest } = pending.review;
+        assert.equal(new URL(pending.reviewUrl).searchParams.get('draft'), digest);
+        const approvalArgs = { ...args, digest };
+        assert.equal((await call('review_status', approvalArgs)).structuredContent.approved, false);
+        assert.equal((await post('approve', { digest })).status, 409);
+        const inspection = await post('inspect-draft', { digest });
+        assert.equal(inspection.data.source, source);
+        assert.equal((await post('approve', { digest, inspection: inspection.data.inspection })).status, 200);
+        assert.equal((await call('review_status', approvalArgs)).structuredContent.approved, true);
+        assert.equal((await post('draft', { input: { ...input, then: '설정과 현재 언어를 표시한다' } })).status, 200);
+        assert.equal((await call('review_status', approvalArgs)).structuredContent.status, 'changed');
+        assert.equal((await call('review', args)).structuredContent.previousApproval.digest, digest);
+        assert.equal((await post('approve', { digest, inspection: inspection.data.inspection })).status, 409);
+      } finally {
+        await client.close();
+      }
+    });
   } finally {
     dev.kill('SIGTERM');
     await exit;

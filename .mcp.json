@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "policy_canvas": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["scripts/policy-canvas.mjs", "mcp"]
+    }
+  }
+}
