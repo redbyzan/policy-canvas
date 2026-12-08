@@ -726,7 +726,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
           if (leaksCredentials(source)) reject('정책 원문에서 로컬 경로 또는 인증정보를 제거해 주세요.');
           const digest = hash(source);
           if (work.draft?.digest !== digest) {
-            storeOperation(entry.id, { draft: { source, digest }, approved: null, review: null });
+            storeOperation(entry.id, { ...work, draft: { source, digest }, approved: null, review: null });
           }
         } else if (url.pathname === '/api/operation-inspect') {
           if (!work.draft || body.digest !== work.draft.digest) {

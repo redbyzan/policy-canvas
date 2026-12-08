@@ -227,6 +227,12 @@ test('같은 승인으로 제품 리비전을 다시 검수한 뒤 기존 이슈
     commit: 'a'.repeat(40), folderUrl: 'https://github.com/thepsyentist/unad-hyunjin/tree/' + 'a'.repeat(40) };
   await withServer(async ({ send }) => {
     const operationId = 'browser-tools-list';
+    const edited = await send('operation-draft', { operationId, source: editedFeature });
+    assert.equal(edited.payload.operations[operationId].approved, null);
+    const restored = await send('operation-draft', { operationId, source: feature });
+    const digest = restored.payload.operations[operationId].draft.digest;
+    const original = await send('operation-inspect', { operationId, digest });
+    await send('operation-approve', { operationId, digest, inspection: original.payload.inspection });
     const verified = await send('operation-verify', { operationId });
     assert.equal(verified.payload.revision, probeRevision);
     const preview = await send('operation-handoff-preview', { operationId });
