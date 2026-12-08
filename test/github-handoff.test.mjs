@@ -129,3 +129,29 @@ test('an indeterminate attempt with no issue can be retried after the recovery w
     assert.deepEqual(fixture.counts, { refs: 1, issues: 2 });
   });
 });
+
+test('operation handoff publishes the typed artifact list with pinned links', async () => {
+  const operationFiles = {
+    'policy.feature': 'Feature: Browser tools\n',
+    'contract.json': '{"expected":{"tools":[]}}\n',
+    'review.json': '{"revision":"' + 'e'.repeat(40) + '"}\n',
+    'manifest.json': '{"revision":"' + 'e'.repeat(40) + '"}\n',
+  };
+  const directory = await mkdtemp(join(tmpdir(), 'policy-canvas-handoff-operation-'));
+  try {
+    const fixture = githubFixture();
+    const issue = await publishHandoff({ ...input, title: '도구/API 요청',
+      issueMarkdown: '실행 명령 `npm run --silent policy:probe:browser-tools-list`', files: operationFiles },
+      directory, () => {}, fixture.request);
+    assert.equal(issue.number, 1);
+    const body = fixture.issues[0].body;
+    for (const name of Object.keys(operationFiles)) {
+      assert.match(body, new RegExp('\\[' + name + '\\]\\(https://github\\.com/' + repository + '/blob/' + commit + '/'));
+    }
+    assert.match(body, /npm run --silent /);
+    await assert.rejects(publishHandoff({ ...input, files: { ...operationFiles, extra: 'x' } },
+      directory, () => {}, fixture.request), { status: 409 });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

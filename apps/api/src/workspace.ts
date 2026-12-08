@@ -29,15 +29,25 @@ export interface ScreenWork extends ApprovalRecord {
   links?: (Policy & { digest: string })[];
 }
 
+export interface OperationWork {
+  draft?: { source: string; digest: string };
+  approved?: { digest: string; version: string; at: string } | null;
+  review?: { version: string; at: string; revision: string; digest: string; observed: unknown } | null;
+  handoff?: { version: string; repository: string; issue: { number: number; url: string; commit: string; folderUrl: string } };
+}
+
 export interface Workspace {
   revision: number;
   screens: Record<string, ScreenWork>;
+  operations?: Record<string, OperationWork>;
 }
 
 type LegacyWorkspace = ScreenWork & Pick<Workspace, 'revision'> & { id?: unknown; issue?: unknown };
 
 export function readWorkspace(saved: Workspace | LegacyWorkspace): Workspace {
-  if ('screens' in saved && saved.screens) return saved;
+  if ('screens' in saved && saved.screens) {
+    return saved;
+  }
   const { revision, id: _id, issue: _issue, ...legacy } = saved as LegacyWorkspace;
   return { revision, screens: Object.hasOwn(legacy, 'draft') || legacy.history?.length ? { layout: legacy } : {} };
 }

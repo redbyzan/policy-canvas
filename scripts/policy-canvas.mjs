@@ -92,9 +92,8 @@ function commandInit(options) {
   mkdirSync(configDirectory, { recursive: true });
   const ignore = resolve(safeRepoRelative(configDirectory + '/.gitignore', '제외 목록'));
   const previous = existsSync(ignore) ? readFileSync(ignore, 'utf8') : '';
-  if (!previous.split(/\r?\n/).includes('state/')) {
-    writeFileSync(ignore, previous + (previous && !previous.endsWith('\n') ? '\n' : '') + 'state/\n');
-  }
+  const exclusions = ['state/', 'operations.local.json'].filter(path => !previous.split(/\r?\n/).includes(path));
+  if (exclusions.length) writeFileSync(ignore, previous + (previous && !previous.endsWith('\n') ? '\n' : '') + exclusions.join('\n') + '\n');
   writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n', { flag: 'wx' });
   process.stdout.write('준비 완료: ' + configPath + '\n');
   process.stdout.write('다음: 정책 시나리오를 scenarioBindings에 연결하고 `policy-canvas check --base <git-ref>` 를 실행하세요.\n');
@@ -107,6 +106,8 @@ function commandDev() {
   const projectBuild = readProjectPath(config.projectBuild);
   const projects = resolve(stateDirectory, 'projects.json');
   const sources = resolve(stateDirectory, 'project-sources.json');
+  const registry = configDirectory + '/operations.local.json';
+  const operationRegistry = existsSync(registry) ? resolve(safeRepoRelative(registry, '도구·API 등록부')) : undefined;
   mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
   // The server treats an explicit registry path as required; seed empty ones on first run.
   if (!existsSync(projects)) writeFileSync(projects, '[]\n');
@@ -121,6 +122,7 @@ function commandDev() {
     POLICY_CANVAS_PROJECTS: projects,
     POLICY_CANVAS_PROJECT: resolve(projectBuild),
     POLICY_CANVAS_SOURCES: sources,
+    ...(operationRegistry && { POLICY_CANVAS_OPERATION_REGISTRY: operationRegistry }),
   });
   const child = spawn(process.execPath, [resolve(packageRoot, 'server.mjs')], { stdio: 'inherit', env });
   const stop = () => child.kill('SIGTERM');

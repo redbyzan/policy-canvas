@@ -36,7 +36,8 @@ function renderList() {
     const card = element('li', '', 'project-card');
     const home = projectHome(project.id);
     const actions = element('div', '', 'project-actions');
-    actions.append(link('캔버스 열기', home), link('설정', home + 'settings', 'project-link secondary'));
+    actions.append(link('캔버스 열기', home), link('도구·API', home + 'tools', 'project-link secondary'),
+      link('설정', home + 'settings', 'project-link secondary'));
     card.append(element('h2', project.name),
       element('p', project.build?.label ?? '화면 빌드 연결 대기'),
       element('p', project.repository || '저장소 연결 대기'), actions);
@@ -82,6 +83,7 @@ function renderSettings() {
   document.title = project.name + ' 설정 · 정책 캔버스';
   byId('settings-heading').textContent = project.name;
   byId('open-project').href = projectHome(project.id);
+  byId('open-tools').href = projectHome(project.id) + 'tools';
   selectOptions(byId('setting-build'), builds, project.build?.id, item => item.label + ' · ' + item.source);
   selectOptions(byId('setting-design'), designs, project.design?.id, item => item.label + ' · ' + item.version);
   byId('setting-repository').value = project.repository;
