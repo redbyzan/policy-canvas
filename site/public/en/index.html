@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#17191d">
+  <meta name="description" content="Define behavior in Gherkin, review working prototypes, and hand approved policies to developers. An open-source workspace installed in your project.">
+  <link rel="canonical" href="https://policy-canvas.reord.kr/en/">
+  <link rel="alternate" hreflang="ko" href="https://policy-canvas.reord.kr/">
+  <link rel="alternate" hreflang="en" href="https://policy-canvas.reord.kr/en/">
+  <title>Policy Canvas | Define behavior with the screen in view</title>
+  <link rel="stylesheet" href="/site.css">
+  <script type="module" src="/site.js"></script>
+</head>
+<body>
+  <a class="skip" href="#content">Skip to content</a>
+  <header class="header">
+    <div class="wrap mast">
+      <a class="identity" href="/en/"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>Policy Canvas</a>
+      <nav class="nav" aria-label="Main menu">
+        <a class="overview-link" href="#workflow">Workflow</a>
+        <a href="#install">Install</a>
+        <a class="language" href="/" lang="ko" hreflang="ko">한국어</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="content">
+    <section class="hero" aria-labelledby="intro">
+      <div class="wrap hero-layout">
+        <div class="hero-copy">
+          <h1 id="intro">Define behavior with the screen in view.</h1>
+          <p>Give product teams and developers one open-source workspace to agree on behavior, approve Gherkin, and verify it in a working prototype.</p>
+          <div class="actions">
+            <a class="primary" href="#install">Install in your project</a>
+            <a class="secondary" href="https://github.com/redbyzan/policy-canvas">GitHub</a>
+          </div>
+        </div>
+        <figure class="product">
+          <a href="/assets/workspace.webp" aria-label="View the product canvas at full size">
+            <img src="/assets/workspace.webp" width="1396" height="797" alt="Policy Canvas with a chatbot conversation on the left and linked policies and prototype review on the right">
+          </a>
+          <figcaption><span>Policy Canvas · Chat example</span><a href="/assets/workspace.webp">View full size</a></figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="workflow wrap" id="workflow" aria-labelledby="workflow-title">
+      <div class="workflow-overview">
+        <h2 id="workflow-title">From agreement<br>to implementation</h2>
+        <p>When someone sends a chat message, what should appear first? Record the team’s answer, verify it, and hand it to developers.</p>
+        <div class="stages" data-stages hidden aria-label="Policy workflow">
+          <button type="button" id="stage-write" aria-controls="example-write"><span aria-hidden="true">01</span>Write and approve</button>
+          <button type="button" id="stage-review" aria-controls="example-review"><span aria-hidden="true">02</span>Run the scenario</button>
+          <button type="button" id="stage-handoff" aria-controls="example-handoff"><span aria-hidden="true">03</span>Hand off to developers</button>
+        </div>
+      </div>
+      <div class="examples">
+        <section class="example" id="example-write">
+          <h3>Record acceptance criteria in Gherkin</h3>
+          <p>Refine the conditions and expected results with Codex beside the screen, then approve the reviewed text.</p>
+          <pre><code><strong>Scenario</strong>: See the message and reply in the same conversation
+  <em>Given</em> the user has opened an existing chatbot conversation
+  <em>When</em> the user sends a message
+  <em>Then</em> show the sent message in a user bubble first
+  <em>And</em> show the reply in the same conversation</code></pre>
+          <a class="text-link" href="https://github.com/redbyzan/policy-canvas/blob/main/pilot/pm-review.feature">Read the original pilot policy</a>
+        </section>
+        <section class="example" id="example-review">
+          <h3>Verify the same scenario</h3>
+          <p>Send a message in the prototype and check that both steps appear in the approved order.</p>
+          <ol class="checks">
+            <li>The user’s message appears first.</li>
+            <li>The reply follows in the original conversation.</li>
+          </ol>
+          <details>
+            <summary>How do tool and API policies work?</summary>
+            <p>Run the verifier registered in the project and compare its actual response with the approved scenario.</p>
+          </details>
+        </section>
+        <section class="example" id="example-handoff">
+          <h3>Hand off the approved revision</h3>
+          <p>A development request bundles the approved source and the materials needed to run the scenario. Teams that connect GitHub open the pinned revision from a product repository issue. Connect changed scenarios to the project’s tests and CI.</p>
+          <ul class="handoff">
+            <li><code>policy.feature</code><span>Approved Gherkin</span></li>
+            <li><code>prototype.html</code><span>Runnable browser prototype</span></li>
+            <li><code>manifest.json</code><span>Build and approval identifiers</span></li>
+          </ul>
+        </section>
+      </div>
+    </section>
+
+    <section class="install" id="install" aria-labelledby="install-title">
+      <div class="wrap install-layout">
+        <div>
+          <h2 id="install-title">Install Policy Canvas in your project.</h2>
+          <p>A developer connects a screen build and repository. The product team opens the workspace in a browser to review and approve policies.</p>
+          <a class="text-link" href="https://github.com/redbyzan/policy-canvas">Full setup guide</a>
+        </div>
+        <div class="install-command">
+          <div class="command-meta"><span>Node.js 22.13 or later</span><button type="button" data-copy data-label="Copy" data-success="Copied" data-failure="Select the commands to copy them." hidden>Copy</button></div>
+          <pre><code id="install-code">npm install --save-dev --save-exact @redbyzan/policy-canvas@0.1.0
+npm exec -- policy-canvas init --project-build .policy-canvas/build --port 18479
+npm exec -- policy-canvas dev</code></pre>
+          <p class="command-note">Place your screen build in <code>.policy-canvas/build</code>, then run these commands from the project root.</p>
+          <span class="sr-only" data-copy-status role="status"></span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap footer">
+    <span>© ReOrd</span>
+    <a href="https://github.com/redbyzan/policy-canvas">GitHub</a>
+    <a href="https://github.com/redbyzan/policy-canvas/blob/main/LICENSE">Apache-2.0</a>
+  </footer>
+</body>
+</html>

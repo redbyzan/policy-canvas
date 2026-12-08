@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#17191d">
+  <meta name="description" content="제품 화면에서 팀과 정책을 정하고, Gherkin으로 기록하고, 작동하는 화면에서 검수하세요. 프로젝트에 설치하는 오픈소스 정책 작업 공간입니다.">
+  <link rel="canonical" href="https://policy-canvas.reord.kr/">
+  <link rel="alternate" hreflang="ko" href="https://policy-canvas.reord.kr/">
+  <link rel="alternate" hreflang="en" href="https://policy-canvas.reord.kr/en/">
+  <title>정책 캔버스 | 화면을 보며 정책을 정하는 곳</title>
+  <link rel="stylesheet" href="/site.css">
+  <script type="module" src="/site.js"></script>
+</head>
+<body>
+  <a class="skip" href="#content">본문으로 이동</a>
+  <header class="header">
+    <div class="wrap mast">
+      <a class="identity" href="/"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>정책 캔버스</a>
+      <nav class="nav" aria-label="주 메뉴">
+        <a class="overview-link" href="#workflow">사용 흐름</a>
+        <a href="#install">설치</a>
+        <a class="language" href="/en/" lang="en" hreflang="en">English</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="content">
+    <section class="hero" aria-labelledby="intro">
+      <div class="wrap hero-layout">
+        <div class="hero-copy">
+          <h1 id="intro">화면을 보며<br>정책을 정하세요.</h1>
+          <p>기획자와 개발자가 같은 화면에서 동작을 정하고, Gherkin 원문을 승인하고, 실행 화면에서 검수하는 오픈소스 작업 공간입니다.</p>
+          <div class="actions">
+            <a class="primary" href="#install">프로젝트에 설치</a>
+            <a class="secondary" href="https://github.com/redbyzan/policy-canvas">GitHub</a>
+          </div>
+        </div>
+        <figure class="product">
+          <a href="/assets/workspace.webp" aria-label="제품 캔버스 화면 크게 보기">
+            <img src="/assets/workspace.webp" width="1396" height="797" alt="정책 캔버스 왼쪽의 챗봇 대화 화면과 오른쪽의 연결 정책 및 프로토타입 검토 패널">
+          </a>
+          <figcaption><span>정책 캔버스 · 채팅 UI 예시</span><a href="/assets/workspace.webp">크게 보기</a></figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="workflow wrap" id="workflow" aria-labelledby="workflow-title">
+      <div class="workflow-overview">
+        <h2 id="workflow-title">규칙이 개발로<br>이어지는 과정</h2>
+        <p>‘채팅을 보내면 무엇이 먼저 보여야 할까요?’ 팀이 정한 답을 정책으로 남기고, 같은 기준으로 검수하고 전달합니다.</p>
+        <div class="stages" data-stages hidden aria-label="정책 작업 단계">
+          <button type="button" id="stage-write" aria-controls="example-write"><span aria-hidden="true">01</span>정책 작성·승인</button>
+          <button type="button" id="stage-review" aria-controls="example-review"><span aria-hidden="true">02</span>실행 화면 검수</button>
+          <button type="button" id="stage-handoff" aria-controls="example-handoff"><span aria-hidden="true">03</span>개발 요청 전달</button>
+        </div>
+      </div>
+      <div class="examples">
+        <section class="example" id="example-write">
+          <h3>승인 기준을 Gherkin으로 남깁니다</h3>
+          <p>화면 옆에서 Codex와 조건·기대 결과를 구체화하고, 팀이 검토한 원문을 승인합니다.</p>
+          <pre><code><strong>시나리오</strong>: 전송한 메시지와 답변을 같은 대화에서 확인한다
+  <em>조건</em> 사용자가 일반 챗봇의 기존 대화를 열었다
+  <em>만일</em> 사용자가 메시지를 보낸다
+  <em>그러면</em> 보낸 메시지를 사용자 말풍선에 먼저 표시한다
+  <em>그리고</em> 답변을 같은 대화에 이어 표시한다</code></pre>
+          <a class="text-link" href="https://github.com/redbyzan/policy-canvas/blob/main/pilot/pm-review.feature">시범 정책 원문 보기</a>
+        </section>
+        <section class="example" id="example-review">
+          <h3>같은 시나리오를 실행합니다</h3>
+          <p>프로토타입에서 메시지를 보내고, 각 단계가 승인한 순서대로 표시되는지 확인합니다.</p>
+          <ol class="checks">
+            <li>사용자 메시지가 먼저 나타납니다.</li>
+            <li>답변이 원래 대화에 이어집니다.</li>
+          </ol>
+          <details>
+            <summary>도구·API 정책은 어떻게 검수하나요?</summary>
+            <p>프로젝트에 등록한 실행 검수기로 실제 응답을 받아 승인 시나리오의 기대값과 비교합니다.</p>
+          </details>
+        </section>
+        <section class="example" id="example-handoff">
+          <h3>같은 승인본을 개발자에게 전달합니다</h3>
+          <p>승인 원문과 실행 자료를 개발 요청에 담습니다. GitHub를 연결한 팀은 제품 저장소 이슈에서 해당 리비전을 엽니다. 변경한 정책의 시나리오는 프로젝트 테스트와 CI에 연결합니다.</p>
+          <ul class="handoff">
+            <li><code>policy.feature</code><span>승인한 Gherkin 원문</span></li>
+            <li><code>prototype.html</code><span>브라우저에서 실행하는 검수 화면</span></li>
+            <li><code>manifest.json</code><span>빌드와 승인본을 식별하는 기록</span></li>
+          </ul>
+        </section>
+      </div>
+    </section>
+
+    <section class="install" id="install" aria-labelledby="install-title">
+      <div class="wrap install-layout">
+        <div>
+          <h2 id="install-title">팀의 프로젝트에<br>정책 캔버스를 설치하세요.</h2>
+          <p>개발자가 화면 빌드와 저장소를 연결하면, 기획자는 실행 기기의 브라우저에서 정책을 검토하고 승인합니다.</p>
+          <a class="text-link" href="https://github.com/redbyzan/policy-canvas#프로젝트에-설치">전체 설치 가이드</a>
+        </div>
+        <div class="install-command">
+          <div class="command-meta"><span>Node.js 22.13 이상</span><button type="button" data-copy data-label="복사" data-success="복사 완료" data-failure="명령을 직접 선택해 복사하세요." hidden>복사</button></div>
+          <pre><code id="install-code">npm install --save-dev --save-exact @redbyzan/policy-canvas@0.1.0
+npm exec -- policy-canvas init --project-build .policy-canvas/build --port 18479
+npm exec -- policy-canvas dev</code></pre>
+          <p class="command-note">프로젝트 화면 빌드를 <code>.policy-canvas/build</code>에 준비한 뒤 프로젝트 루트에서 실행하세요.</p>
+          <span class="sr-only" data-copy-status role="status"></span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap footer">
+    <span>© ReOrd</span>
+    <a href="https://github.com/redbyzan/policy-canvas">GitHub</a>
+    <a href="https://github.com/redbyzan/policy-canvas/blob/main/LICENSE">Apache-2.0</a>
+  </footer>
+</body>
+</html>
