@@ -1,0 +1,65 @@
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  font: 16px/1.6 system-ui, -apple-system, sans-serif;
+  color: var(--pc-ink);
+  background: var(--pc-canvas);
+}
+[hidden] { display: none !important; }
+a { color: var(--pc-accent-strong); }
+a:focus-visible { outline: 2px solid var(--pc-accent-strong); outline-offset: 4px; }
+.landing-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px max(20px, calc((100vw - 1080px) / 2));
+  background: var(--pc-paper);
+  border-bottom: 1px solid var(--pc-line);
+}
+.identity { color: var(--pc-ink); font-weight: 650; text-decoration: none; }
+.language { display: flex; align-items: center; gap: 3px; font-size: 14px; }
+.language a {
+  min-height: 40px;
+  display: grid;
+  align-items: center;
+  padding: 4px 10px;
+  color: var(--pc-muted);
+  text-decoration: none;
+  border-radius: 5px;
+}
+.language a[aria-current] { background: var(--pc-accent-tint); color: var(--pc-ink); }
+.language a:hover { color: var(--pc-ink); }
+main {
+  width: min(calc(100% - 40px), 640px);
+  margin-inline: auto;
+  padding: clamp(38px, 9vh, 100px) 0 42px;
+}
+h1, h2, p { margin: 0; }
+h1 { font-size: clamp(36px, 7vw, 60px); line-height: 1.12; letter-spacing: -.04em; }
+.description { margin-top: 14px; max-width: 52ch; color: var(--pc-muted); }
+section {
+  margin-top: 34px;
+  padding: clamp(19px, 4vw, 29px);
+  border: 1px solid var(--pc-line);
+  border-radius: 9px;
+  background: var(--pc-paper);
+}
+h2 { font-size: 19px; margin-bottom: 4px; }
+#status { color: var(--pc-muted); }
+.connect {
+  display: inline-flex;
+  align-items: center;
+  min-height: 42px;
+  margin-top: 16px;
+  padding: 6px 14px;
+  border-radius: 5px;
+  color: var(--pc-canvas);
+  background: var(--pc-accent-strong);
+  font-weight: 650;
+  text-decoration: none;
+}
+.connect:hover { background: var(--pc-accent); }
+.tablet { margin-top: 13px; font-size: 14px; color: var(--pc-muted); }
+.docs { display: inline-block; margin-top: 18px; font-size: 14px; }

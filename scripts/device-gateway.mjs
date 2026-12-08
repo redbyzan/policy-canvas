@@ -2,6 +2,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { isIPv4 } from 'node:net';
+import { landingStyle, renderLanding } from './device-landing.mjs';
 
 const host = 'canvas.reord.kr';
 const origin = 'https://' + host;
@@ -47,25 +48,20 @@ function finish(res, code, body = '', mime = 'text/plain; charset=utf-8') {
   res.end(body);
 }
 const pairingAddress = 'http://' + pairingIp + ':' + pairingPort + '/open';
-const landing = path => '<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-  '<title>정책 캔버스</title><script src="/_device/connect.js" defer></script>' +
-  '<main><h1>정책 캔버스</h1><p id="status" role="status">이 브라우저에서 기기 연결이 필요합니다.</p>' +
-  '<p><a id="reconnect" href="' + pairingAddress + (path === '/screens' ? '?view=screens' : '') + '">기기 연결하기</a></p>' +
-  '<p>갤럭시 탭에서는 Tailscale을 켜고 Chrome에서 연결해 주세요.</p></main></html>';
 const connect = `(async () => {
   const ticket = new URLSearchParams(location.hash.slice(1)).get('device');
   if (!ticket) return;
   const destination = location.pathname === '/screens' ? '/screens' : '/';
-  history.replaceState(null, '', destination);
+  history.replaceState(null, '', destination + location.search);
   const status = document.getElementById('status');
   const reconnect = document.getElementById('reconnect');
-  status.textContent = '기기를 연결하고 있습니다.';
+  status.textContent = status.dataset.connecting;
   reconnect.hidden = true;
   try {
     const response = await fetch('/_device/exchange', { method:'POST', headers:{'Content-Type':'text/plain'}, body:ticket });
     if (response.ok) return location.replace(destination);
   } catch {}
-  status.textContent = '기기를 연결하지 못했습니다. 아래에서 다시 연결해 주세요.';
+  status.textContent = status.dataset.failed;
   reconnect.hidden = false;
 })();`;
 
@@ -132,11 +128,13 @@ createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/_device/exchange') return await exchange(req, res);
     if (req.method === 'POST' && url.pathname === '/_device/ready' && session) return verify(req, res, session);
     if (!session) {
+      if (req.method === 'GET' && url.pathname === '/_device/landing.css') return finish(res, 200, landingStyle, 'text/css; charset=utf-8');
       if (req.method === 'GET' && url.pathname === '/_device/connect.js') return finish(res, 200, connect, 'text/javascript; charset=utf-8');
       if ((req.method === 'GET' || req.method === 'HEAD') && (url.pathname === '/' || url.pathname === '/screens') &&
           req.headers['sec-fetch-dest'] !== 'iframe') {
-        res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'");
-        return finish(res, 200, req.method === 'HEAD' ? '' : landing(url.pathname), 'text/html; charset=utf-8');
+        res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'");
+        const language = url.searchParams.get('lang') === 'en' ? 'en' : 'ko';
+        return finish(res, 200, req.method === 'HEAD' ? '' : renderLanding(url.pathname, language, pairingAddress), 'text/html; charset=utf-8');
       }
       return finish(res, 401, '이 기기의 연결 링크를 열어 주세요.');
     }
@@ -147,17 +145,24 @@ createServer(async (req, res) => {
   }
 }).listen(gatewayPort, '127.0.0.1', () => console.log('정책 캔버스 HTTPS gateway ready'));
 
+const pairingLocations = new Map([
+  ['/open', '/'],
+  ['/open?view=screens', '/screens'],
+  ['/open?lang=en', '/?lang=en'],
+  ['/open?view=screens&lang=en', '/screens?lang=en'],
+]);
+
 createServer((req, res) => {
   common(res);
   const ip = req.socket.remoteAddress;
-  const gallery = req.url === '/open?view=screens';
-  if (req.method !== 'GET' || (req.url !== '/open' && !gallery) || req.headers.host !== pairingIp + ':' + pairingPort ||
+  const destination = pairingLocations.get(req.url);
+  if (req.method !== 'GET' || !destination || req.headers.host !== pairingIp + ':' + pairingPort ||
       (ip !== pairingIp && ip !== tabletIp)) return finish(res, 404);
   const now = Date.now();
   for (const [value, ticket] of tickets) if (ticket.until <= now) tickets.delete(value);
   if (tickets.size >= 32) return finish(res, 429);
   const token = randomBytes(32).toString('hex');
   tickets.set(token, { device: ip === tabletIp ? 'galaxy' : 'mac', until: now + 120_000 });
-  res.writeHead(303, { Location: origin + (gallery ? '/screens' : '/') + '#device=' + token });
+  res.writeHead(303, { Location: origin + destination + '#device=' + token });
   res.end();
 }).listen(pairingPort, pairingIp, () => console.log('정책 캔버스 기기 연결 ready'));
