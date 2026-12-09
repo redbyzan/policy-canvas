@@ -16,8 +16,8 @@ export interface ImplementationEvidence {
   cucumber: { runnable: boolean; blocked: boolean; completedAt?: string; result: CucumberEvidence | null } | null;
 }
 export function policyImplementation(root: string | undefined, project: string, source: string | undefined,
-  enabled?: boolean, needsCompletion?: boolean): ImplementationEvidence[];
+  enabled?: boolean, screenId?: string): Promise<ImplementationEvidence[]>;
 export function runPolicyCucumber(root: string | undefined, project: string, source: string, scenario: unknown,
-  needsCompletion?: boolean): Promise<CucumberEvidence>;
-export function completePolicyImplementation(root: string, project: string, policyFile: string): number;
+  screenId?: string): Promise<CucumberEvidence>;
+export function completePolicyImplementation(root: string, project: string, policyFile: string, screenId: string): number;
 export function verifyPolicyImplementation(root: string, project: string): boolean;

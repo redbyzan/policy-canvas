@@ -442,7 +442,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     const developmentRequestHistory = { ...state.developmentRequestHistory };
     for (const [key, request] of Object.entries(developmentRequests)) {
       if (request.brief.screen.id !== id) continue;
-      developmentRequestHistory[request.id] = request;
+      if (!request.pending) developmentRequestHistory[request.id] = request;
       delete developmentRequests[key];
     }
     return { developmentRequests, developmentRequestHistory };
@@ -710,8 +710,17 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
   const developmentRequestKey = (request: AgentDevelopmentRequest) => request.brief.change ? request.id : request.brief.screen.id;
   function withChangeRequest(request: AgentDevelopmentRequest,
       base: Pick<Workspace, 'developmentRequests' | 'developmentRequestHistory'> = state) {
-    return { developmentRequestHistory: base.developmentRequestHistory,
-      developmentRequests: { ...base.developmentRequests, [developmentRequestKey(request)]: request } };
+    const developmentRequests = { ...base.developmentRequests };
+    if (request.pending && request.brief.change) {
+      for (const [key, entry] of Object.entries(developmentRequests)) {
+        if (entry.pending && entry.brief.change?.action === request.brief.change.action &&
+            entry.brief.screen.id === request.brief.screen.id && entry.changeTarget === request.changeTarget) {
+          delete developmentRequests[key];
+        }
+      }
+    }
+    developmentRequests[developmentRequestKey(request)] = request;
+    return { developmentRequestHistory: base.developmentRequestHistory, developmentRequests };
   }
 
   function checkScreenChange(res: Response, body: Record<string, unknown>, action: ScreenChangeAction, frame: Frame,
@@ -1340,18 +1349,18 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       if (!policy) reject('정책 버전이 바뀌었습니다. 정책 탭을 다시 열어 주세요.', 409);
       const root = process.env.POLICY_CANVAS_IMPLEMENTATION_ROOT;
       const enabled = process.env.POLICY_CANVAS_CUCUMBER === '1';
-      const needsCompletion = Boolean(state.createdScreens?.[frame.id]?.developmentRequired);
+      const developmentScreen = state.createdScreens?.[frame.id]?.developmentRequired ? frame.id : undefined;
       if (url.pathname.endsWith('/run')) {
         if (!enabled) reject('이 프로젝트에서 로컬 Cucumber 실행이 꺼져 있습니다.', 403);
         if (!isCurrent()) reject('프로젝트 연결이 바뀌었습니다. 다시 열어 주세요.', 409);
         try {
-          await runPolicyCucumber(root, id, policy.source, scenario, needsCompletion);
+          await runPolicyCucumber(root, id, policy.source, scenario, developmentScreen);
         } catch (error) {
           reject(error instanceof Error ? error.message : '테스트를 실행하지 못했습니다.', 409);
         }
       }
-      return respond(res, 200, { title: policy.title, needsCompletion,
-        evidence: policyImplementation(root, id, policy.source, enabled, needsCompletion) });
+      return respond(res, 200, { title: policy.title, needsCompletion: Boolean(developmentScreen),
+        evidence: await policyImplementation(root, id, policy.source, enabled, developmentScreen) });
     }
     const acceptsUpload = url.pathname === '/api/dialogue' || url.pathname === '/api/attachment-preview';
     const body = await json(req, acceptsUpload ? attachmentRequestBytes : undefined);
@@ -1698,7 +1707,8 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
           const description = editor.label + '의 ' + designPropertyLabel(editor.property) + ' 값을 ' + before + 'px에서 ' + after + 'px로 변경합니다.';
           const development = checkScreenChange(res, body, 'edit', frame, description);
           if (!development) return;
-          storeScreenEdit(frameId, work, { ...edit, applied: value, preview: undefined }, withChangeRequest(development));
+          const request = { ...development, changeTarget: editor.designRevision };
+          storeScreenEdit(frameId, work, { ...edit, applied: value, preview: undefined }, withChangeRequest(request));
         } else if (body.action === 'reset' && edit.preview && body.reviewOnly !== true) {
           storeScreenEdit(frameId, work, { ...edit, preview: undefined });
         } else reject('현재 시안에서 수행할 동작을 확인해 주세요.', 409);

@@ -345,11 +345,11 @@ else if (command === 'verify-implementation') {
   } catch (error) { fail(error.message); }
 }
 else if (command === 'complete-implementation') {
-  if (!/^[a-z0-9-]{1,64}$/.test(options.project ?? '') || !options.policy) {
-    fail('--project <프로젝트 ID>와 --policy <정책 파일 경로>를 지정해 주세요.');
+  if (!/^[a-z0-9-]{1,64}$/.test(options.project ?? '') || !options.screen || !options.policy) {
+    fail('--project <프로젝트 ID>, --screen <화면 ID>, --policy <정책 파일 경로>를 지정해 주세요.');
   }
   try {
-    const count = completePolicyImplementation(process.cwd(), options.project, options.policy);
+    const count = completePolicyImplementation(process.cwd(), options.project, options.policy, options.screen);
     process.stdout.write('개발 완료를 기록했습니다. ' + count + '개 시나리오를 캔버스에서 테스트할 수 있습니다.\n');
   } catch (error) { fail(error.message); }
 }

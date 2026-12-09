@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { hash } from '../lib/policy.mjs';
 import { policyImplementation, verifyPolicyImplementation } from '../lib/policy-implementation.mjs';
 
-test('구현 검사 결과는 연결된 정책과 실제 소스 버전에만 적용한다', () => {
+test('구현 검사 결과는 연결된 정책과 실제 소스 버전에만 적용한다', async () => {
   const root = mkdtempSync(join(tmpdir(), 'canvas-implementation-'));
   try {
     mkdirSync(join(root, 'policies'));
@@ -20,19 +20,20 @@ test('구현 검사 결과는 연결된 정책과 실제 소스 버전에만 적
       checks:[{path:'login.test.mjs', test:'the form is visible'}] };
     writeFileSync(join(root, 'policies/implementations.json'), JSON.stringify({ version:1, projects:{ login:[entry] } }));
     const lookup = (project = 'login', text = policy) => policyImplementation(root, project, text);
-    assert.equal(lookup()[0].status, 'unverified');
+    assert.equal((await lookup())[0].status, 'unverified');
     assert.equal(verifyPolicyImplementation(root, 'login'), true);
-    assert.equal(lookup()[0].status, 'passed');
-    assert.equal(lookup()[0].implementation[0].excerpt, source.trim());
-    assert.deepEqual(lookup('other'), []);
-    assert.deepEqual(lookup('login', policy.replace('is visible','is concealed')), []);
+    const [verified] = await lookup();
+    assert.equal(verified.status, 'passed');
+    assert.equal(verified.implementation[0].excerpt, source.trim());
+    assert.deepEqual(await lookup('other'), []);
+    assert.deepEqual(await lookup('login', policy.replace('is visible','is concealed')), []);
     writeFileSync(join(root, 'product.mjs'), source.replace('true', 'false'));
-    assert.equal(lookup()[0].status, 'unverified');
+    assert.equal((await lookup())[0].status, 'unverified');
     writeFileSync(join(root, 'login.test.mjs'), "import { test } from 'node:test';\ntest('another test', () => {});\n");
     assert.equal(verifyPolicyImplementation(root, 'login'), false);
-    assert.equal(lookup()[0].status, 'failed');
+    assert.equal((await lookup())[0].status, 'failed');
     rmSync(join(root, 'product.mjs'));
-    assert.equal(lookup()[0].status, 'unavailable');
+    assert.equal((await lookup())[0].status, 'unavailable');
   } finally {
     rmSync(root, { recursive:true, force:true });
   }
@@ -84,11 +85,14 @@ Given('접수 화면이 열려 있다', function () { assert.equal(typeof submit
 When('접수를 제출한다', function () { this.result = submit(); });
 Then('등록 완료를 표시한다', function () { assert.equal(this.result, '등록 완료'); });
 `);
-    await writeFile(join(root, 'policies/implementations.json'), JSON.stringify({ version: 1, projects: { [product.id]: [{
+    const mapping = {
       policyFile: 'policies/registration.feature', policySha256: hash(policy.source), scenario: input.scenario, baseCommit: baseline,
       implementation: [{ path: 'product.mjs', anchor: 'export function submit', lines: 1 }], checks: [],
       cucumber: { support: ['registration.steps.mjs'] },
-    }] } }));
+    };
+    const writeMapping = entry => writeFile(join(root, 'policies/implementations.json'),
+      JSON.stringify({ version: 1, projects: { [product.id]: [entry] } }));
+    await writeMapping(mapping);
     const run = () => api(server, '/api/policy-implementation/run', selector);
     view = await api(server, '/api/policy-implementation', selector);
     assert.equal(view.evidence[0].implementation[0].change.kind, 'added');
@@ -103,8 +107,13 @@ Then('등록 완료를 표시한다', function () { assert.equal(this.result, '�
     assert.deepEqual(git(['diff', '--name-only', baseline, 'HEAD']).split('\n').sort(), implementationFiles.sort());
 
     const cli = fileURLToPath(new URL('../scripts/policy-canvas.mjs', import.meta.url));
-    const complete = spawnSync(process.execPath, [cli, 'complete-implementation', '--project', product.id,
-      '--policy', 'policies/registration.feature'], { cwd: root, encoding: 'utf8' });
+    const markComplete = () => spawnSync(process.execPath, [cli, 'complete-implementation', '--project', product.id,
+      '--screen', receipt.id, '--policy', 'policies/registration.feature'], { cwd: root, encoding: 'utf8' });
+    await writeFile(join(root, 'registration[steps].mjs'), 'export {};\n');
+    await writeMapping({ ...mapping, cucumber: { support: ['registration[steps].mjs'] } });
+    assert.equal(markComplete().status, 1);
+    await writeMapping(mapping);
+    const complete = markComplete();
     assert.equal(complete.status, 0, complete.stderr);
     view = await api(server, '/api/policy-implementation', selector);
     assert.equal(view.evidence[0].cucumber.runnable, true);
@@ -112,6 +121,17 @@ Then('등록 완료를 표시한다', function () { assert.equal(this.result, '�
     assert.equal(checked.status, 'passed');
     assert.equal(checked.cases, 1);
     assert.equal(checked.outcomes.PASSED, 3);
+
+    const secondDraftId = 'draft-' + '3'.repeat(32);
+    await api(server, '/api/create-unlinked-policy', { policyDraftId: secondDraftId, input });
+    const secondRequest = { ...request, screenId: 'manual-' + '4'.repeat(32), policyDraftId: secondDraftId };
+    const secondPreview = await api(server, '/api/screen-change-preview', { ...secondRequest, operation: '/api/create-screen' });
+    const second = await api(server, '/api/create-screen', { ...secondRequest, reviewVersion: secondPreview.version });
+    const secondSelector = { ...selector, frameId: second.receipt.id, digest: second.policyDigest };
+    const secondView = await api(server, '/api/policy-implementation', secondSelector);
+    assert.equal(secondView.evidence[0].cucumber.blocked, true);
+    assert.equal(secondView.evidence[0].cucumber.result, null);
+    await assert.rejects(() => api(server, '/api/policy-implementation/run', secondSelector), /개발 완료가 기록된 뒤/);
 
     await writeFile(join(root, 'product.mjs'), implementation.replace('등록 완료', '접수 오류'));
     view = await api(server, '/api/policy-implementation', selector);

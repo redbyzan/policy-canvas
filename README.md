@@ -92,7 +92,7 @@ CI는 비교 기준 브랜치를 가져온 뒤 `npm exec -- policy-canvas check 
 
 개발 시작 전의 전체 커밋 SHA를 구현 연결의 `baseCommit`에 기록하면 **구현 코드**에서 연결 파일의 추가·변경분을 볼 수 있습니다. Cucumber 테스트는 정확한 정책 `.feature`와 시나리오에 `cucumber.support`로 단계 정의 파일을, `cucumber.inputs`로 함께 버전을 확인할 테스트 의존 파일을 연결합니다. `npm exec -- policy-canvas dev --cucumber local`로 시작하면 캔버스에서 등록된 Cucumber 시나리오를 실행할 수 있습니다. 포트가 겹치면 `--port <포트>`를 지정합니다.
 
-새로 등록한 화면은 개발 완료 대기에서 시작합니다. 개발자가 실제 제품 코드와 Cucumber 단계를 연결한 뒤 `npm exec -- policy-canvas complete-implementation --project <ID> --policy <정책파일>`을 실행하면 해당 버전의 테스트가 열립니다. 연결된 정책·코드·테스트가 바뀌면 현재 버전의 개발 완료와 검증 결과를 다시 기록해야 합니다.
+새로 등록한 화면은 개발 완료 대기에서 시작합니다. 개발자가 실제 제품 코드와 Cucumber 단계를 연결한 뒤 `npm exec -- policy-canvas complete-implementation --project <프로젝트-ID> --screen <화면-ID> --policy <정책파일>`을 실행하면 해당 화면과 버전의 테스트가 열립니다. 화면 ID는 개발 요청 또는 화면의 검토 링크에 있는 `screen` 값입니다. 연결된 정책·코드·테스트가 바뀌면 개발 완료와 검증 결과를 다시 기록합니다.
 
 제품 빌드 파일과 로컬 작업 상태는 프로젝트에서 관리합니다. HTML Review Bridge 연동에는 사용 권한을 확보한 별도 번들이 필요합니다.
 

@@ -137,6 +137,7 @@ export interface AgentDevelopmentRequest {
   brief: DevelopmentBrief & { repository: string | null };
   approvalRequired?: boolean;
   pending?: boolean;
+  changeTarget?: string;
   queuedAt?: string;
   openedAt?: string;
   decision?: { value: 'approved' | 'declined'; at: string };

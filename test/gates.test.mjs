@@ -356,7 +356,13 @@ test('선택한 입력창만 토큰으로 편집하고 시안과 승인 정책�
     assert.equal(snapshot.screens.layout.screenEdit.applied, '--space-2');
     assert.equal(snapshot.screens.layout.screenEdit.preview, undefined);
     assert.equal((await fetch(designUrl)).status, 200);
+    const outbox = async () => (await (await fetch(origin + '/api/development-outbox')).json()).requests;
+    const [appliedRequest] = await outbox();
     await change('reset');
+    const requests = await outbox();
+    assert.equal(requests.length, 1);
+    assert.notEqual(requests[0].id, appliedRequest.id);
+    assert.equal(requests[0].status, 'draft');
     assert.equal((await fetch(designUrl)).status, 404);
     assert.equal((await getWorkspace()).state.screens.layout.screenEdit.applied, undefined);
     assert.equal(snapshot.screens.layout.approved, undefined);
