@@ -127,7 +127,10 @@ if (codexTarget && developmentKey && handoffProjectId) {
     if (delivering) return;
     delivering = true;
     try {
-      queue ??= await codexHandoffQueue({ cwd: process.cwd(), threadId: codexTarget, remote: process.env.POLICY_CANVAS_CODEX_REMOTE });
+      if (!queue) {
+        queue = await codexHandoffQueue({ cwd: process.cwd(), threadId: codexTarget, remote: process.env.POLICY_CANVAS_CODEX_REMOTE });
+        console.log('Codex 개발 요청 알림을 이 세션에 연결했습니다.');
+      }
       await handlers.get(handoffProjectId)?.notifyDevelopmentRequests(queue);
       warned = false;
     } catch (error) {

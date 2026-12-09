@@ -96,6 +96,12 @@ Then('등록 완료를 표시한다', function () { assert.equal(this.result, '�
     assert.equal(view.evidence[0].cucumber.runnable, false);
     await assert.rejects(run, /개발 완료가 기록된 뒤/);
 
+    const implementationFiles = ['policies/registration.feature', 'product.mjs', 'registration.steps.mjs', 'policies/implementations.json'];
+    git(['add', '--', ...implementationFiles]);
+    git(['-c', 'user.name=Canvas Test', '-c', 'user.email=canvas@example.test', '-c', 'commit.gpgsign=false',
+      'commit', '--quiet', '-m', '신규 접수 화면의 정책, 구현과 테스트']);
+    assert.deepEqual(git(['diff', '--name-only', baseline, 'HEAD']).split('\n').sort(), implementationFiles.sort());
+
     const cli = fileURLToPath(new URL('../scripts/policy-canvas.mjs', import.meta.url));
     const complete = spawnSync(process.execPath, [cli, 'complete-implementation', '--project', product.id,
       '--policy', 'policies/registration.feature'], { cwd: root, encoding: 'utf8' });

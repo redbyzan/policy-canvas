@@ -1528,7 +1528,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       if (!request?.brief.change || body.version !== request.version ||
           !availableDevelopmentRequest(request, developmentRepository())) reject('개발 요청이 변경되었습니다. 전송함에서 다시 확인해 주세요.', 409);
       if (request.pending) {
-        const submitted = { ...request, pending: undefined, sentAt: new Date().toISOString() };
+        const submitted = { ...request, pending: undefined, sentAt: new Date().toISOString(), approvalRequired: Boolean(developmentKey) };
         save({ ...state, ...withChangeRequest(submitted), revision: state.revision + 1 });
       }
       return respond(res, 200, { state: workspaceView() });
