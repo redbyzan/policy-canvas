@@ -1,6 +1,6 @@
 {
   "name": "@redbyzan/policy-canvas",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Review project policies, approve Gherkin, and verify running product behavior.",
   "license": "Apache-2.0",
   "repository": {
