@@ -248,8 +248,10 @@ test('onboard preserves a foreign config and the real server shows labelled fram
       }
       try {
         const tools = (await client.listTools()).tools;
-        assert.equal(tools.length, 3);
-        assert.ok(tools.every(tool => tool.annotations.readOnlyHint));
+        assert.deepEqual(tools.filter(tool => tool.annotations.readOnlyHint).map(tool => tool.name).sort(),
+          ['policy_canvas_development_requests', 'policy_canvas_find_screens', 'policy_canvas_review', 'policy_canvas_review_status']);
+        const confirm = tools.find(tool => tool.name === 'policy_canvas_confirm_development_request');
+        assert.equal(confirm.annotations.readOnlyHint, false);
         assert.deepEqual((await call('find_screens', { projectId: args.projectId })).structuredContent.screens.map(item => item.id),
           ['login', 'home', 'tokens']);
         assert.equal((await call('review', { ...args, screenId: 'unknown' })).isError, true);
@@ -264,11 +266,35 @@ test('onboard preserves a foreign config and the real server shows labelled fram
         const approvalArgs = { ...args, digest };
         assert.equal((await call('review_status', approvalArgs)).structuredContent.approved, false);
         assert.equal((await post('approve', { digest })).status, 409);
+        assert.equal((await post('development-request-preview', { digest })).status, 409);
         const inspection = await post('inspect-draft', { digest });
         assert.equal(inspection.data.source, source);
         assert.equal((await post('approve', { digest, inspection: inspection.data.inspection })).status, 200);
         assert.equal((await call('review_status', approvalArgs)).structuredContent.approved, true);
+        const inbox = { projectId: args.projectId };
+        assert.deepEqual((await call('development_requests', inbox)).structuredContent.requests, []);
+        const preview = await post('development-request-preview', { digest });
+        assert.equal(preview.status, 200);
+        assert.equal(preview.data.brief.gherkin, source);
+        assert.deepEqual((await call('development_requests', inbox)).structuredContent.requests, []);
+        const fields = { digest, version: preview.data.version };
+        assert.equal((await post('development-request-send', { ...fields, version: digest })).status, 409);
+        const deliveries = await Promise.all([post('development-request-send', fields), post('development-request-send', fields)]);
+        assert.deepEqual(deliveries.map(item => item.status).sort(), [200, 201]);
+        const delivered = deliveries[0].data.request;
+        assert.deepEqual(deliveries[1].data.request, delivered);
+        assert.equal(deliveries[1].data.state.developmentRequests, undefined);
+        assert.deepEqual((await call('development_requests', inbox)).structuredContent.requests, [delivered]);
+        const detail = (await call('development_requests', { ...inbox, requestId: delivered.id })).structuredContent;
+        assert.equal(detail.brief.gherkin, source);
+        assert.equal(detail.brief.build.commit, COMMIT);
+        assert.equal((await post('development-request-decision', { requestId: delivered.id, action: 'approved' })).status, 403);
+        const outbox = () => fetch(scope + 'development-outbox').then(response => response.json());
+        assert.equal((await outbox()).requests[0].status, 'sent');
         assert.equal((await post('draft', { input: { ...input, then: '설정과 현재 언어를 표시한다' } })).status, 200);
+        assert.equal((await outbox()).requests[0].status, 'stale');
+        assert.deepEqual((await call('development_requests', inbox)).structuredContent.requests, []);
+        assert.equal((await call('development_requests', { ...inbox, requestId: delivered.id })).isError, true);
         assert.equal((await call('review_status', approvalArgs)).structuredContent.status, 'changed');
         assert.equal((await call('review', args)).structuredContent.previousApproval.digest, digest);
         assert.equal((await post('approve', { digest, inspection: inspection.data.inspection })).status, 409);
@@ -280,4 +306,95 @@ test('onboard preserves a foreign config and the real server shows labelled fram
     dev.kill('SIGTERM');
     await exit;
   }
+});
+
+test('restarting without Codex cannot replace a declined development request for the same brief', async t => {
+  const { root } = fixture();
+  t.after(clean(root));
+  const probe = createServer();
+  await once(probe.listen(0, '127.0.0.1'), 'listening');
+  const { port } = probe.address();
+  await new Promise(resolveClose => probe.close(resolveClose));
+  assert.equal(run(root, ['onboard', '--manifest', 'manifest.json']).status, 0);
+  const configPath = join(root, '.policy-canvas/config.json');
+  const config = JSON.parse(readFileSync(configPath, 'utf8'));
+  writeFileSync(configPath, JSON.stringify({ ...config, port }));
+  writeFileSync(join(root, 'codex'), '#!/bin/sh\ncase "$1" in\n --version) printf "codex-cli 999.0.0\\n" ;;\n queue) printf "%s\\n" "--thread --message" ;;\nesac\n', { mode: 0o700 });
+  const origin = 'http://127.0.0.1:' + port;
+  const api = origin + '/p/acme-web/api/';
+  const get = endpoint => fetch(api + endpoint);
+  async function post(endpoint, fields, authorization) {
+    const { requestKey, state } = await (await get('workspace')).json();
+    return fetch(api + endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: origin, 'X-Policy-Session': requestKey,
+        ...(authorization && { Authorization: authorization }) },
+      body: JSON.stringify({ frameId: 'login', revision: state.revision, ...fields }),
+    });
+  }
+  async function setRepository(value) {
+    const settingsUrl = origin + '/api/projects/acme-web/settings';
+    const { requestKey, revision } = await (await fetch(settingsUrl)).json();
+    const response = await fetch(settingsUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: origin, 'X-Policy-Session': requestKey },
+      body: JSON.stringify({ revision, field: 'repository', value }),
+    });
+    assert.equal(response.status, 200);
+  }
+  async function withDev(args, check) {
+    const env = { ...process.env, PATH: root + ':' + process.env.PATH };
+    const dev = spawn(process.execPath, [cli, 'dev', ...args], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const exit = once(dev, 'exit');
+    try {
+      await Promise.race([once(dev.stdout, 'data'), exit.then(() => { throw new Error('dev exited'); })]);
+      await check();
+    } finally {
+      dev.kill('SIGTERM');
+      await exit;
+    }
+  }
+  let digest, requestId;
+  await withDev(['--codex-thread', '01234567-0123-0123-0123-0123456789ab'], async () => {
+    await setRepository('team/original');
+    const input = { title: '검수 시범', scenario: '검수 화면을 연다', given: '기존 프로젝트가 있다',
+      when: '검수 링크를 연다', then: '프로젝트 설정 화면을 표시한다' };
+    const draft = await (await post('draft', { input })).json();
+    digest = draft.screens.login.draft.digest;
+    const { inspection } = await (await post('inspect-draft', { digest })).json();
+    assert.equal((await post('approve', { digest, inspection })).status, 200);
+    const { version } = await (await post('development-request-preview', { digest })).json();
+    const { request } = await (await post('development-request-send', { digest, version })).json();
+    requestId = request.id;
+    const auth = 'Bearer ' + readFileSync(join(root, '.policy-canvas/state/codex-handoff.key'), 'utf8');
+    assert.equal((await post('development-request-decision', { requestId, action: 'open' }, auth)).status, 200);
+    assert.equal((await post('development-request-decision', { requestId, version, action: 'declined' }, auth)).status, 200);
+  });
+  await withDev([], async () => {
+    const { version, request } = await (await post('development-request-preview', { digest })).json();
+    assert.equal(request.id, requestId);
+    const response = await post('development-request-send', { digest, version });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).request.id, requestId);
+    assert.equal((await get('development-requests?id=' + requestId)).status, 409);
+    const { requests } = await (await get('development-outbox')).json();
+    assert.deepEqual(requests.map(item => [item.id, item.status]), [[requestId, 'declined']]);
+
+    await setRepository('team/alternate');
+    const alternate = await (await post('development-request-preview', { digest })).json();
+    const alternateSend = await post('development-request-send', { digest, version: alternate.version });
+    assert.equal(alternateSend.status, 201);
+    const alternateId = (await alternateSend.json()).request.id;
+    assert.notEqual(alternateId, requestId);
+    await setRepository('team/original');
+    const returnToOriginal = await (await post('development-request-preview', { digest })).json();
+    const restored = await post('development-request-send', { digest, version: returnToOriginal.version });
+    assert.equal(restored.status, 200);
+    assert.equal((await restored.json()).request.id, requestId);
+    assert.equal((await get('development-requests?id=' + requestId)).status, 409);
+    const restoredOutbox = (await (await get('development-outbox')).json()).requests;
+    assert.equal(restoredOutbox.length, 2);
+    assert.equal(restoredOutbox.find(item => item.id === requestId).status, 'declined');
+    assert.equal(restoredOutbox.find(item => item.id === alternateId).current, false);
+  });
 });
