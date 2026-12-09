@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +12,7 @@ import { IdGenerator } from '@cucumber/messages';
 const packageRoot = fileURLToPath(new URL('..', import.meta.url));
 const configDirectory = '.policy-canvas';
 const configPath = resolve(configDirectory, 'config.json');
+const codexDevelopmentKeyFile = configDirectory + '/state/codex-handoff.key';
 const DEFAULT_DEV_PORT = 18479;
 const FEATURE_ENV = 'POLICY_CANVAS_FEATURE';
 const SCENARIO_ENV = 'POLICY_CANVAS_SCENARIO';
@@ -169,6 +171,22 @@ function commandDev(options = {}) {
     POLICY_CANVAS_SOURCES: sources,
     ...(operationRegistry && { POLICY_CANVAS_OPERATION_REGISTRY: operationRegistry }),
   });
+  if (options['codex-thread']) {
+    const target = options['codex-thread'] === 'current' ? process.env.CODEX_THREAD_ID : options['codex-thread'];
+    const remote = options['codex-remote'];
+    if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(target ?? '')) {
+      fail('--codex-thread에 Codex 세션 ID를 지정해 주세요. Codex 앱 세션에서 current를 사용할 수 있습니다.');
+    }
+    if (remote && !/^ws:\/\/127\.0\.0\.1:\d{1,5}$/.test(remote)) fail('--codex-remote에는 로컬 App Server의 WebSocket 주소를 지정해 주세요.');
+    const keyFile = safeRepoRelative(codexDevelopmentKeyFile, '개발 승인 키');
+    try { writeFileSync(keyFile, randomBytes(32).toString('hex'), { mode: 0o600, flag: 'wx' }); }
+    catch (error) { if (error.code !== 'EEXIST') throw error; }
+    const key = readFileSync(keyFile, 'utf8');
+    if (!/^[a-f0-9]{64}$/.test(key)) fail('로컬 개발 승인 키를 확인해 주세요.');
+    env.POLICY_CANVAS_CODEX_THREAD = target;
+    env.POLICY_CANVAS_CODEX_DEVELOPMENT_KEY = key;
+    if (remote) env.POLICY_CANVAS_CODEX_REMOTE = remote;
+  }
   const child = spawn(process.execPath, [resolve(packageRoot, 'server.mjs')], { stdio: 'inherit', env });
   const stop = () => child.kill('SIGTERM');
   process.on('SIGINT', stop);
@@ -323,7 +341,7 @@ else if (command === 'mcp') {
   try {
     const { runAgentReviewMcp } = await import('../lib/agent-review-mcp.mjs');
     const { version } = JSON.parse(readFileSync(resolve(packageRoot, 'package.json'), 'utf8'));
-    await runAgentReviewMcp({ origin, version });
+    await runAgentReviewMcp({ origin, version, developmentKeyFile: resolve(codexDevelopmentKeyFile) });
   } catch (error) {
     fail(error.message);
   }

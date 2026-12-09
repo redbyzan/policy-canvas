@@ -48,6 +48,7 @@ let proposals = [];
 let reviewPrototypes = [];
 let sourceBaseHidden = true;
 let requestKey;
+let developmentRequestSession;
 let frameEditor;
 let frameEditors = [];
 let areaInspectionFrame;
@@ -898,6 +899,8 @@ function renderComposer() {
   ui['ai-run-base'].dataset.scenario = baseScenario?.id ?? '';
   ui['ai-run-base'].dataset.frameId = baseScenario?.frameId ?? '';
   ui['ai-revise'].disabled = busy || !frame;
+  ui['ai-send-development-request'].hidden = !confirmed;
+  ui['ai-send-development-request'].disabled = busy;
   ui['ai-approve'].hidden = !valid || confirmed;
   ui['ai-approve'].disabled = busy || !inspected;
   ui['ai-approval-hint'].hidden = !valid || confirmed || Boolean(inspected);
@@ -1260,6 +1263,8 @@ function renderWork() {
   historyLink.href = '/p/' + (projectPath.split('/')[2] || 'unad-agent') + '/settings#project-approvals';
   ui.approve.hidden = !valid || confirmed || editing;
   ui.approve.disabled = busy || !inspected || changedReviewLink(id);
+  ui['send-development-request'].hidden = !confirmed;
+  ui['send-development-request'].disabled = busy;
   ui['download-request'].hidden = !confirmed;
   ui['download-request'].disabled = busy;
   ui['handoff-request'].hidden = !confirmed || id !== handoffFrameId;
@@ -1775,6 +1780,159 @@ function approveDraft(frameId) {
 
 ui.approve.addEventListener('click', () => approveDraft(policyTarget()));
 ui['ai-approve'].addEventListener('click', () => approveDraft(dialogueTarget()));
+
+const developmentOutbox = ui['development-outbox'];
+const developmentStatuses = {
+  sent: '전송됨', queued: 'Codex 알림 전송', awaiting: '개발 승인 대기',
+  approved: '개발 승인', declined: '반려', stale: '새 버전 필요',
+};
+let outboxRefresh;
+let outboxSession;
+async function refreshDevelopmentOutbox(session) {
+  const list = ui['development-outbox-list'];
+  const reading = () => list.contains(document.activeElement);
+  try {
+    if (reading()) return;
+    const { requests } = await request('/api/development-outbox');
+    if (outboxSession !== session || !developmentOutbox.open) return;
+    if (reading()) return;
+    ui['development-outbox-status'].textContent = requests.length ? '' : '보낸 개발지시서가 없습니다.';
+    ui['development-outbox-status'].hidden = Boolean(requests.length);
+    ui['development-outbox-list'].replaceChildren(...requests.map(item => {
+      const row = document.createElement('li');
+      const detail = document.createElement('div');
+      const title = document.createElement('strong');
+      title.textContent = item.title;
+      const meta = document.createElement('small');
+      meta.textContent = item.screen.title + ' · ' + formatReviewTime(item.sentAt) +
+        (!item.current && item.status !== 'stale' ? ' · 이전 버전' : '');
+      detail.append(title, meta);
+      const status = document.createElement('span');
+      status.className = 'badge';
+      status.textContent = developmentStatuses[item.status] ?? item.status;
+      row.append(detail, status);
+      return row;
+    }));
+  } catch (error) {
+    if (outboxSession !== session || !developmentOutbox.open) return;
+    ui['development-outbox-status'].textContent = error.message;
+    ui['development-outbox-status'].hidden = false;
+  } finally {
+    if (outboxSession === session && developmentOutbox.open) {
+      outboxRefresh = setTimeout(() => refreshDevelopmentOutbox(session), 3000);
+    }
+  }
+}
+ui['open-development-outbox'].addEventListener('click', () => {
+  ui['development-outbox-list'].replaceChildren();
+  ui['development-outbox-status'].hidden = false;
+  ui['development-outbox-status'].textContent = '전송 상태를 불러오고 있습니다.';
+  developmentOutbox.showModal();
+  outboxSession = {};
+  void refreshDevelopmentOutbox(outboxSession);
+});
+ui['close-development-outbox'].addEventListener('click', () => developmentOutbox.close());
+developmentOutbox.addEventListener('close', () => {
+  clearTimeout(outboxRefresh);
+  outboxSession = undefined;
+  ui['open-development-outbox'].focus({ preventScroll: true });
+});
+
+const developmentDialog = ui['development-request-dialog'];
+function developmentStatus(message, error = false) {
+  const status = ui['development-request-status'];
+  status.textContent = message;
+  status.classList.toggle('error', error);
+  status.hidden = !message;
+}
+
+function showDevelopmentReceipt(session, receipt) {
+  session.receipt = receipt;
+  ui['development-request-id'].textContent = receipt.id;
+  ui['development-request-receipt-note'].textContent = session.codexEnabled
+    ? '연결된 Codex 세션에 알립니다. 전송함에서 개발 승인 상태를 확인할 수 있습니다.'
+    : '같은 캔버스에 연결된 코딩 에이전트에서 이 지시서를 열 수 있습니다.';
+  ui['development-request-receipt'].hidden = false;
+  ui['development-request-actions'].hidden = true;
+  developmentStatus('');
+  ui['development-request-copy'].focus({ preventScroll: true });
+}
+
+async function openDevelopmentRequest(frameId, trigger) {
+  if (!approved(frameId)) return;
+  const { digest } = work(frameId).draft;
+  const session = developmentRequestSession = { frameId, digest, trigger };
+  for (const id of ['facts', 'policy', 'receipt', 'actions']) ui['development-request-' + id].hidden = true;
+  developmentStatus('개발지시서를 불러오고 있습니다.');
+  developmentDialog.showModal();
+  try {
+    const { brief, version, codexEnabled, request: sent } = await request('/api/development-request-preview', { frameId, digest });
+    if (developmentRequestSession !== session) return;
+    Object.assign(session, { version, codexEnabled, projectId: brief.project.id });
+    ui['development-request-project'].textContent = brief.project.name;
+    ui['development-request-repository'].textContent = brief.repository ?? '미연결';
+    ui['development-request-screen'].textContent = brief.screen.title;
+    ui['development-request-build'].textContent = brief.build.commit?.slice(0, 12) || brief.build.artifact.slice(0, 12);
+    ui['development-request-policy-title'].textContent = brief.title;
+    ui['development-request-gherkin'].textContent = brief.gherkin;
+    ui['development-request-facts'].hidden = false;
+    ui['development-request-policy'].hidden = false;
+    if (sent) showDevelopmentReceipt(session, sent);
+    else {
+      developmentStatus('');
+      ui['development-request-actions'].hidden = false;
+    }
+  } catch (error) {
+    if (developmentRequestSession === session) developmentStatus(error.message, true);
+  }
+}
+
+ui['send-development-request'].addEventListener('click', event => openDevelopmentRequest(policyTarget(), event.currentTarget));
+ui['ai-send-development-request'].addEventListener('click', event => openDevelopmentRequest(dialogueTarget(), event.currentTarget));
+ui['development-request-close'].addEventListener('click', () => developmentDialog.close());
+developmentDialog.addEventListener('cancel', event => {
+  if (developmentRequestSession?.sending) event.preventDefault();
+});
+developmentDialog.addEventListener('close', () => {
+  const trigger = developmentRequestSession?.trigger;
+  developmentRequestSession = undefined;
+  trigger?.focus({ preventScroll: true });
+});
+ui['development-request-send'].addEventListener('click', async () => {
+  const session = developmentRequestSession;
+  if (!session?.version || session.sending || session.receipt) return;
+  const { frameId, digest, version } = session;
+  session.sending = true;
+  ui['development-request-send'].disabled = true;
+  ui['development-request-close'].disabled = true;
+  developmentStatus('프로젝트 수신함에 보내고 있습니다.');
+  try {
+    const result = await request('/api/development-request-send', { frameId, digest, version });
+    state = result.state;
+    showDevelopmentReceipt(session, result.request);
+    renderWork();
+  } catch (error) {
+    developmentStatus(error.message, true);
+    if (error.status === 409) ui['development-request-actions'].hidden = true;
+  } finally {
+    session.sending = false;
+    ui['development-request-send'].disabled = false;
+    ui['development-request-close'].disabled = false;
+  }
+});
+ui['development-request-copy'].addEventListener('click', async () => {
+  const session = developmentRequestSession;
+  if (!session?.receipt) return;
+  const prompt = 'Policy Canvas의 ' + session.projectId + ' 프로젝트에서 개발지시서 ' + session.receipt.id +
+    (session.codexEnabled ? '의 개발 승인을 policy_canvas_confirm_development_request 도구로 요청해 주세요.' :
+      '를 열고, 승인 정책과 화면 버전을 확인해 주세요.');
+  try {
+    await navigator.clipboard.writeText(prompt);
+    if (developmentRequestSession === session) developmentStatus('에이전트에 붙여넣을 문구를 복사했습니다.');
+  } catch {
+    if (developmentRequestSession === session) developmentStatus('문구를 복사하지 못했습니다. 개발지시서 ID를 복사해 주세요.', true);
+  }
+});
 
 ui['download-request'].addEventListener('click', () => {
   const frameId = policyTarget();

@@ -1,4 +1,4 @@
-import type { Draft, Message, Policy } from '../../../lib/policy.mjs';
+import type { Draft, Frame, Message, Policy } from '../../../lib/policy.mjs';
 interface ScreenEdit {
   artifact: string;
   designRevision?: string;
@@ -36,10 +36,38 @@ export interface OperationWork {
   handoff?: { version: string; repository: string; issue: { number: number; url: string; commit: string; folderUrl: string } };
 }
 
+export interface DevelopmentBrief {
+  formatVersion: 1;
+  project: { id: string; name: string };
+  screen: Pick<Frame, 'id' | 'title' | 'device' | 'surface' | 'notes'>;
+  build: { commit: string; artifact: string };
+  title: string;
+  gherkin: string;
+  digest: string;
+  sourceSha256: string;
+  approvedAt: string;
+  prototype: Pick<Draft['manifest'], 'interaction' | 'component' | 'token' | 'sample' | 'expectedAnswer'> & {
+    linkedPolicies?: Pick<Policy, 'id' | 'title' | 'scenarios'>[];
+  };
+}
+
+export interface AgentDevelopmentRequest {
+  id: string;
+  sentAt: string;
+  version: string;
+  brief: DevelopmentBrief & { repository: string | null };
+  approvalRequired?: boolean;
+  queuedAt?: string;
+  openedAt?: string;
+  decision?: { value: 'approved' | 'declined'; at: string };
+}
+
 export interface Workspace {
   revision: number;
   screens: Record<string, ScreenWork>;
   operations?: Record<string, OperationWork>;
+  developmentRequests?: Record<string, AgentDevelopmentRequest>;
+  developmentRequestHistory?: Record<string, AgentDevelopmentRequest>;
 }
 
 type LegacyWorkspace = ScreenWork & Pick<Workspace, 'revision'> & { id?: unknown; issue?: unknown };

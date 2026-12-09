@@ -30,3 +30,9 @@ The MCP tools read the local project, screen and review state. The user records 
 Start a new Codex or Claude Code session from the checkout containing the Policy Canvas MCP configuration. In Codex, run `codex mcp get policy_canvas` in that checkout to confirm the server entry. In Claude Code, check the project entry with `claude mcp get policy_canvas` and approve it from the project's Claude Code session if prompted.
 
 The MCP launcher uses the project's configured port. For another loopback instance, set `POLICY_CANVAS_MCP_URL` before starting the session or set the server command arguments to include `mcp --url http://127.0.0.1:<port>`. If the app has no active MCP connection, give the user the review URL and open it in the browser. Refresh the URL after switching the Canvas instance. The browser review and MCP Apps card depend on the agent host's capabilities.
+
+## Receive a development brief
+
+Use `policy_canvas_development_requests` with the project ID to list requests in the Canvas inbox. Pass the exact request ID to retrieve the approved policy and build metadata. Verify the target repository and base commit before implementing.
+
+For a request delivered to an existing Codex chat, call `policy_canvas_confirm_development_request` with both IDs. Wait while it returns `awaiting`. When the developer approves, retrieve the exact brief and continue only if it is still approved. A closed confirmation window leaves the request pending.
