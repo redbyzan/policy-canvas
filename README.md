@@ -11,7 +11,7 @@
 Node.js 22.13 이상을 사용합니다. 기존 프로젝트를 처음 가져올 때는 프로젝트 루트에서 패키지와 통합 스킬을 설치합니다.
 
 ```sh
-npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.3.0
+npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.4.0
 ```
 
 1. Codex에서 `$policy-canvas`, Claude Code에서 `/policy-canvas`를 실행합니다. 에이전트에게 현재 프로젝트의 화면, 디자인 시스템, 토큰, 컴포넌트와 기존 Gherkin 정책을 조사해 `policy-canvas.manifest.json`을 작성하도록 요청합니다.
@@ -29,7 +29,7 @@ npm exec -- policy-canvas dev
 
 ### 정책 캔버스 통합 스킬
 
-`postinstall`을 포함한 패키지는 터미널에서 `npm install --foreground-scripts`로 설치할 때 스킬 등록 여부를 묻습니다. `y`를 누르면 프로젝트의 `.agents/skills/`와 `.claude/skills/`에 등록합니다. 스킬 설치를 미리 선택한 자동화에서는 `POLICY_CANVAS_INSTALL_SKILL=1`을 설정합니다. 설치를 건너뛰었거나 훅을 비활성화했다면 `npm exec -- policy-canvas skills install`로 등록합니다. Codex에서는 `$policy-canvas`, Claude Code에서는 `/policy-canvas`로 불러옵니다. 기존 배포본 그대로인 파일은 갱신하며, 사용자가 편집한 파일이 있으면 충돌을 알립니다.
+터미널에서 `npm install --foreground-scripts`로 설치하고 설정 질문에 `y`를 누르면, 스킬과 Codex MCP를 프로젝트에 함께 등록합니다. 스킬은 `.agents/skills/`와 `.claude/skills/`에 설치되고, MCP는 프로젝트의 `.codex/config.toml`에 추가됩니다. 기존 `policy_canvas` MCP 항목과 사용자가 편집한 스킬 파일은 보존합니다. 자동화에서 두 설정을 미리 선택하려면 `POLICY_CANVAS_SETUP=1`을 사용합니다. 스킬만 설치하는 기존 옵션은 `POLICY_CANVAS_INSTALL_SKILL=1`입니다. 설치 때 설정을 건너뛰었다면 `npm rebuild --foreground-scripts @redbyzan/policy-canvas`로 설정을 다시 실행할 수 있습니다. Codex에서는 `$policy-canvas`, Claude Code에서는 `/policy-canvas`로 스킬을 불러옵니다.
 
 기존 프로젝트의 첫 설정에는 [온보딩 절차](skills/policy-canvas/references/onboarding.md)를 사용합니다. 에이전트가 정리한 근거와 화면 캡처를 `npm exec -- policy-canvas onboard --manifest policy-canvas.manifest.json`으로 검증·등록합니다. 제품 화면, 디자인 시스템, 토큰과 컴포넌트 미리보기를 캔버스에 열고 화면에서 연결된 디자인 프레임으로 이동합니다. 기존 정책 원문과 검토 초안은 각각 표시합니다. 사람이 초안을 편집기로 가져와 저장하고 Gherkin을 확인한 뒤 승인합니다.
 
@@ -39,11 +39,31 @@ npm exec -- policy-canvas dev
 
 정책 캔버스 소스 저장소에는 Codex용 `.codex/config.toml`, Claude Code용 `.mcp.json`과 양쪽의 프로젝트 스킬이 포함됩니다. `npm ci`와 `npm run build`를 실행하고, 화면이 등록된 로컬 캔버스를 시작한 뒤 새 에이전트 대화에서 프로젝트 설정을 승인하세요. 사용 중인 캔버스가 `http://127.0.0.1:18473`에서 실행되면 Claude Desktop의 Browser 미리보기에도 연결합니다. 포트가 다르면 `.claude/launch.json`의 주소를 맞춥니다.
 
-npm 패키지를 설치한 제품 저장소에서는 두 클라이언트의 프로젝트 MCP에 `policy_canvas` 서버를 등록합니다. 명령은 `node`, 인수는 `["node_modules/@redbyzan/policy-canvas/scripts/policy-canvas.mjs", "mcp"]`로 지정합니다. MCP는 프로젝트 설정의 포트를 사용합니다. 필요하면 끝에 `--url http://127.0.0.1:<port>`를 추가합니다.
+npm 설치에서 설정을 선택하면 Codex 프로젝트 MCP에 `policy_canvas`가 등록됩니다. 설치 전에 Codex 대화가 열려 있었다면 앱의 MCP 설정에서 **Restart**를 선택해 새 설정을 적용합니다. Claude Code에 수동으로 추가할 때는 명령을 `node`, 인수를 `["node_modules/@redbyzan/policy-canvas/scripts/policy-canvas.mjs", "mcp"]`로 지정합니다. MCP는 프로젝트 설정의 포트를 사용합니다. 필요하면 끝에 `--url http://127.0.0.1:<port>`를 추가합니다.
 
 에이전트가 검수 링크나 카드를 보여주면 사용자가 캔버스에서 원문과 프로토타입을 확인하고 승인합니다. 에이전트는 같은 Gherkin 지문의 승인 여부를 조회하고 구현을 이어갑니다. [검수 절차](skills/policy-canvas/references/agent-review.md)
 
 실행 중인 로컬 시안은 제품 빌드의 `project.json`에 `reviewPrototypes`로 등록합니다. 화면 ID, MCP 검수 응답의 `review.digest`, 시안 이름과 브라우저가 접속할 로컬 URL을 지정합니다. 등록한 지문이 현재 버전과 일치하면 검수 링크의 **프로토타입** 탭에서 시안을 엽니다.
+
+### 코딩 에이전트에 개발지시서 보내기
+
+1. 화면의 정책을 승인하고 **코딩 에이전트에 보내기**를 누릅니다. 대상 프로젝트, 저장소, 화면 버전과 Gherkin 원문을 확인한 뒤 **수신함에 보내기**를 선택합니다.
+2. 전송 결과에서 **에이전트에 붙여넣을 문구 복사**를 눌러 제품 저장소에서 실행 중인 Codex 또는 Claude Code 세션에 붙여넣습니다. 개발자는 `policy_canvas_development_requests`로 프로젝트 수신함을 조회하고, `requestId`를 지정해 승인 원문과 화면 버전을 엽니다.
+3. 에이전트가 지시서를 불러오면 프로젝트와 기준 커밋을 확인한 뒤 구현을 요청합니다. 정책을 수정했다면 새 버전을 승인하고 다시 보냅니다.
+
+보낸 지시서는 캔버스의 프로젝트 상태에 저장됩니다. 개발자의 MCP도 같은 캔버스 인스턴스에 연결합니다. 다른 컴퓨터에서 권한이 있는 캔버스에 접속할 때는 프라이빗 포트 포워딩을 사용하고 MCP 명령에 `mcp --url http://127.0.0.1:<로컬포트>`를 지정합니다. 같은 지시서를 다시 보내면 기존 ID가 표시됩니다.
+
+#### 기존 Codex 세션에 자동으로 알리기 (PoC)
+
+Policy Canvas MCP를 연결한 Codex 세션에서 제품 저장소를 열고 다음 명령으로 캔버스를 실행합니다.
+
+```sh
+npm exec -- policy-canvas dev --codex-thread current
+```
+
+`current`는 명령을 실행한 세션의 `CODEX_THREAD_ID`를 사용합니다. 일반 터미널에서는 `current` 자리에 연결 대상의 세션 UUID를 지정합니다. 이미 대화가 기록된 대상 세션을 열어 둡니다. PM이 지시서를 보내면 로컬 캔버스가 해당 세션에 요청 ID를 알리고, Codex가 MCP에 개발자 확인을 요청합니다. 승인창에서 확인한 프로젝트, 기준 커밋과 Gherkin의 버전에 한해 구현을 진행합니다. PM은 캔버스의 **전송함**에서 전송, 알림, 개발 승인 대기, 승인 또는 반려 상태를 확인합니다. 개발 승인은 정책 승인과 별도로 기록됩니다.
+
+Codex가 기본 확인창을 표시하지 않거나 창에서 응답을 제출하지 않은 경우, MCP Apps를 지원하는 클라이언트에는 **개발 승인 카드**를 반환합니다. 개발자는 카드에서 Gherkin 원문과 대상 저장소를 확인하고 **개발 승인** 또는 **반려**를 선택합니다. 창이 자동으로 거절되거나 닫히면 전송함에는 **개발 승인 대기**가 표시됩니다.
 
 ### 정책 검증 연결
 
@@ -67,10 +87,10 @@ CI는 비교 기준 브랜치를 가져온 뒤 `npm exec -- policy-canvas check 
 Policy Canvas lets a product team review screens, approve Gherkin policies and hand them off for implementation. Use Node.js 22.13 or later and run these commands from your product repository:
 
 ```sh
-npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.3.0
+npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.4.0
 ```
 
-For versions that ship the install hook, use `npm install --foreground-scripts` in a terminal and answer `y` to install the shared project skill. Set `POLICY_CANVAS_INSTALL_SKILL=1` to opt in from automation. If you skip the prompt or disable install scripts, run `npm exec -- policy-canvas skills install` from the project root. Locally edited skill files are preserved.
+In a terminal, use `npm install --foreground-scripts` and answer `y` to install the shared project skill and register the Policy Canvas MCP server in `.codex/config.toml`. Use `POLICY_CANVAS_SETUP=1` to opt in to both from automation, or `POLICY_CANVAS_INSTALL_SKILL=1` to install only the skill. If you skip setup, run `npm rebuild --foreground-scripts @redbyzan/policy-canvas`. Existing Policy Canvas MCP entries and locally edited skill files are preserved.
 
 1. Invoke `$policy-canvas` in Codex or `/policy-canvas` in Claude Code. Ask the agent to inventory the product screens, design system, tokens, components and existing Gherkin in `policy-canvas.manifest.json`. Review that inventory and the policy links.
 2. Import the manifest and start the app:
@@ -85,7 +105,10 @@ npm exec -- policy-canvas dev
 
 If you already have a screen build, run `npm exec -- policy-canvas init --project-build .policy-canvas/build --port 18479` with its path, then run `dev`. See the [onboarding manifest reference](https://github.com/redbyzan/policy-canvas/blob/main/skills/policy-canvas/references/onboarding.md) and the [policy workflow](https://github.com/redbyzan/policy-canvas/blob/main/skills/policy-canvas/references/policy-workflow.md).
 
-To review a draft from Codex or Claude Code, configure a project MCP server named `policy_canvas` with command `node` and arguments `["node_modules/@redbyzan/policy-canvas/scripts/policy-canvas.mjs", "mcp"]`. Use the review link or card to open the running Canvas. Approve the exact draft in Canvas, then have the agent check that digest before implementing. The Policy Canvas source checkout already includes both client configurations.
+When you opt into setup during installation, Codex uses the project MCP configuration installed by the package. For a manual Claude Code connection, configure a project MCP server named `policy_canvas` with command `node` and arguments `["node_modules/@redbyzan/policy-canvas/scripts/policy-canvas.mjs", "mcp"]`. Use the review link or card to open the running Canvas. Approve the exact draft in Canvas, then have the agent check that digest before implementing. The Policy Canvas source checkout already includes both client configurations.
+
+To send an approved screen policy, choose **코딩 에이전트에 보내기** (Send to coding agent) and review the brief. In an existing Codex chat, run `npm exec -- policy-canvas dev --codex-thread current` to test automatic delivery. The outbox tracks the developer's separate approval decision. Codex Desktop can receive the inline MCP card metadata. Button rendering depends on the host.
+
 
 ## Mac 시범 실행
 

@@ -163,8 +163,10 @@ test('onboard preserves a foreign config and the real server shows labelled fram
       }
       try {
         const tools = (await client.listTools()).tools;
-        assert.equal(tools.length, 3);
-        assert.ok(tools.every(tool => tool.annotations.readOnlyHint));
+        assert.deepEqual(tools.filter(tool => tool.annotations.readOnlyHint).map(tool => tool.name).sort(),
+          ['policy_canvas_development_requests', 'policy_canvas_find_screens', 'policy_canvas_review', 'policy_canvas_review_status']);
+        const confirm = tools.find(tool => tool.name === 'policy_canvas_confirm_development_request');
+        assert.equal(confirm.annotations.readOnlyHint, false);
         assert.deepEqual((await call('find_screens', { projectId: args.projectId })).structuredContent.screens.map(item => item.id),
           ['login', 'home', 'tokens']);
         assert.equal((await call('review', { ...args, screenId: 'unknown' })).isError, true);
@@ -179,11 +181,35 @@ test('onboard preserves a foreign config and the real server shows labelled fram
         const approvalArgs = { ...args, digest };
         assert.equal((await call('review_status', approvalArgs)).structuredContent.approved, false);
         assert.equal((await post('approve', { digest })).status, 409);
+        assert.equal((await post('development-request-preview', { digest })).status, 409);
         const inspection = await post('inspect-draft', { digest });
         assert.equal(inspection.data.source, source);
         assert.equal((await post('approve', { digest, inspection: inspection.data.inspection })).status, 200);
         assert.equal((await call('review_status', approvalArgs)).structuredContent.approved, true);
+        const inbox = { projectId: args.projectId };
+        assert.deepEqual((await call('development_requests', inbox)).structuredContent.requests, []);
+        const preview = await post('development-request-preview', { digest });
+        assert.equal(preview.status, 200);
+        assert.equal(preview.data.brief.gherkin, source);
+        assert.deepEqual((await call('development_requests', inbox)).structuredContent.requests, []);
+        const fields = { digest, version: preview.data.version };
+        assert.equal((await post('development-request-send', { ...fields, version: digest })).status, 409);
+        const deliveries = await Promise.all([post('development-request-send', fields), post('development-request-send', fields)]);
+        assert.deepEqual(deliveries.map(item => item.status).sort(), [200, 201]);
+        const delivered = deliveries[0].data.request;
+        assert.deepEqual(deliveries[1].data.request, delivered);
+        assert.equal(deliveries[1].data.state.developmentRequests, undefined);
+        assert.deepEqual((await call('development_requests', inbox)).structuredContent.requests, [delivered]);
+        const detail = (await call('development_requests', { ...inbox, requestId: delivered.id })).structuredContent;
+        assert.equal(detail.brief.gherkin, source);
+        assert.equal(detail.brief.build.commit, COMMIT);
+        assert.equal((await post('development-request-decision', { requestId: delivered.id, action: 'approved' })).status, 403);
+        const outbox = () => fetch(scope + 'development-outbox').then(response => response.json());
+        assert.equal((await outbox()).requests[0].status, 'sent');
         assert.equal((await post('draft', { input: { ...input, then: '설정과 현재 언어를 표시한다' } })).status, 200);
+        assert.equal((await outbox()).requests[0].status, 'stale');
+        assert.deepEqual((await call('development_requests', inbox)).structuredContent.requests, []);
+        assert.equal((await call('development_requests', { ...inbox, requestId: delivered.id })).isError, true);
         assert.equal((await call('review_status', approvalArgs)).structuredContent.status, 'changed');
         assert.equal((await call('review', args)).structuredContent.previousApproval.digest, digest);
         assert.equal((await post('approve', { digest, inspection: inspection.data.inspection })).status, 409);

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { createProjectHandler, HttpError, json, respond } from './project.js';
 import { defaultProjectId, loadProjects, type ProjectLocation } from './project-registry.js';
 import { openProjectSettings } from './project-settings.js';
+import { codexHandoffQueue } from '../../../lib/codex.mjs';
 
 const port = Number(process.env.POLICY_CANVAS_PORT || 18473);
 const origin = 'http://127.0.0.1:' + port;
@@ -18,11 +19,16 @@ const projects = loadProjects(
 const settings = openProjectSettings(projects, stateDirectory,
   resolve(process.env.POLICY_CANVAS_SOURCES || resolve(localRoot, 'project-sources.json')));
 const settingsKey = randomBytes(24).toString('hex');
+const codexTarget = process.env.POLICY_CANVAS_CODEX_THREAD;
+const handoffProjectId = projects[0]?.id;
+const configuredDevelopmentKey = process.env.POLICY_CANVAS_CODEX_DEVELOPMENT_KEY ?? '';
+const developmentKey = codexTarget && /^[a-f0-9]{64}$/.test(configuredDevelopmentKey) ? configuredDevelopmentKey : undefined;
 const handlers = new Map<string, ReturnType<typeof instantiate>>();
 function instantiate(location: ProjectLocation, strictBuild = false) {
   const generation: symbol = Symbol();
   const runtime = createProjectHandler(location, settings.list, origin,
-    (): boolean => handlers.get(location.id)?.generation === generation, strictBuild);
+    (): boolean => handlers.get(location.id)?.generation === generation, strictBuild,
+    location.id === handoffProjectId ? developmentKey : undefined);
   return { generation, ...runtime };
 }
 for (const { id } of settings.list()) handlers.set(id, instantiate(settings.location(settings.settings(id))));
@@ -103,3 +109,22 @@ const handleError: ErrorRequestHandler = (error: unknown, _req, res, _next) => {
 };
 app.use(handleError);
 app.listen(port, '127.0.0.1', () => console.log('정책 캔버스 ' + origin));
+
+if (codexTarget && developmentKey && handoffProjectId) {
+  let queue: Awaited<ReturnType<typeof codexHandoffQueue>> | undefined;
+  let delivering = false;
+  let warned = false;
+  const timer = setInterval(async () => {
+    if (delivering) return;
+    delivering = true;
+    try {
+      queue ??= await codexHandoffQueue({ cwd: process.cwd(), threadId: codexTarget, remote: process.env.POLICY_CANVAS_CODEX_REMOTE });
+      await handlers.get(handoffProjectId)?.notifyDevelopmentRequests(queue);
+      warned = false;
+    } catch (error) {
+      if (!warned) console.error(error instanceof HttpError ? error.message : 'Codex 세션에 알리지 못했습니다. 연결을 다시 시도합니다.');
+      warned = true;
+    } finally { delivering = false; }
+  }, 3000);
+  timer.unref();
+}

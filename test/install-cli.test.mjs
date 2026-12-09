@@ -3,10 +3,12 @@ import { once } from 'node:events';
 import { createServer } from 'node:net';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parse } from 'smol-toml';
+import { installCodexMcp } from '../lib/codex-mcp-install.mjs';
 
 const packageRoot = fileURLToPath(new URL('..', import.meta.url));
 const cli = resolve(packageRoot, 'scripts/policy-canvas.mjs');
@@ -46,6 +48,49 @@ function baseConfig(extra = {}) {
 }
 
 const clean = roots => () => roots.forEach(root => rmSync(root, { recursive: true, force: true }));
+
+test('project MCP setup preserves existing TOML and is safe to repeat', t => {
+  const root = mkdtempSync(join(tmpdir(), 'pc-codex-mcp-'));
+  t.after(clean([root]));
+  const folder = join(root, '.codex');
+  mkdirSync(folder);
+  const config = join(folder, 'config.toml');
+  const original = '# Existing settings\r\nmodel = "custom"\r\n[mcp_servers.other]\r\ncommand = "other"';
+  writeFileSync(config, original);
+
+  assert.equal(installCodexMcp(root), 'written');
+  const installed = readFileSync(config, 'utf8');
+  assert.ok(installed.startsWith(original + '\r\n\r\n'));
+  assert.deepEqual(JSON.parse(JSON.stringify(parse(installed))), { model: 'custom', mcp_servers: {
+    other: { command: 'other' },
+    policy_canvas: { command: 'node', args: ['node_modules/@redbyzan/policy-canvas/scripts/policy-canvas.mjs', 'mcp'],
+      env_vars: ['POLICY_CANVAS_MCP_URL'] },
+  } });
+  assert.equal(installCodexMcp(root), 'existing');
+  assert.equal(readFileSync(config, 'utf8'), installed);
+
+  const custom = '["mcp_servers"."policy_canvas"]\ncommand = "custom"\nenabled = false\n';
+  writeFileSync(config, custom);
+  assert.equal(installCodexMcp(root), 'existing');
+  assert.equal(readFileSync(config, 'utf8'), custom);
+});
+
+test('project MCP setup leaves invalid and linked config files untouched', t => {
+  const root = mkdtempSync(join(tmpdir(), 'pc-codex-mcp-conflict-'));
+  t.after(clean([root]));
+  const folder = join(root, '.codex');
+  mkdirSync(folder);
+  const config = join(folder, 'config.toml');
+  writeFileSync(config, 'invalid = [');
+  assert.throws(() => installCodexMcp(root), /invalid TOML/);
+  assert.equal(readFileSync(config, 'utf8'), 'invalid = [');
+  rmSync(config);
+  const other = join(root, 'other.toml');
+  writeFileSync(other, '# Leave this alone.\n');
+  symlinkSync(other, config);
+  assert.throws(() => installCodexMcp(root), /regular file/);
+  assert.equal(readFileSync(other, 'utf8'), '# Leave this alone.\n');
+});
 
 test('init creates config and gitignore, refuses overwrite and unsafe paths', () => {
   const root = consumer();

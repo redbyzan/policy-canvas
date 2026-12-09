@@ -20,6 +20,7 @@
       <a id="project-settings" class="tool">설정</a>
     </div>
     <nav class="toolbar" aria-label="캔버스 도구">
+      <button id="open-development-outbox" type="button" class="tool" aria-haspopup="dialog">전송함</button>
       <button id="screens-toggle" type="button" class="tool" aria-expanded="false">화면 목록</button>
       <div class="zoom" role="group" aria-label="캔버스 배율">
         <button id="zoom-out" type="button" class="tool" aria-label="축소">−</button>
@@ -248,6 +249,7 @@
             <p id="review-note"></p>
             <a id="review-history" hidden>승인 기록 보기</a>
             <button type="button" id="download-request" class="secondary" hidden>개발 요청 내려받기</button>
+            <button type="button" id="send-development-request" class="secondary" aria-haspopup="dialog" hidden>코딩 에이전트에 보내기</button>
             <button type="button" id="handoff-request" class="secondary" hidden>개발 요청 보내기</button>
           </div>
         </div>
@@ -312,6 +314,7 @@
             <div class="ai-draft-actions">
               <button type="button" id="ai-revise" class="secondary">수정 요청</button>
               <button type="button" id="ai-approve" class="primary" aria-describedby="ai-approval-hint" disabled>이 버전 승인</button>
+              <button type="button" id="ai-send-development-request" class="primary" aria-haspopup="dialog" hidden>코딩 에이전트에 보내기</button>
             </div>
           </footer>
         </section>
@@ -374,6 +377,44 @@
       <p id="attachment-preview-note" class="screen-notes" hidden></p>
       <pre id="attachment-preview-document" tabindex="0" aria-label="문서 미리보기" hidden></pre>
     </div>
+  </dialog>
+  <dialog id="development-outbox" class="handoff-dialog" aria-labelledby="development-outbox-title">
+    <header class="handoff-header">
+      <h2 id="development-outbox-title">개발지시서 전송함</h2>
+      <button id="close-development-outbox" type="button" class="tool" autofocus>닫기</button>
+    </header>
+    <div class="handoff-body">
+      <p id="development-outbox-status" class="screen-notes" role="status"></p>
+      <ul id="development-outbox-list" class="development-outbox-list" aria-label="개발지시서 전송 상태"></ul>
+    </div>
+  </dialog>
+  <dialog id="development-request-dialog" class="handoff-dialog" aria-labelledby="development-request-title">
+    <header class="handoff-header">
+      <h2 id="development-request-title">코딩 에이전트에 개발지시서 보내기</h2>
+      <button type="button" id="development-request-close" class="tool" autofocus>닫기</button>
+    </header>
+    <div class="handoff-body">
+      <p id="development-request-status" class="screen-notes" role="status" hidden></p>
+      <dl class="specs" id="development-request-facts" hidden>
+        <div><dt>프로젝트 수신함</dt><dd id="development-request-project"></dd></div>
+        <div><dt>대상 저장소</dt><dd id="development-request-repository"></dd></div>
+        <div><dt>화면</dt><dd id="development-request-screen"></dd></div>
+        <div><dt>화면 버전</dt><dd id="development-request-build"></dd></div>
+      </dl>
+      <section id="development-request-policy" hidden>
+        <h3 id="development-request-policy-title"></h3>
+        <pre id="development-request-gherkin" class="development-request-gherkin" tabindex="0" aria-label="승인된 Gherkin 원문"></pre>
+      </section>
+      <div id="development-request-receipt" class="handoff-result" hidden>
+        <p class="handoff-result-heading">프로젝트 전송함에 기록했습니다.</p>
+        <code id="development-request-id"></code>
+        <p class="screen-notes" id="development-request-receipt-note"></p>
+        <button type="button" id="development-request-copy" class="secondary">에이전트에 붙여넣을 문구 복사</button>
+      </div>
+    </div>
+    <footer class="handoff-actions" id="development-request-actions" hidden>
+      <button type="button" id="development-request-send" class="primary">수신함에 보내기</button>
+    </footer>
   </dialog>
   <dialog id="handoff-dialog" class="handoff-dialog" aria-labelledby="handoff-dialog-title">
     <header class="handoff-header">
