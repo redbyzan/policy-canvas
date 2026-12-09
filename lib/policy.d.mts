@@ -1,3 +1,5 @@
+import type { ScreenSelection } from './screen-selection.mjs';
+
 export interface Frame {
   id: string;
   title: string;
@@ -10,6 +12,7 @@ export interface Frame {
   commit?: string;
   artifact?: string;
   capture?: boolean;
+  html?: boolean;
   component?: string;
   policyIds: string[];
 }
@@ -45,6 +48,7 @@ export interface Project {
   designEdit?: unknown;
   /** Optional, unvalidated registration list; the server exposes only validated entries separately. */
   reviewPrototypes?: unknown;
+  htmlScreens?: { frameId: string; sha256: string; regions?: unknown; spacing?: unknown }[];
 }
 
 export interface PolicySource {
@@ -89,6 +93,7 @@ export interface Message {
   recommendedPolicyId?: string | null;
   draftReady?: boolean;
   followUp?: string;
+  policyRequest?: { id: string; frameId: string; text: string; area?: ScreenSelection };
   attachments?: Attachment[];
 }
 

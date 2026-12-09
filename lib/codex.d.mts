@@ -1,5 +1,6 @@
 import type { DocumentPreview, Upload } from './attachments.mjs';
 import type { DesignEditRule } from './composer-edit.mjs';
+import type { ScreenCatalog } from './screen-authoring.mjs';
 
 export function createCodexConnector(): {
   detect(force?: boolean): Promise<{
@@ -7,15 +8,17 @@ export function createCodexConnector(): {
     models: { id: string; label: string; default: boolean }[];
     version?: string;
   }>;
-  collaborate(model: string, prompt: string, documentOnly?: boolean, signal?: AbortSignal, uploads?: Upload[]): Promise<{
+  collaborate(model: string, prompt: string, documentOnly?: boolean, signal?: AbortSignal, uploads?: Upload[], catalog?: ScreenCatalog): Promise<{
     result: {
       reply?: unknown;
       followUp?: unknown;
       recommendedPolicyId?: unknown;
       readyToDraft?: boolean;
       proposal?: unknown;
+      screen?: unknown;
     } | null;
     documents: DocumentPreview[];
   }>;
+  workflow(model: string, prompt: string, kind: 'policy' | 'screen' | 'prototype', signal?: AbortSignal): Promise<unknown>;
   editComposer(model: string, prompt: string, rule: DesignEditRule, signal?: AbortSignal, uploads?: Upload[]): Promise<unknown>;
 };

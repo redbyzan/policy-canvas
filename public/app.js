@@ -2,6 +2,7 @@ import { isSuggestionKey, isVirtualSpace, suggestedComposerText, supportsSpaceAc
 import { attachmentAccept, attachmentBytes, attachmentFormat, attachmentLimit } from './attachment-rules.mjs';
 import { reviewPrototypeUrl } from './review-prototype.mjs';
 import { designBaselineValue, designPropertyLabel, matchesDesignArea } from './composer-edit.mjs';
+import { parseStateEvent, verificationCases, workflowStates } from './workflow-machine.mjs';
 
 const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(element => [element.id, element]));
 const board = ui['board-frame'];
@@ -18,10 +19,11 @@ const projectPath = /^\/p\/[a-z0-9-]+(?=\/|$)/.exec(location.pathname)?.[0] ?? '
 const projectUrl = path => projectPath + path;
 const pageParams = new URLSearchParams(location.search);
 const pmMode = pageParams.get('review') === 'pm';
-const openDialogueOnLoad = pageParams.get('panel') === 'ai' || pageParams.get('chat') === 'center';
+const openDialogueOnLoad = pageParams.get('panel') === 'ai' || pageParams.get('chat') === 'center' || pageParams.has('conversation');
 const reviewLinkScreen = pageParams.get('panel') === 'policy' ? pageParams.get('screen') : null;
 const reviewLinkDigest = pageParams.get('draft');
 let lastScreenKey;
+let lastConversationKey;
 const portraitTouch = matchMedia('(orientation: portrait) and (pointer: coarse) and (max-width: 1440px)');
 const panels = ['screen', 'policy', 'prototype', 'ai'];
 const frames = new Map();
@@ -51,6 +53,7 @@ let requestKey;
 let frameEditor;
 let frameEditors = [];
 let areaInspectionFrame;
+let screenAuthoring;
 let projectDesign;
 let screenEditing;
 let selectedArea;
@@ -58,8 +61,10 @@ let areaPoint;
 let areaComposerOpen = false;
 let openingAreaRequest;
 let dialogueArea;
+let policyRequest;
 let selected;
 let target;
+let activeConversationId;
 let policyId;
 let candidateId;
 let reviewMode = 'changes';
@@ -228,6 +233,22 @@ function openTab(next, reveal = true) {
 
 function policyTarget() { return tab === 'ai' ? target ?? selected : selected; }
 function work(id = policyTarget()) { return state.screens[id] ?? { history: [] }; }
+function currentConversation(id = dialogueTarget()) {
+  const conversation = state.conversations?.[activeConversationId];
+  return conversation?.frameId === id ? conversation : undefined;
+}
+
+function chatWork(id = dialogueTarget()) { return currentConversation(id) ?? work(id); }
+function chatReferences(id) {
+  return (referenceFrames.get(conversationKey(id, false)) ?? currentConversation(id)?.references ?? []).filter(item => frames.has(item));
+}
+
+function chatBase(id) {
+  const key = conversationKey(id, false);
+  if (revisionBases.has(key)) return revisionBases.get(key);
+  const policyId = currentConversation(id)?.basePolicyId;
+  return policyId === 'workspace:approved' ? activePolicy(id) : framePolicies(id).find(policy => policy.id === policyId);
+}
 function changedReviewLink(id) {
   return id === reviewLinkScreen && /^[a-f0-9]{64}$/.test(reviewLinkDigest ?? '') &&
     work(id).draft?.digest !== reviewLinkDigest;
@@ -240,8 +261,105 @@ function screenEditWork(editor = screenEditing?.editor) {
     [edit.applied, edit.preview].every(value => value === undefined || Object.hasOwn(editor.spacing, value)));
 }
 function conversationKey(id = dialogueTarget(), editing = Boolean(screenEditing)) {
-  return editing ? 'screen-edit:' + (screenEditing?.editor.designRevision ?? id) : id;
+  return editing ? 'screen-edit:' + (screenEditing?.editor.designRevision ?? id) : currentConversation(id)?.id ?? id;
 }
+
+function conversationEntries() {
+  const legacy = Object.entries(state.screens)
+    .filter(([, item]) => item.history.length || item.screenProposal || item.screenReceipt)
+    .map(([frameId, item]) => ({ ...item, id: 'screen:' + frameId, frameId,
+      frameTitle: frames.get(frameId)?.title ?? frameId, updatedAt: item.history.at(-1)?.createdAt ?? '' }));
+  return [...Object.values(state.conversations ?? {}), ...legacy]
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+function renderConversationList() {
+  const entries = conversationEntries();
+  const active = currentConversation()?.id ?? 'screen:' + dialogueTarget();
+  ui['conversation-list-empty'].hidden = entries.length > 0;
+  ui['conversation-list-items'].replaceChildren(...entries.map(entry => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.disabled = busy;
+    button.dataset.conversationId = entry.id;
+    button.setAttribute('aria-current', String(entry.id === active));
+    const title = document.createElement('strong');
+    const first = entry.history.find(item => item.role === 'user');
+    title.textContent = (entry.workflowPolicy?.title || first?.text || first?.attachments?.[0]?.name || '새 대화').replace(/\s+/g, ' ').trim().slice(0, 64);
+    const detail = document.createElement('small');
+    detail.textContent = frames.get(entry.frameId)?.title ?? entry.frameTitle + ' · 연결할 화면 없음';
+    if (entry.workflowPolicy) {
+      const report = workflowVerification(entry);
+      detail.textContent += ' · ' + (report?.passed ? '검수 통과' : entry.prototypeReceipt ?
+        (entry.prototypeCurrent === false ? '재검수 필요' : '프로토타입 등록') : entry.screenReceipt ? '화면 등록' : '정책 초안');
+    }
+    if (entry.updatedAt) {
+      const date = new Date(entry.updatedAt);
+      if (Number.isFinite(date.getTime())) detail.textContent += ' · ' + date.toLocaleString('ko-KR', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    }
+    button.append(title, detail);
+    button.addEventListener('click', () => {
+      activateConversation(entry.id, true);
+      ui['conversation-list'].hidePopover();
+      ui.message.focus({ preventScroll: true });
+    });
+    return button;
+  }));
+}
+
+function activateConversation(id, remember = false) {
+  const entry = conversationEntries().find(item => item.id === id);
+  if (!entry) return false;
+  if (conversationActive()) saveHistoryPosition();
+  if (screenEditing) exitScreenEdit(true, false);
+  target = entry.frameId;
+  activeConversationId = entry.id;
+  dialogueArea = undefined;
+  selectedArea = undefined;
+  areaComposerOpen = false;
+  boardAction('workspace:area-clear');
+  reviewFrame = undefined;
+  setSourceFocus(false);
+  if (frames.has(target) && selected !== target) {
+    select(target);
+    boardAction('workspace:show-screen', { id: target });
+  }
+  if (remember) rememberConversation(entry.id, target);
+  loadComposer();
+  openTab('ai');
+  return true;
+}
+
+function rememberConversation(id, frameId) {
+  try { if (lastConversationKey) localStorage.setItem(lastConversationKey, id); } catch { /* The current conversation remains usable. */ }
+  const url = new URL(location.href);
+  url.searchParams.set('conversation', id);
+  url.searchParams.set('screen', frameId);
+  url.searchParams.set('panel', 'ai');
+  url.searchParams.delete('draft');
+  url.searchParams.delete('policy-request');
+  history.replaceState(null, '', url);
+}
+
+function restoreConversation() {
+  const requested = new URLSearchParams(location.search);
+  if (requested.has('conversation')) return activateConversation(requested.get('conversation'));
+  if (requested.has('screen') || !lastConversationKey) return false;
+  try { return activateConversation(localStorage.getItem(lastConversationKey)); } catch { return false; }
+}
+
+ui['conversation-list'].addEventListener('toggle', event => {
+  if (event.newState === 'open') renderConversationList();
+});
+ui['new-conversation'].addEventListener('click', () => {
+  if (!selected) return;
+  void perform('', async () => {
+    const result = await request('/api/conversations', { frameId: selected });
+    state = result.state;
+    activateConversation(result.conversationId, true);
+    ui.message.focus({ preventScroll: true });
+  });
+});
 function framePolicies(id) {
   return [...(frames.get(id)?.policies ?? []), ...(work(id).links ?? [])];
 }
@@ -251,7 +369,7 @@ function currentDraft(id = policyTarget()) {
   if (!project || !draft || (draft.manifest.frameId ?? 'layout') !== id) return false;
   const frame = frames.get(id);
   if (draft.manifest.interaction === 'document-review') {
-    return Boolean(frame && draft.manifest.artifact === (frame.artifact || project.artifact) &&
+    return Boolean(frame && draft.manifest.artifact === (state.workflowScreenArtifacts?.[id] || frame.artifact || project.artifact) &&
       draft.manifest.commit === (frame.commit || project.commit));
   }
   return project.artifact === draft.manifest.artifact && (!draft.manifest.commit || draft.manifest.commit === project.commit);
@@ -286,17 +404,17 @@ function historyAtEnd(distance = 44) {
 }
 
 function captureChatScroll() {
-  if (historyAtEnd(2)) return { frameId: dialogueTarget(), end: true };
+  if (historyAtEnd(2)) return { key: conversationKey(), end: true };
   const top = ui.history.getBoundingClientRect().top;
   const message = [...ui.transcript.children].find(item => item.getBoundingClientRect().bottom > top);
-  if (message) return { frameId: dialogueTarget(), message, offset: message.getBoundingClientRect().top - top };
+  if (message) return { key: conversationKey(), message, offset: message.getBoundingClientRect().top - top };
 }
 
 function restoreChatScroll(position) {
   if (!position) return;
   cancelAnimationFrame(chatScrollFrame);
   chatScrollFrame = requestAnimationFrame(() => {
-    if (!conversationActive() || !ui.history.clientHeight || dialogueTarget() !== position.frameId) return;
+    if (!conversationActive() || !ui.history.clientHeight || conversationKey() !== position.key) return;
     if (position.end) ui.history.scrollTop = ui.history.scrollHeight;
     else if (position.message.isConnected) {
       const offset = position.message.getBoundingClientRect().top - ui.history.getBoundingClientRect().top;
@@ -375,7 +493,7 @@ function messageActions(item) {
 
 function renderHistory() {
   const id = dialogueTarget();
-  const history = screenEditing ? screenEditWork()?.history ?? [] : work(id).history;
+  const history = screenEditing ? screenEditWork()?.history ?? [] : chatWork(id).history;
   const pending = dialoguePending?.key === conversationKey(id) && dialoguePending.intent !== 'propose' ? dialoguePending : undefined;
   const feedback = dialogueFeedback.get(conversationKey(id));
   const messages = [...history];
@@ -413,12 +531,603 @@ function renderHistory() {
       content.textContent = item.text;
       body.append(content);
     }
+    if (item.role === 'assistant' && item.policyRequest) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'secondary policy-request-link';
+      button.textContent = '이 화면의 정책 열기';
+      button.addEventListener('click', () => openRequestedPolicy(item.policyRequest));
+      body.append(button);
+    }
     message.append(body);
     const actions = messageActions(item);
     if (actions) message.append(actions);
     return message;
   }));
 }
+
+const workflowPanels = new Map();
+let workflowPolicyEditor;
+let prototypeDialog;
+
+function conversationWorkflow(entry) {
+  return Boolean(entry && (entry.workflowPolicy || workflowPanels.has(entry.id)));
+}
+
+function workflowConversationLink(entry) {
+  return projectUrl('/?' + new URLSearchParams({ screen: entry.frameId, panel: 'ai', conversation: entry.id }));
+}
+
+function workflowForScreen(id) {
+  if (!id) return;
+  return Object.values(state.conversations ?? {}).find(entry => entry.workflowPolicy && entry.screenReceipt?.id === id);
+}
+
+function workflowDraftLink(id) {
+  const params = new URLSearchParams({ screen: id, panel: 'policy' });
+  const draft = work(id).draft;
+  if (draft?.digest) params.set('draft', draft.digest);
+  return projectUrl('/?' + params);
+}
+
+function workflowVerification(entry) {
+  const report = entry?.prototypeVerification;
+  const details = entry?.prototypeDetails;
+  return report && details && report.prototypeId === details.id && report.prototypeId === entry.prototypeReceipt?.id &&
+    report.version?.artifact === details.artifact && report.version?.draftDigest === details.draftDigest ? report : undefined;
+}
+
+function renderWorkflowReviewHistory(entry) {
+  const current = workflowVerification(entry);
+  const previous = [...(entry.prototypeVerifications ?? [])].reverse().filter(report => report.at !== current?.at);
+  ui['workflow-review-history'].hidden = previous.length === 0;
+  ui['workflow-review-history-list'].replaceChildren(...previous.map(report => {
+    const row = document.createElement('li');
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    const passed = report.cases.filter(item => item.passed).length;
+    summary.textContent = report.at ? reviewTimeFormat.format(new Date(report.at)) + ' · ' + passed + '/' + report.cases.length + ' 통과' :
+      passed + '/' + report.cases.length + ' 통과';
+    const version = document.createElement('p');
+    version.className = 'screen-notes';
+    version.textContent = '정책 ' + report.version.draftDigest.slice(0, 8) + ' · 실행 ' + report.version.artifact.slice(0, 8);
+    const list = document.createElement('ul');
+    for (const item of report.cases) {
+      const observation = document.createElement('li');
+      observation.textContent = item.label + ' · ' + workflowCaseText(item.observed);
+      list.append(observation);
+    }
+    details.append(summary, version, list);
+    row.append(details);
+    return row;
+  }));
+}
+
+function renderConversationWorkflow(entry, allowed) {
+  const visible = allowed && (workflowPanels.get(entry.id) ?? Boolean(entry.workflowPolicy));
+  ui['workflow-toggle'].hidden = !allowed;
+  ui['workflow-toggle'].setAttribute('aria-expanded', String(visible));
+  ui['conversation-workflow'].hidden = !visible;
+  if (!visible) return;
+  renderWorkflowReviewHistory(entry);
+
+  const { workflowPolicy: policy, screenReceipt, prototypeReceipt } = entry;
+  const screenProposal = entry.screenProposal?.policyDigest === policy?.digest ? entry.screenProposal : undefined;
+  const prototypeProposal = entry.prototypeProposalCurrent !== false ? entry.prototypeProposal : undefined;
+  const screenId = screenReceipt?.id;
+  const policyApproved = Boolean(screenId && approved(screenId));
+  const report = workflowVerification(entry);
+  const prototypeReady = prototypeReceipt && entry.prototypeCurrent !== false;
+  const editing = workflowPolicyEditor === entry.id;
+  const active = !policy || screenId && !policyApproved ? 'policy' : !screenId ? 'screen' : 'prototype';
+  ui['workflow-title'].textContent = screenReceipt?.title ?? screenProposal?.spec.title ?? policy?.title ?? '정책·화면 제작';
+  ui['workflow-context'].textContent = '작업 기준 화면 · ' + (frames.get(entry.frameId)?.title ?? entry.frameTitle);
+  ui['workflow-policy-status'].textContent = policyApproved ? '승인됨' : screenId ? '승인 대기' : policy ? '초안 작성됨' : '작성 전';
+  ui['workflow-screen-status'].textContent = screenId ? '등록됨' : screenProposal ? '시안 준비됨' : '제작 전';
+  ui['workflow-prototype-status'].textContent = report?.passed ? '검수 통과' : report ? '검수 미통과' :
+    prototypeReady ? '검수 전' : prototypeProposal ? '동작 시안' : prototypeReceipt ? '새 버전 필요' : '제작 전';
+  for (const stage of ['policy', 'screen', 'prototype']) {
+    if (stage === active) ui['workflow-' + stage + '-step'].setAttribute('aria-current', 'step');
+    else ui['workflow-' + stage + '-step'].removeAttribute('aria-current');
+  }
+  ui['workflow-policy-details'].hidden = !policy || editing;
+  ui['workflow-policy-source'].textContent = policy?.source ?? '';
+  ui['edit-workflow-policy'].hidden = !policy;
+  ui['edit-workflow-policy'].disabled = busy;
+  ui['workflow-policy-editor'].hidden = !editing;
+  ui['save-workflow-policy'].disabled = busy;
+  ui['workflow-preview-early'].hidden = !screenId || policyApproved || Boolean(prototypeProposal);
+  ui['workflow-preview-early'].disabled = busy || !ui.model.value;
+  const screenLink = ui['workflow-screen-link'];
+  screenLink.hidden = !screenId;
+  if (screenId) screenLink.href = projectUrl('/?' + new URLSearchParams({ screen: screenId }));
+
+  let next;
+  if (!policy) next = ['draft-policy', 'Gherkin 초안 작성', '필수 입력과 제출 결과를 대화에 적고 정책 초안을 작성하세요.'];
+  else if (!screenId && screenProposal) next = ['review-screen', '화면 시안 검토', '화면과 함께 등록할 정책을 확인하세요.'];
+  else if (!screenId) next = ['prepare-screen', '화면 시안 만들기', '작성한 정책으로 프로젝트 디자인 시스템의 HTML 화면을 만듭니다.'];
+  else if (!policyApproved) next = ['review-policy', '정책 열어 검토', prototypeProposal ?
+    '동작 시안은 미리 볼 수 있습니다. 검수를 기록하려면 이 화면의 정책을 승인하세요.' : '등록한 화면에 연결된 Gherkin 원문을 열어 승인하세요.'];
+  else if (prototypeProposal) next = ['preview-prototype', '프로토타입 미리보기', '실제 동작을 확인한 뒤 프로토타입을 등록하세요.'];
+  else if (prototypeReady) next = ['run-prototype', '프로토타입 실행', report?.passed ?
+    '이 실행 버전에서 모든 사례가 통과했습니다.' : '동작을 직접 확인하고 사례별 검수를 실행하세요.'];
+  else next = ['prepare-prototype', '프로토타입 만들기', '승인한 정책을 확인할 수 있는 실행 시안을 만듭니다.'];
+
+  const [action, label, guidance] = next;
+  const button = ui['workflow-next'];
+  button.dataset.action = action;
+  button.textContent = label;
+  button.hidden = editing;
+  button.disabled = busy || (['draft-policy', 'prepare-screen', 'prepare-prototype'].includes(action) && !ui.model.value) ||
+    (action === 'draft-policy' && !ui.message.value.trim() && !entry.history.some(message => message.role === 'user'));
+  ui['workflow-guidance'].textContent = guidance;
+  ui['workflow-guidance'].hidden = editing;
+  const extra = ui['workflow-preview-early'];
+  if (prototypeProposal && !policyApproved) {
+    extra.hidden = false;
+    extra.textContent = '동작 시안 보기';
+    extra.disabled = busy;
+  } else if (policyApproved && prototypeReady && !prototypeProposal) {
+    extra.hidden = false;
+    extra.textContent = '프로토타입 다시 만들기';
+  } else extra.textContent = '동작 시안 만들기';
+}
+
+async function changeWorkflow(entry, action, fields = {}) {
+  ({ state } = await request('/api/conversation-workflow', {
+    frameId: entry.frameId, conversationId: entry.id, action, ...fields,
+  }));
+}
+
+function prepareWorkflow(entry, action) {
+  const text = ui.message.value.trim();
+  const noticeText = {
+    'draft-policy': '대화에서 합의한 내용으로 정책 초안을 작성하고 있습니다.',
+    'prepare-screen': '프로젝트 디자인 시스템으로 화면 시안을 만들고 있습니다.',
+    'prepare-prototype': '동작을 확인할 프로토타입을 만들고 있습니다.',
+  };
+  void perform(noticeText[action], async () => {
+    await changeWorkflow(entry, action, { model: ui.model.value, text });
+    if (action === 'draft-policy' && text && currentConversation()?.id === entry.id && ui.message.value.trim() === text) {
+      ui.message.value = '';
+      ui.message.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    notice('');
+    if (currentConversation()?.id !== entry.id || !conversationActive() || screenEditing || reviewFrame) return;
+    renderHistory();
+    renderComposer();
+    if (action === 'prepare-prototype') {
+      const saved = state.conversations?.[entry.id];
+      if (saved?.prototypeProposal) openWorkflowPrototype(saved, true);
+    } else {
+      const heading = action === 'prepare-screen' ? ui['authored-screen-title'] : ui['workflow-title'];
+      heading.scrollIntoView({ block: 'nearest' });
+      heading.focus({ preventScroll: true });
+    }
+  });
+}
+
+ui['workflow-toggle'].addEventListener('click', () => {
+  const entry = currentConversation();
+  if (!entry) return;
+  const open = workflowPanels.get(entry.id) ?? Boolean(entry.workflowPolicy);
+  workflowPanels.set(entry.id, !open);
+  renderComposer();
+  if (!open) {
+    ui['conversation-workflow'].scrollIntoView({ block: 'nearest' });
+    ui['workflow-title'].focus({ preventScroll: true });
+  }
+});
+ui['workflow-next'].addEventListener('click', () => {
+  const entry = currentConversation();
+  if (!entry) return;
+  const { action } = ui['workflow-next'].dataset;
+  if (action === 'review-screen') {
+    ui['screen-authoring-card'].scrollIntoView({ block: 'nearest' });
+    ui['register-authored-screen'].focus({ preventScroll: true });
+  } else if (action === 'review-policy') location.assign(workflowDraftLink(entry.screenReceipt.id));
+  else if (action === 'preview-prototype' || action === 'run-prototype') openWorkflowPrototype(entry, action === 'preview-prototype');
+  else prepareWorkflow(entry, action);
+});
+ui['workflow-preview-early'].addEventListener('click', () => {
+  const entry = currentConversation();
+  if (!entry) return;
+  if (entry.prototypeProposal && entry.prototypeProposalCurrent !== false) openWorkflowPrototype(entry, true);
+  else prepareWorkflow(entry, 'prepare-prototype');
+});
+ui['edit-workflow-policy'].addEventListener('click', () => {
+  const entry = currentConversation();
+  if (!entry?.workflowPolicy) return;
+  workflowPolicyEditor = entry.id;
+  ui['workflow-policy-input'].value = entry.workflowPolicy.source;
+  renderComposer();
+  ui['workflow-policy-input'].focus();
+});
+ui['cancel-workflow-policy'].addEventListener('click', () => {
+  workflowPolicyEditor = undefined;
+  renderComposer();
+  ui['edit-workflow-policy'].focus();
+});
+ui['workflow-policy-editor'].addEventListener('submit', event => {
+  event.preventDefault();
+  const entry = currentConversation();
+  if (entry?.id !== workflowPolicyEditor) return;
+  const source = ui['workflow-policy-input'].value;
+  void perform('정책 원문을 저장하고 있습니다.', async () => {
+    await changeWorkflow(entry, 'save-policy', { source });
+    workflowPolicyEditor = undefined;
+    notice('정책 원문을 저장했습니다.');
+  });
+});
+
+function renderWorkflowPrototypePanel(entry) {
+  const receipt = entry?.prototypeReceipt;
+  ui['workflow-prototype-panel'].hidden = !receipt;
+  if (!receipt) return false;
+  ui['workflow-prototype-name'].textContent = receipt.title;
+  const report = workflowVerification(entry);
+  ui['workflow-prototype-summary'].textContent = entry.prototypeCurrent === false ? '화면이나 정책 버전이 바뀌었습니다. 제작 대화에서 새 버전을 만드세요.' :
+    report?.passed ? '검수 통과 · ' + report.cases.length + '개 사례' : report ? '검수 미통과 · 사례 결과 확인' : '프로토타입에서 동작을 확인하고 검수할 수 있습니다.';
+  ui['run-workflow-prototype'].disabled = busy || entry.prototypeCurrent === false;
+  ui['workflow-prototype-chat'].href = workflowConversationLink(entry);
+  return true;
+}
+
+const workflowCases = verificationCases;
+const inputLabels = { empty: '빈 값', whitespace: '공백', valid: '유효한 이름' };
+const stateLabel = id => workflowStates.find(item => item.id === id)?.label ?? id;
+// Graph layout: straight success path on top, separate error and retry path below.
+const nodeBox = { input: [8, 12], complete: [212, 12], error: [110, 78] };
+const edgeDefs = [
+  { id: 'valid', from: 'input', to: 'complete', cases: ['valid'], kind: 'ok', d: 'M80 29 H212', label: '유효한 값 제출' },
+  { id: 'invalid', from: 'input', to: 'error', cases: ['empty', 'whitespace'], kind: 'error', d: 'M44 46 V95 H110', label: '빈 값·공백' },
+  { id: 'retry', from: 'error', to: 'complete', cases: ['retry'], kind: 'ok', d: 'M182 95 H248 V46', label: '수정 후 제출' },
+];
+const svgNode = (name, attrs = {}, text) => {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', name);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+  if (text) node.textContent = text;
+  return node;
+};
+const machineParts = { edges: new Map(), nodes: new Map(), rows: new Map() };
+let machineBuilt = false;
+
+function selectWorkflowCase(id, from) {
+  const session = prototypeDialog;
+  if (!session) return;
+  session.selected = id;
+  renderWorkflowMachine();
+  (from ?? machineParts.rows.get(id)?.button)?.focus?.({ preventScroll: true });
+}
+
+function workflowPrototypeDetails(session, entry = state.conversations?.[session.conversationId]) {
+  const details = session.preview ? entry?.prototypeProposalDetails : entry?.prototypeDetails;
+  return details?.id === session.prototypeId ? details : undefined;
+}
+
+function workflowCaseForTransition(change, previous) {
+  return workflowCases.find(item => {
+    const [from, to, final] = item.path;
+    const [first, second] = item.inputs;
+    if (!final) return change.from === from && change.to === to && change.inputClass === first;
+    return previous?.from === from && previous.to === to && previous.inputClass === first &&
+      change.from === to && change.to === final && change.inputClass === second;
+  });
+}
+
+// Built once: later renders only update attributes and text, so focus and selection survive.
+function buildWorkflowMachine() {
+  if (machineBuilt) return;
+  machineBuilt = true;
+  const graph = ui['workflow-graph'];
+  const svg = graph.querySelector('svg');
+  for (const edge of edgeDefs) {
+    const group = svgNode('g', { class: 'edge', 'data-kind': edge.kind });
+    group.append(svgNode('path', { d: edge.d, class: 'hit' }), svgNode('path', { d: edge.d, class: 'route', 'marker-end': 'url(#wf-arrow)' }));
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.edge = edge.id;
+    button.textContent = edge.label;
+    button.setAttribute('aria-label', edge.label + ' · ' + stateLabel(edge.from) + '에서 ' + stateLabel(edge.to));
+    const choose = () => {
+      const index = edge.cases.indexOf(prototypeDialog?.selected);
+      selectWorkflowCase(edge.cases[index < 0 ? 0 : index], button);
+    };
+    group.addEventListener('click', choose);
+    button.addEventListener('click', choose);
+    svg.append(group);
+    graph.append(button);
+    machineParts.edges.set(edge.id, { group, button });
+  }
+  const defs = svgNode('defs');
+  const marker = svgNode('marker', { id: 'wf-arrow', viewBox: '0 0 8 8', refX: '7', refY: '4', markerWidth: '7', markerHeight: '7', markerUnits: 'userSpaceOnUse', orient: 'auto' });
+  marker.append(svgNode('path', { d: 'M0 0 L8 4 L0 8 z', fill: 'context-stroke' }));
+  defs.append(marker);
+  svg.prepend(defs);
+  for (const { id, label } of workflowStates) {
+    const [x, y] = nodeBox[id];
+    const group = svgNode('g', { class: 'node' });
+    group.append(svgNode('rect', { x, y, width: 72, height: 34, rx: 8 }), svgNode('text', { x: x + 36, y: y + 21, 'text-anchor': 'middle' }, label));
+    svg.append(group);
+    machineParts.nodes.set(id, group);
+  }
+  const body = ui['workflow-case-results'].tBodies[0];
+  for (const item of workflowCases) {
+    const row = document.createElement('tr');
+    row.dataset.case = item.id;
+    const name = document.createElement('th');
+    name.scope = 'row';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = item.label;
+    button.addEventListener('click', () => selectWorkflowCase(item.id, button));
+    const binding = document.createElement('small');
+    name.append(button, binding);
+    const cells = [document.createElement('td'), document.createElement('td'), document.createElement('td')];
+    cells[0].textContent = item.inputs.map(value => inputLabels[value]).join(' → ');
+    const path = document.createElement('small');
+    path.textContent = item.path.map(stateLabel).join(' → ');
+    cells[0].append(path);
+    cells[1].textContent = workflowCaseText({ error: item.expected.error, complete: item.expected.complete });
+    row.append(name, ...cells);
+    body.append(row);
+    machineParts.rows.set(item.id, { row, button, binding, observed: cells[2] });
+  }
+}
+
+function renderWorkflowMachine() {
+  const session = prototypeDialog;
+  if (!session) return;
+  buildWorkflowMachine();
+  const entry = state.conversations?.[session.conversationId];
+  const preview = session.preview;
+  const details = workflowPrototypeDetails(session, entry);
+  const official = preview ? undefined : workflowVerification(entry);
+  const live = details?.live === true;
+  const selected = workflowCases.find(item => item.id === session.selected) ?? workflowCases[0];
+  const actual = session.actual ?? 'input';
+  const last = session.last;
+  const lastEdge = last && edgeDefs.find(edge => edge.from === last.from && edge.to === last.to && (edge.kind === 'ok') === (last.inputClass === 'valid'));
+  for (const [id, group] of machineParts.nodes) group.toggleAttribute('data-actual', live && id === actual);
+  for (const edge of edgeDefs) {
+    const { group, button } = machineParts.edges.get(edge.id);
+    const onPath = edge.cases.includes(selected.id) && selected.path.some((id, index) => id === edge.to && selected.path[index - 1] === edge.from);
+    group.dataset.selected = String(onPath);
+    group.toggleAttribute('data-actual', Boolean(live && lastEdge === edge));
+    button.setAttribute('aria-pressed', String(onPath));
+  }
+  for (const item of workflowCases) {
+    const parts = machineParts.rows.get(item.id);
+    const result = official?.cases.find(entryCase => entryCase.id === item.id);
+    parts.row.dataset.selected = String(item.id === selected.id);
+    parts.button.setAttribute('aria-pressed', String(item.id === selected.id));
+    const text = result ? (result.passed ? '통과 · ' : '미통과 · ') + workflowCaseText(result.observed) : preview ? '등록 후 검수' : '저장된 검수 없음';
+    if (parts.observed.textContent !== text) parts.observed.textContent = text;
+    if (result) parts.observed.dataset.passed = String(result.passed); else delete parts.observed.dataset.passed;
+    const bound = details?.policy.bindings[item.id] ?? [];
+    const note = bound.length ? '정책 시나리오 · ' + bound.join(', ') : '연결된 정책 시나리오 없음';
+    if (parts.binding.textContent !== note) parts.binding.textContent = note;
+  }
+  const status = !details ? '' : !live ? '이 실행 버전에서 실시간 전이를 보려면 프로토타입을 다시 만드세요.' :
+    !last ? '현재 상태 · ' + stateLabel(actual) + ' (제출하면 갱신됩니다)' :
+    '현재 상태 · ' + stateLabel(actual) + ' · 방금 ' + inputLabels[last.inputClass] + ' 제출 (' + stateLabel(last.from) + ' → ' + stateLabel(last.to) + ')' +
+    (session.actualCase ? '' : ' · 연결된 검수 사례 없음');
+  if (ui['workflow-actual'].textContent !== status) ui['workflow-actual'].textContent = status;
+  const policy = details?.policy;
+  const bindings = policy ? Object.values(policy.bindings).some(list => list.length) : false;
+  ui['workflow-binding-note'].textContent = !policy ? '현재 정책 버전과 연결된 Gherkin을 확인할 수 없습니다.' : bindings ? '' :
+    '이 정책에는 사례 연결 태그(@workflow-empty 등)가 없습니다. 시나리오와 사례는 자동으로 연결하지 않습니다.';
+  ui['workflow-gherkin'].hidden = !policy;
+  if (policy && ui['workflow-gherkin-source'].dataset.digest !== details.draftDigest) {
+    ui['workflow-gherkin-source'].textContent = policy.source;
+    ui['workflow-gherkin-source'].dataset.digest = details.draftDigest;
+  }
+}
+
+function workflowCaseText(flags) {
+  if (typeof flags === 'string') return flags;
+  return (flags?.error ? '이름 오류 표시' : '이름 오류 미표시') + ' · ' +
+    (flags?.complete ? '신청 완료 표시' : '신청 완료 미표시');
+}
+
+function renderWorkflowDialog() {
+  if (!prototypeDialog) return;
+  const { conversationId, prototypeId, preview, loaded, error } = prototypeDialog;
+  ui['workflow-prototype-frame'].setAttribute('aria-busy', String(!loaded));
+  const entry = state.conversations?.[conversationId];
+  if (!entry) return;
+  const prototype = preview ? entry.prototypeProposal : entry.prototypeReceipt;
+  const report = preview ? undefined : workflowVerification(entry);
+  const isApproved = Boolean(entry.screenReceipt && approved(entry.screenReceipt.id));
+  const current = prototype?.id === prototypeId && (preview ? entry.prototypeProposalCurrent !== false : entry.prototypeCurrent !== false);
+  ui['workflow-dialog-title'].textContent = prototype?.title ?? entry.screenReceipt?.title ?? '프로토타입';
+  const policyDigest = preview ? prototype?.draftDigest : (report?.version.draftDigest ?? work(entry.screenReceipt?.id).draft?.digest);
+  const version = (preview ? prototype?.artifact : report?.version.artifact) ?? prototypeId.replace(/^proto-/, '');
+  ui['workflow-dialog-meta'].textContent = (preview ? '등록 전 시안' : '실행 버전 ' + version.slice(0, 8)) +
+    (policyDigest ? ' · 정책 ' + policyDigest.slice(0, 8) : '');
+  ui['workflow-run-status'].textContent = error || (!current ? '이 실행 버전이 변경됐습니다.' :
+    !loaded ? '프로토타입을 불러오는 중입니다.' : preview ? (isApproved ? '등록 후 사례별 검수를 실행합니다.' : '등록과 공식 검수는 정책 승인 후 가능합니다.') :
+    busy ? '프로토타입에서 사례를 실행하거나 저장 중입니다.' :
+    report?.passed ? '검수 통과 · 사례 ' + report.cases.length + '/' + workflowCases.length : report ? '검수 미통과 · 결과를 확인하세요.' : '네 사례를 실행해 화면의 결과를 확인합니다.');
+  ui['register-workflow-prototype'].hidden = !preview;
+  ui['register-workflow-prototype'].disabled = !current || !isApproved || !loaded || busy;
+  ui['verify-workflow-prototype'].hidden = preview;
+  ui['verify-workflow-prototype'].disabled = !current || !loaded || busy || !isApproved;
+  ui['reset-workflow-prototype'].disabled = !current || !loaded || busy;
+  renderWorkflowMachine();
+}
+
+function workflowPrototypeUrl(session) {
+  // Each navigation gets its own channel; events from an earlier page can never match it.
+  session.channel = [...crypto.getRandomValues(new Uint8Array(16))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+  session.actual = 'input';
+  session.actualCase = undefined;
+  session.last = undefined;
+  session.lastSeq = 0;
+  return projectUrl('/frame?' + new URLSearchParams({ workflow: session.conversationId, prototype: session.prototypeId, channel: session.channel }));
+}
+
+function openWorkflowPrototype(entry, preview = false) {
+  const candidate = preview ? entry.prototypeProposal : entry.prototypeReceipt;
+  if (!candidate) return;
+  prototypeDialog = { conversationId: entry.id, prototypeId: candidate.id, preview, loaded: false, trigger: document.activeElement, selected: 'empty' };
+  ui['workflow-prototype-frame'].src = workflowPrototypeUrl(prototypeDialog);
+  const dialog = ui['workflow-prototype-dialog'];
+  if (!dialog.open) dialog.showModal();
+  renderWorkflowDialog();
+  ui['close-workflow-dialog'].focus();
+}
+
+function observeWorkflowCases(session) {
+  const source = ui['workflow-prototype-frame'].contentWindow;
+  const runId = crypto.randomUUID();
+  const channel = session.channel;
+  const live = workflowPrototypeDetails(session)?.live;
+  return new Promise((resolve, reject) => {
+    const controller = new AbortController();
+    const cleanup = () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error('프로토타입이 응답하지 않았습니다. 처음부터 실행해 다시 검수하세요.'));
+    }, 7000);
+    window.addEventListener('message', event => {
+      if (event.source !== source || event.origin !== 'null' || event.data?.type !== 'policy-canvas:prototype-verification' ||
+          event.data.runId !== runId || !Array.isArray(event.data.observations) ||
+          (live && event.data.channel !== channel)) return;
+      cleanup();
+      if (prototypeDialog !== session || session.channel !== channel) reject(new Error('실행이 바뀌었습니다.'));
+      else resolve(event.data.observations);
+    }, { signal: controller.signal });
+    source.postMessage({ type: 'policy-canvas:verify-prototype', runId, channel }, '*');
+  });
+}
+
+window.addEventListener('message', event => {
+  const session = prototypeDialog;
+  if (!session?.loaded || event.source !== ui['workflow-prototype-frame'].contentWindow || event.origin !== 'null' ||
+      workflowPrototypeDetails(session)?.live !== true) return;
+  const change = parseStateEvent(event.data, session.channel);
+  // Only the next event of the current page, starting from the state we already show.
+  if (!change || change.seq !== session.lastSeq + 1 || change.from !== session.actual) return;
+  session.actualCase = workflowCaseForTransition(change, session.last)?.id;
+  if (session.actualCase) session.selected = session.actualCase;
+  session.lastSeq = change.seq;
+  session.actual = change.to;
+  session.last = change;
+  renderWorkflowMachine();
+});
+ui['run-workflow-prototype'].addEventListener('click', () => {
+  const entry = workflowForScreen(selected);
+  if (entry) openWorkflowPrototype(entry);
+});
+ui['close-workflow-dialog'].addEventListener('click', () => ui['workflow-prototype-dialog'].close());
+ui['workflow-prototype-dialog'].addEventListener('close', () => {
+  const trigger = prototypeDialog?.trigger;
+  prototypeDialog = undefined;
+  ui['workflow-prototype-frame'].removeAttribute('src');
+  if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+});
+ui['workflow-prototype-frame'].addEventListener('load', () => {
+  if (!prototypeDialog) return;
+  prototypeDialog.loaded = true;
+  renderWorkflowDialog();
+});
+ui['reset-workflow-prototype'].addEventListener('click', () => {
+  if (!prototypeDialog) return;
+  const frame = ui['workflow-prototype-frame'];
+  prototypeDialog.loaded = false;
+  prototypeDialog.error = '';
+  frame.src = workflowPrototypeUrl(prototypeDialog);
+  renderWorkflowDialog();
+});
+ui['register-workflow-prototype'].addEventListener('click', () => {
+  const session = prototypeDialog;
+  const entry = state.conversations?.[session?.conversationId];
+  if (!entry) return;
+  session.error = '';
+  void perform('', async () => {
+    try {
+      await changeWorkflow(entry, 'register-prototype', { prototypeId: session.prototypeId });
+      if (prototypeDialog === session) {
+        session.preview = false;
+        const receipt = state.conversations[entry.id].prototypeReceipt;
+        if (session.prototypeId !== receipt.id) {
+          session.prototypeId = receipt.id;
+          session.loaded = false;
+          ui['workflow-prototype-frame'].src = workflowPrototypeUrl(session);
+        }
+      }
+    } catch (error) { if (prototypeDialog === session) session.error = error.message; }
+  }).then(() => {
+    if (prototypeDialog !== session || session.preview) return;
+    const verify = ui['verify-workflow-prototype'];
+    (verify.disabled ? ui['close-workflow-dialog'] : verify).focus();
+  });
+});
+ui['verify-workflow-prototype'].addEventListener('click', () => {
+  const session = prototypeDialog;
+  const entry = state.conversations?.[session?.conversationId];
+  if (!entry) return;
+  session.error = '';
+  void perform('', async () => {
+    try {
+      const observations = await observeWorkflowCases(session);
+      await changeWorkflow(entry, 'run-verification', { prototypeId: session.prototypeId, observations });
+    } catch (error) { if (prototypeDialog === session) session.error = error.message; }
+  });
+});
+
+function renderScreenAuthoring(frameId) {
+  const entry = currentConversation(frameId);
+  const { screenProposal, screenReceipt } = chatWork(frameId);
+  const canAuthor = Boolean(screenAuthoring && !screenEditing && !reviewFrame && frames.has(frameId));
+  ui['author-screen'].hidden = !canAuthor || conversationWorkflow(entry);
+  ui['author-screen'].disabled = busy;
+  const staleProposal = screenProposal?.policyDigest && screenProposal.policyDigest !== entry?.workflowPolicy?.digest;
+  const showProposal = canAuthor && screenProposal && !staleProposal;
+  ui['screen-authoring-card'].hidden = !showProposal;
+  ui['register-authored-screen'].disabled = busy;
+  const preview = ui['authored-screen-preview'];
+  if (showProposal) {
+    ui['authored-screen-title'].textContent = screenProposal.spec.title;
+    const params = new URLSearchParams({ screen: frameId, proposal: screenProposal.id });
+    if (currentConversation(frameId)) params.set('conversation', activeConversationId);
+    const url = projectUrl('/frame?' + params);
+    if (preview.getAttribute('src') !== url) preview.src = url;
+    ui['authored-screen-policy'].hidden = !screenProposal.policySource;
+    ui['authored-screen-source'].textContent = screenProposal.policySource ?? '';
+  } else if (preview.hasAttribute('src')) preview.removeAttribute('src');
+  ui['authored-screen-receipt'].hidden = Boolean(screenEditing || !screenReceipt);
+  if (screenReceipt) {
+    const link = ui['open-authored-screen'];
+    link.href = projectUrl('/?' + new URLSearchParams({ screen: screenReceipt.id }));
+    link.textContent = screenReceipt.title + ' 화면 열기';
+  }
+}
+
+ui['author-screen'].addEventListener('click', () => {
+  if (!ui.message.value.trim()) {
+    ui.message.value = '새 화면을 만들어 주세요. ';
+    ui.message.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  ui.message.focus();
+});
+ui['register-authored-screen'].addEventListener('click', () => {
+  const frameId = dialogueTarget();
+  const proposalId = chatWork(frameId).screenProposal?.id;
+  if (!frameId || !proposalId) return;
+  void perform('화면을 캔버스에 등록하고 있습니다.', async () => {
+    ({ state } = await request('/api/register-screen', { frameId, proposalId, conversationId: currentConversation(frameId)?.id,
+      policyDigest: chatWork(frameId).screenProposal?.policyDigest }));
+    await start(true, selected);
+    notice('새 화면을 캔버스에 등록했습니다.');
+    renderScreenAuthoring(frameId);
+    ui['open-authored-screen'].focus({ preventScroll: true });
+  });
+});
 
 function renderLatestResponse() {
   const unread = unreadResponses.has(conversationKey());
@@ -442,10 +1151,10 @@ ui['latest-response'].addEventListener('click', () => {
 });
 
 function composerSuggestion() {
-  if (!conversationActive() || busy || reviewFrame || screenEditing || ui.message.value || attachmentDrafts.get(dialogueTarget())?.length) return;
+  if (!conversationActive() || busy || reviewFrame || screenEditing || ui.message.value || attachmentDrafts.get(conversationKey())?.length) return;
   const id = dialogueTarget();
-  const history = work(id).history;
-  if (acceptedSuggestions.get(id) !== history.length) {
+  const history = chatWork(id).history;
+  if (acceptedSuggestions.get(conversationKey()) !== history.length) {
     return suggestedComposerText(frames.get(id), history);
   }
 }
@@ -455,7 +1164,7 @@ function acceptComposerSuggestion(event) {
   const text = composerSuggestion();
   if (!text) return false;
   event.preventDefault();
-  acceptedSuggestions.set(dialogueTarget(), work(dialogueTarget()).history.length);
+  acceptedSuggestions.set(conversationKey(), chatWork().history.length);
   ui.message.value = text;
   ui.message.setSelectionRange(text.length, text.length);
   ui.message.dispatchEvent(new Event('input', { bubbles: true }));
@@ -513,7 +1222,7 @@ function startScreenEdit(area, editor = frameEditor) {
   if (busy) return;
   if (screenEditing && !area) return exitScreenEdit(true);
   if (!editor || selected !== editor.frameId) return;
-  if (area && screenEditing?.editor.designRevision === editor.designRevision) {
+  if (area && screenEditing?.selected && screenEditing.editor.designRevision === editor.designRevision) {
     screenEditing.selection = area;
     renderAreaContext();
     return;
@@ -530,7 +1239,12 @@ function startScreenEdit(area, editor = frameEditor) {
   boardAction('workspace:edit-open', { frameId: editor.frameId,
     designRevision: editor.designRevision, preselected: area ? editor.domId ?? editor.component : undefined });
 }
-ui['edit-screen'].addEventListener('click', () => startScreenEdit());
+ui['edit-screen'].addEventListener('click', () => {
+  if (!frames.get(selected)?.html) return startScreenEdit();
+  if (screenEditing?.editor.frameId === selected) return exitScreenEdit(true);
+  if (screenEditing) exitScreenEdit(false);
+  boardAction('workspace:html-open', { id: selected, inspect: true });
+});
 
 function areaForDialogue(frameId) {
   if (screenEditing) return screenEditing.selection;
@@ -538,7 +1252,7 @@ function areaForDialogue(frameId) {
 }
 
 function areaDraftKey(area) {
-  return JSON.stringify([area.frameId, area.anchor.cssPath]);
+  return JSON.stringify([conversationKey(area.frameId, false), area.anchor.cssPath]);
 }
 
 function areaEditor(area) {
@@ -563,33 +1277,46 @@ function renderAreaContext() {
   const attached = conversationActive() ? areaForDialogue(dialogueTarget()) : undefined;
   const visible = selectedArea?.frameId === selected ? selectedArea : undefined;
   const editor = areaEditor(visible);
+  const property = editor?.property ?? visible?.automaticEdit?.property;
   ui['canvas-selection-name'].textContent = visible?.label ?? '';
-  ui['canvas-selection-property'].hidden = !editor;
-  ui['canvas-selection-property'].textContent = editor ? designPropertyLabel(editor.property) : '';
-  ui['canvas-selection-send'].textContent = editor ? '시안 만들기' : '보내기';
+  ui['canvas-selection-property'].hidden = !property;
+  ui['canvas-selection-property'].textContent = property ? designPropertyLabel(property) : '';
+  ui['canvas-selection-send'].textContent = property ? '시안 만들기' : '보내기';
   ui['canvas-selection-send'].disabled = ui['canvas-selection-question'].disabled =
     !visible || !ready || busy || Boolean(openingAreaRequest) || !areaMessage.value.trim();
-  ui['canvas-selection-question'].hidden = !editor;
+  ui['canvas-selection-question'].hidden = !property;
   positionAreaComposer();
   ui['ai-area-context'].hidden = !attached;
   ui['ai-area-name'].textContent = attached?.label ?? '';
   ui['ai-area-clear'].hidden = Boolean(screenEditing);
 }
 
-areaComposer.addEventListener('submit', event => {
+areaComposer.addEventListener('submit', async event => {
   event.preventDefault();
   const area = selectedArea;
   if (!area || area.frameId !== selected || ui['canvas-selection-send'].disabled) return;
   const areaRequest = { area, text: areaMessage.value };
-  areaComposerOpen = false;
-  const editor = areaEditor(area);
-  if (editor && event.submitter !== ui['canvas-selection-question']) {
+  let editor = areaEditor(area);
+  if (event.submitter !== ui['canvas-selection-question'] && (editor || area.automaticEdit)) {
+    if (!editor) {
+      await perform('', async () => {
+        const result = await request('/api/screen-edit/area', {
+          frameId: area.frameId, screenSelection: area, automaticEdit: area.automaticEdit,
+        });
+        state = result.state;
+        editor = result.editor;
+        if (!frameEditors.some(item => item.designRevision === editor.designRevision)) frameEditors.push(editor);
+      });
+    }
+    if (!editor || area !== selectedArea || area.frameId !== selected) return;
+    areaComposerOpen = false;
     startScreenEdit(area, editor);
     if (screenEditing.selected) sendDialogue('design', areaRequest);
     else openingAreaRequest = areaRequest;
     renderComposer();
     return;
   }
+  areaComposerOpen = false;
   if (conversationActive()) saveHistoryPosition();
   if (screenEditing) exitScreenEdit(true, false);
   target = area.frameId;
@@ -663,7 +1390,8 @@ function attachmentChip(entry, frameId) {
     control.type = 'button';
     control.setAttribute('aria-label', name + ' 미리보기');
     control.setAttribute('aria-haspopup', 'dialog');
-    control.addEventListener('click', () => void openAttachmentPreview(entry, frameId, control));
+    const conversationId = currentConversation(frameId)?.id;
+    control.addEventListener('click', () => void openAttachmentPreview(entry, frameId, control, conversationId));
   }
   const label = document.createElement('span');
   label.textContent = name;
@@ -685,10 +1413,11 @@ function attachmentChip(entry, frameId) {
 }
 
 function renderAttachments(frameId, pending) {
-  const files = pending ? [] : attachmentDrafts.get(frameId) ?? [];
+  const key = conversationKey(frameId, false);
+  const files = pending ? [] : attachmentDrafts.get(key) ?? [];
   const list = ui['attachment-list'];
-  if (list.frameId !== frameId || list.files !== files || list.busy !== busy) {
-    list.frameId = frameId;
+  if (list.conversationKey !== key || list.files !== files || list.busy !== busy) {
+    list.conversationKey = key;
     list.files = files;
     list.busy = busy;
     list.replaceChildren(...files.map(entry => {
@@ -701,8 +1430,8 @@ function renderAttachments(frameId, pending) {
       remove.disabled = busy;
       remove.addEventListener('click', () => {
         if (entry.preview) URL.revokeObjectURL(entry.preview);
-        attachmentDrafts.set(frameId, files.filter(file => file !== entry));
-        attachmentNotices.delete(frameId);
+        attachmentDrafts.set(key, files.filter(file => file !== entry));
+        attachmentNotices.delete(key);
         renderComposer();
         ui.attach.focus({ preventScroll: true });
       });
@@ -711,7 +1440,7 @@ function renderAttachments(frameId, pending) {
     }));
   }
   list.hidden = !files.length;
-  const notice = attachmentNotices.get(frameId);
+  const notice = attachmentNotices.get(key);
   ui['attachment-notice'].textContent = notice ?? '';
   ui['attachment-notice'].hidden = !notice;
   ui.attach.disabled = busy || !frameId;
@@ -724,7 +1453,8 @@ ui['attach-files'].addEventListener('change', () => {
   ui['attach-files'].value = '';
   const frameId = dialogueTarget();
   if (!frameId || busy || !picked.length) return;
-  const previous = attachmentDrafts.get(frameId) ?? [];
+  const key = conversationKey(frameId, false);
+  const previous = attachmentDrafts.get(key) ?? [];
   const files = picked.filter(file => !previous.some(({ file: entry }) =>
     entry.name === file.name && entry.size === file.size && entry.lastModified === file.lastModified));
   let notice = '';
@@ -734,12 +1464,12 @@ ui['attach-files'].addEventListener('change', () => {
   } else if (files.some(file => !file.size || !attachmentFormat(file.name))) {
     notice = 'PNG, JPG, WebP, PDF, Word, Excel 또는 텍스트 파일을 선택해 주세요.';
   } else {
-    attachmentDrafts.set(frameId, [...previous, ...files.map(file => {
+    attachmentDrafts.set(key, [...previous, ...files.map(file => {
       const { kind } = attachmentFormat(file.name);
       return { file, kind, name: file.name, preview: kind === 'image' ? URL.createObjectURL(file) : '' };
     })]);
   }
-  attachmentNotices.set(frameId, notice);
+  attachmentNotices.set(key, notice);
   renderComposer();
 });
 
@@ -752,7 +1482,7 @@ function encodeAttachment({ file, name }) {
   });
 }
 
-async function openAttachmentPreview(entry, frameId, trigger) {
+async function openAttachmentPreview(entry, frameId, trigger, conversationId) {
   const dialog = ui['attachment-preview'];
   const image = ui['attachment-preview-image'];
   const document = ui['attachment-preview-document'];
@@ -770,7 +1500,7 @@ async function openAttachmentPreview(entry, frameId, trigger) {
     if (entry.file && entry.kind === 'image') {
       result = { kind: 'image', blob: entry.file };
     } else {
-      const body = entry.file ? { attachment: await encodeAttachment(entry) } : { frameId, previewId: entry.previewId };
+      const body = entry.file ? { attachment: await encodeAttachment(entry) } : { frameId, conversationId, previewId: entry.previewId };
       controller.signal.throwIfAborted();
       result = await request('/api/attachment-preview', body, controller.signal);
     }
@@ -813,6 +1543,7 @@ function renderComposer() {
   const frame = frames.get(frameId);
   renderAreaContext();
   const record = work(frameId);
+  const chat = chatWork(frameId);
   const { draft } = record;
   const confirmed = approved(frameId);
   const valid = currentDraft(frameId);
@@ -821,7 +1552,10 @@ function renderComposer() {
   const feedback = dialogueFeedback.get(conversationKey(frameId));
   ui['ai-toggle'].textContent = reviewing ? '정책 검토' : 'AI 대화';
   ui['tab-ai'].textContent = screenEditing ? '화면 수정' : ui['ai-toggle'].textContent;
-  ui['ai-toggle'].disabled = !frame;
+  ui['ai-toggle'].disabled = !frame && !selected;
+  ui['conversation-tools'].hidden = Boolean(!conversationActive() || screenEditing || reviewing);
+  ui['new-conversation'].disabled = busy || !selected;
+  if (ui['conversation-tools'].hidden && ui['conversation-list'].matches(':popover-open')) ui['conversation-list'].hidePopover();
   const send = ui['talk-send'];
   const action = pending ? '중지' : '보내기';
   send.toggleAttribute('data-stop', Boolean(pending));
@@ -830,16 +1564,17 @@ function renderComposer() {
   send.title = action;
   send.disabled = pending ? pending.cancelling : busy || !ready || !frame || Boolean(openingAreaRequest) || (screenEditing
     ? !screenEditing.selected || !ui.message.value.trim()
-    : !ui.message.value.trim() && !attachmentDrafts.get(frameId)?.length);
+    : !ui.message.value.trim() && !attachmentDrafts.get(conversationKey(frameId, false))?.length);
   renderAttachments(frameId, pending);
   ui.attach.hidden = Boolean(screenEditing);
   if (screenEditing) {
     ui['attachment-list'].hidden = true;
     ui['attachment-notice'].hidden = true;
   }
-  ui.history.toggleAttribute('data-has-draft', Boolean(ui.message.value) || (!screenEditing && Boolean(attachmentDrafts.get(frameId)?.length)));
+  ui.history.toggleAttribute('data-has-draft', Boolean(ui.message.value) || (!screenEditing && Boolean(attachmentDrafts.get(conversationKey(frameId, false))?.length)));
   renderComposerSuggestion(composerSuggestion());
   renderScreenEdit();
+  renderScreenAuthoring(frameId);
   ui['ai-progress'].hidden = !pending && !feedback;
   ui['ai-progress'].toggleAttribute('data-working', Boolean(pending && !pending.cancelError));
   ui['ai-progress'].classList.toggle('error', Boolean(pending?.cancelError || (feedback && !feedback.stopped)));
@@ -848,17 +1583,21 @@ function renderComposer() {
       pending?.intent === 'propose' ? 'Gherkin 초안을 작성하고 있습니다.' :
         pending?.intent === 'design' ? 'Codex가 화면 시안을 만들고 있습니다.' : 'Codex가 답변하고 있습니다.');
   renderLatestResponse();
-  ui['talk-propose'].hidden = Boolean(screenEditing || pending) || record.history.at(-1)?.draftReady !== true;
+  const workflowEntry = currentConversation(frameId);
+  const workflowAllowed = Boolean(workflowEntry && screenAuthoring && !screenEditing && !reviewing &&
+    (!workflowEntry.screenReceipt || workflowEntry.workflowPolicy));
+  renderConversationWorkflow(workflowEntry, workflowAllowed);
+  ui['talk-propose'].hidden = Boolean(screenEditing || pending || conversationWorkflow(workflowEntry)) || chat.history.at(-1)?.draftReady !== true;
   ui['talk-propose'].disabled = busy || !ready || !frame;
   ui['talk-propose'].textContent = draft ? '수정 초안 작성' : 'Gherkin 초안 작성';
-  const recommendation = policies.get(record.history.at(-1)?.recommendedPolicyId);
+  const recommendation = policies.get(chat.history.at(-1)?.recommendedPolicyId);
   ui['ai-recommendation'].hidden = Boolean(screenEditing || pending) || !recommendation;
   ui['ai-recommendation-title'].textContent = recommendation?.title ?? '';
   ui['panel-ai'].toggleAttribute('data-reviewing', reviewing);
   if ((!conversationActive() || reviewing) && ui['model-picker'].matches(':popover-open')) ui['model-picker'].hidePopover();
   ui['conversation-history'].hidden = ui.talk.hidden = reviewing;
   ui['ai-draft'].hidden = !reviewing;
-  ui['open-ai-draft'].hidden = Boolean(screenEditing) || !draft;
+  ui['open-ai-draft'].hidden = Boolean(screenEditing || conversationWorkflow(workflowEntry)) || !draft;
   ui['open-ai-draft'].disabled = busy;
   ui['open-ai-draft'].textContent = confirmed ? '승인 원문 검토' : '초안 검토';
   const inspected = inspectionFor(frameId);
@@ -892,7 +1631,7 @@ function renderComposer() {
   if (!canExpandSource && workspace.hasAttribute('data-source-focus')) setSourceFocus(false);
   ui['ai-preview-actions'].hidden = reviewMode !== 'preview';
   const baseRule = policies.get(draft?.base?.id);
-  const nearby = [frameId, ...(referenceFrames.get(frameId) ?? [])];
+  const nearby = [frameId, ...chatReferences(frameId)];
   const baseScenario = baseRule?.scenarios.find(candidate => nearby.includes(candidate.frameId)) ?? baseRule?.scenarios[0];
   ui['ai-run-base'].hidden = !baseScenario;
   ui['ai-run-base'].dataset.scenario = baseScenario?.id ?? '';
@@ -903,7 +1642,7 @@ function renderComposer() {
   ui['ai-approval-hint'].hidden = !valid || confirmed || Boolean(inspected);
   ui['ai-approval-hint'].textContent = sourceFailed
     ? '원문을 다시 불러온 뒤 승인하세요.' : '승인하려면 Gherkin 원문을 먼저 여세요.';
-  const revisionBase = revisionBases.get(frameId);
+  const revisionBase = chatBase(frameId);
   ui['revision-base'].hidden = Boolean(screenEditing) || !revisionBase;
   ui['revision-base-name'].textContent = revisionBase?.title ?? '';
 }
@@ -937,7 +1676,7 @@ function inspectionFor(id = policyTarget()) {
 
 function renderContext() {
   const id = dialogueTarget();
-  const refs = referenceFrames.get(id) ?? [];
+  const refs = chatReferences(id);
   ui['work-context'].hidden = !conversationActive() || !id;
   const title = frames.get(id)?.title ?? '';
   ui['ai-target-name'].textContent = title;
@@ -954,7 +1693,7 @@ function renderContext() {
     button.textContent = name + ' ×';
     button.setAttribute('aria-label', name + ' 참고 제거');
     button.addEventListener('click', () => {
-      referenceFrames.set(id, refs.filter(item => item !== ref));
+      referenceFrames.set(conversationKey(id, false), refs.filter(item => item !== ref));
       renderWork();
     });
     return button;
@@ -1002,10 +1741,10 @@ function setPolicy(id) {
 function renderCandidates() {
   const targetId = policyTarget();
   const attached = new Set(framePolicies(targetId).map(policy => policy.id));
-  const related = new Set([targetId, ...(referenceFrames.get(targetId) ?? [])].flatMap(id => frames.get(id)?.policyIds ?? []));
+  const related = new Set([targetId, ...chatReferences(targetId)].flatMap(id => frames.get(id)?.policyIds ?? []));
   const surface = frames.get(targetId)?.surface;
   const matchingSurface = new Set([...frames.values()].filter(frame => frame.surface === surface).flatMap(frame => frame.policyIds));
-  const recommended = work().history.at(-1)?.recommendedPolicyId;
+  const recommended = chatWork(policyTarget()).history.at(-1)?.recommendedPolicyId;
   const search = ui['policy-search'].value.trim().normalize('NFC').toLowerCase();
   const score = policy => (policy.id === recommended ? 4 : related.has(policy.id) ? 3 : matchingSurface.has(policy.id) ? 2 : 0);
   const results = [...policies.values()].filter(policy => !attached.has(policy.id) && (search ?
@@ -1032,6 +1771,10 @@ function renderCandidates() {
   ui['link-existing'].disabled = busy || !policy || !targetId;
 }
 
+function fillPolicyEditor(input) {
+  for (const field of ui['policy-editor'].querySelectorAll('textarea')) field.value = input[field.name] ?? '';
+}
+
 function renderProposals(id) {
   const items = proposals.filter(item => item.frameId === id);
   ui.proposals.hidden = !items.length;
@@ -1050,7 +1793,7 @@ function renderProposals(id) {
     button.title = button.disabled ? '이 화면에 진행 중인 초안이 있어 가져오지 않습니다.' : '';
     button.addEventListener('click', () => {
       if (work(id).draft || editingFrame === id) return;
-      for (const field of ui['policy-editor'].querySelectorAll('input')) field.value = item.input[field.name] ?? '';
+      fillPolicyEditor(item.input);
       editingFrame = id;
       openTab('policy');
       renderWork();
@@ -1062,6 +1805,14 @@ function renderProposals(id) {
 
 function renderPolicy() {
   const id = selected;
+  const entry = workflowForScreen(id);
+  ui['workflow-policy-chat'].hidden = !entry;
+  if (entry) ui['workflow-policy-chat'].href = workflowConversationLink(entry);
+  const request = policyRequest?.frameId === id ? policyRequest : undefined;
+  ui['policy-request-context'].hidden = !request;
+  ui['policy-request-area'].textContent = request?.area?.label ? '선택 영역 · ' + request.area.label : '';
+  ui['policy-request-area'].hidden = !request?.area?.label;
+  ui['policy-request-text'].textContent = request?.text ?? '';
   renderProposals(id);
   const links = framePolicies(id);
   const accepted = activePolicy(id);
@@ -1139,7 +1890,8 @@ function renderPrototype() {
   const count = scenarios.length + designChoices.length;
   const registered = reviewPrototypeFor(selected);
   ui['prototype-options'].hidden = !scenario;
-  ui['prototype-empty'].hidden = Boolean(scenario || approvedRun || hasDesign || registered);
+  const hasWorkflow = renderWorkflowPrototypePanel(workflowForScreen(selected));
+  ui['prototype-empty'].hidden = Boolean(scenario || approvedRun || hasDesign || registered || hasWorkflow);
   ui['review-prototype'].hidden = !registered;
   ui['policy-prototype'].hidden = !registered;
   ui['review-prototype-label'].textContent = registered?.label ?? '';
@@ -1230,7 +1982,9 @@ function renderWork() {
   ui['overview-policy-summary'].textContent = accepted?.title ?? selectedRules[0]?.title ?? selectedWork.draft?.title ??
     '이 화면에 적용할 정책을 작성하거나 기존 정책을 연결합니다.';
   ui['open-policy'].textContent = policyCount ? '정책 보기' : selectedWork.draft ? '정책 초안 보기' : '정책 만들기';
-  ui['edit-screen'].hidden = !frameEditor || selected !== frameEditor.frameId;
+  const html = frames.get(selected)?.html;
+  ui['edit-screen'].hidden = !html && (!frameEditor || selected !== frameEditor.frameId);
+  ui['edit-screen'].textContent = html ? '섹션 수정' : 'AI로 화면 수정';
   ui['edit-screen'].disabled = busy;
   ui['edit-screen'].setAttribute('aria-pressed', String(Boolean(screenEditing)));
   ui['no-linked-policy'].hidden = Boolean(framePolicies(id).length || activePolicy(id) || editing);
@@ -1243,6 +1997,7 @@ function renderWork() {
   if (tab === 'policy') renderPolicy();
   renderPrototype();
   renderComposer();
+  renderWorkflowDialog();
   ui['draft-content'].hidden = !draft || editing;
   sourceBaseHidden = !inspected && !confirmed && valid;
   ui.source.textContent = inspected?.source ?? (confirmed || !valid ? draft?.source ?? '' : '');
@@ -1295,7 +2050,12 @@ async function perform(text, action) {
   renderWork();
   try { await action(); }
   catch (error) { notice(error.message, true); }
-  finally { busy = false; renderWork(); recordReview(); }
+  finally {
+    busy = false;
+    renderWork();
+    if (ui['conversation-list'].matches(':popover-open')) renderConversationList();
+    recordReview();
+  }
 }
 
 function selectModel(option, fallback = '모델 연결 필요') {
@@ -1389,7 +2149,7 @@ ui['properties-close'].addEventListener('click', () => {
   ui[tab === 'ai' ? 'ai-toggle' : 'properties-toggle'].focus({ preventScroll: true });
 });
 function openDialogue() {
-  openTab('ai');
+  if (target || !restoreConversation()) openTab('ai');
   if (!ui.talk.hidden && !allowSpaceForSuggestion && !matchMedia('(pointer: coarse)').matches) {
     ui.message.focus({ preventScroll: true });
   }
@@ -1405,7 +2165,7 @@ function openEditor() {
   if (!frame) return;
   if (editingFrame !== frame.id) {
     const input = work().draft?.input ?? { title: frame.title };
-    for (const field of ui['policy-editor'].querySelectorAll('input')) field.value = input[field.name] ?? '';
+    fillPolicyEditor(input);
     editingFrame = frame.id;
   }
   openTab('policy');
@@ -1417,6 +2177,35 @@ function openPolicyAction() {
   if (!selected) return;
   openTab('policy');
   ui['tab-policy'].focus({ preventScroll: true });
+}
+
+function openRequestedPolicy(request) {
+  const { frameId } = request;
+  if (!frames.has(frameId)) return;
+  if (screenEditing) exitScreenEdit(true, false);
+  policyRequest = request;
+  if (selected !== frameId) {
+    select(frameId);
+    boardAction('workspace:show-screen', { id: frameId });
+  }
+  const url = new URL(location.href);
+  url.searchParams.set('screen', frameId);
+  url.searchParams.set('panel', 'policy');
+  url.searchParams.set('policy-request', request.id);
+  url.searchParams.delete('conversation');
+  url.searchParams.delete('draft');
+  history.replaceState(null, '', url);
+  openTab('policy');
+  ui['policy-request-context'].scrollIntoView({ block: 'nearest' });
+  ui['policy-request-context'].focus({ preventScroll: true });
+}
+
+function restorePolicyRequest(frameId) {
+  const id = pageParams.get('policy-request');
+  if (!id) return;
+  const record = work(frameId);
+  policyRequest = [record.screenEdit, ...(record.screenEditArchive ?? [])].flatMap(edit => edit?.history ?? [])
+    .map(message => message.policyRequest).find(request => request?.id === id && request.frameId === frameId);
 }
 
 ui['open-policy'].addEventListener('click', openPolicyAction);
@@ -1457,15 +2246,17 @@ ui['policy-search'].addEventListener('input', () => {
 });
 ui['add-reference'].addEventListener('click', () => {
   const id = policyTarget();
-  const refs = referenceFrames.get(id) ?? [];
+  const refs = chatReferences(id);
   if (!selected || selected === id || refs.includes(selected) || refs.length >= 5) return;
-  referenceFrames.set(id, [...refs, selected]);
+  referenceFrames.set(conversationKey(id, false), [...refs, selected]);
   renderWork();
 });
 ui['switch-target'].addEventListener('click', () => {
   if (!selected || busy) return;
   saveHistoryPosition();
   target = selected;
+  activeConversationId = undefined;
+  rememberConversation('screen:' + target, target);
   editingFrame = undefined;
   inspection = undefined;
   reviewFrame = undefined;
@@ -1478,7 +2269,7 @@ ui['switch-target'].addEventListener('click', () => {
 });
 ui['ai-view-candidate'].addEventListener('click', () => {
   const frameId = dialogueTarget();
-  const id = work(frameId).history.at(-1)?.recommendedPolicyId;
+  const id = chatWork(frameId).history.at(-1)?.recommendedPolicyId;
   if (!policies.has(id)) return;
   if (selected !== frameId) {
     select(frameId);
@@ -1512,7 +2303,7 @@ ui['revise-policy'].addEventListener('click', () => {
   const base = framePolicies(id).find(policy => policy.id === policyId) ??
     (policyId === 'workspace:approved' ? activePolicy(id) : undefined);
   if (!base) return;
-  revisionBases.set(id, base);
+  revisionBases.set(conversationKey(id, false), base);
   target = id;
   reviewFrame = undefined;
   openTab('ai');
@@ -1521,7 +2312,7 @@ ui['revise-policy'].addEventListener('click', () => {
   ui.message.focus({ preventScroll: true });
 });
 ui['clear-base'].addEventListener('click', () => {
-  revisionBases.delete(dialogueTarget());
+  revisionBases.set(conversationKey(dialogueTarget(), false), null);
   renderComposer();
 });
 ui['cancel-policy-editor'].addEventListener('click', () => {
@@ -1532,7 +2323,8 @@ ui['policy-editor'].addEventListener('submit', event => {
   event.preventDefault();
   const frameId = policyTarget();
   if (editingFrame !== frameId) return;
-  const input = Object.fromEntries(new FormData(ui['policy-editor']));
+  const input = Object.fromEntries(Array.from(new FormData(event.currentTarget), ([name, value]) =>
+    [name, value.replace(/\s*[\r\n]+\s*/g, ' ')]));
   void perform('Gherkin 초안을 저장하고 있습니다.', async () => {
     state = await request('/api/draft', { frameId, input });
     if (editingFrame === frameId) editingFrame = undefined;
@@ -1542,7 +2334,13 @@ ui['policy-editor'].addEventListener('submit', event => {
 ui['write-with-ai'].addEventListener('click', () => {
   target = selected;
   reviewFrame = undefined;
+  const request = policyRequest?.frameId === target ? policyRequest : undefined;
+  if (request) dialogueArea = request.area && { ...request.area, frameId: target };
   openTab('ai');
+  if (request && !work(target).draft && !ui.message.value.trim()) {
+    ui.message.value = request.text;
+    ui.message.dispatchEvent(new Event('input', { bubbles: true }));
+  }
   ui.message.focus({ preventScroll: true });
 });
 for (const panel of panels) {
@@ -1608,7 +2406,9 @@ async function stopDialogue() {
     return;
   }
   try {
-    const { cancelled } = await request('/api/dialogue/cancel', { frameId: pending.frameId, dialogueId: pending.id });
+    const { cancelled } = await request('/api/dialogue/cancel', {
+      frameId: pending.frameId, dialogueId: pending.id, conversationId: pending.conversationId,
+    });
     if (cancelled) return;
     pending.cancelError = '응답 중지를 확인하지 못했습니다. 다시 시도해 주세요.';
   } catch (error) {
@@ -1631,14 +2431,15 @@ function sendDialogue(intent, areaRequest) {
   const draft = areaRequest?.text ?? (composingMessage ? ui.message.value : '');
   const text = draft.trim();
   const screenSelection = areaRequest?.area ?? areaForDialogue(frameId);
-  const files = intent === 'chat' && !areaRequest ? attachmentDrafts.get(frameId) ?? [] : [];
+  const conversationId = editing ? undefined : currentConversation(frameId)?.id;
+  const files = intent === 'chat' && !areaRequest ? attachmentDrafts.get(key) ?? [] : [];
   if (busy || openingAreaRequest || !ready || !frameId || (composingMessage && !text && !files.length) ||
       (editing && (!screenEditing?.selected || frameId !== editor?.frameId))) return;
   const dialogueId = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
-  const pending = dialoguePending = { id: dialogueId, key, frameId, intent, text,
+  const pending = dialoguePending = { id: dialogueId, key, frameId, conversationId, intent, text,
     createdAt: new Date().toISOString(), cancelling: false, attachments: files };
   dialogueFeedback.delete(key);
-  if (!editing) attachmentNotices.delete(frameId);
+  if (!editing) attachmentNotices.delete(key);
   if (composingMessage) {
     if (areaRequest) areaDrafts.delete(areaDraftKey(areaRequest.area));
     else {
@@ -1658,8 +2459,8 @@ function sendDialogue(intent, areaRequest) {
       if (!pending.cancelledBeforeRequest) {
         pending.requestStarted = true;
         const context = editor ? { artifact: editor.artifact, component: editor.component, designRevision: editor.designRevision } :
-          { attachments, references: referenceFrames.get(frameId), basePolicyId: revisionBases.get(frameId)?.id };
-        result = await request('/api/dialogue', { dialogueId, text, intent, model, frameId, screenSelection, ...context });
+          { attachments, references: chatReferences(frameId), basePolicyId: chatBase(frameId)?.id ?? null };
+        result = await request('/api/dialogue', { dialogueId, text, intent, model, frameId, conversationId, screenSelection, ...context });
       }
       if (current()) saveHistoryPosition();
       if (result.cancelled) {
@@ -1670,7 +2471,7 @@ function sendDialogue(intent, areaRequest) {
       state = result;
       if (editing && current() && screenEditing) screenEditing.original = false;
       if (files.length) {
-        attachmentDrafts.delete(frameId);
+        attachmentDrafts.delete(key);
         for (const { preview } of files) if (preview) URL.revokeObjectURL(preview);
       }
       if (composingMessage && historyPositions.get(key) != null) unreadResponses.add(key);
@@ -1756,7 +2557,7 @@ ui['ai-run-base'].addEventListener('click', () => {
 ui['ai-revise'].addEventListener('click', () => {
   const id = dialogueTarget();
   const base = approved(id) ? activePolicy(id) : work(id).draft?.base;
-  if (base) revisionBases.set(id, base);
+  if (base) revisionBases.set(conversationKey(id, false), base);
   setDraftReview(false);
   messageGuide = '초안에서 수정할 부분을 적어 주세요.';
   renderComposer();
@@ -2106,7 +2907,10 @@ function select(id) {
 }
 
 function openBridgeFrame() {
-  if (boardVisible && selected && selected === areaInspectionFrame) {
+  if (!boardVisible || !selected) return;
+  if (frames.get(selected)?.html) {
+    boardAction('workspace:html-open', { id: selected });
+  } else if (selected === areaInspectionFrame) {
     boardAction('workspace:pm-open', { id: selected, mode: 'inspect' });
   }
 }
@@ -2129,7 +2933,10 @@ addEventListener('message', event => {
       select(item.selected);
       if (reviewLinkScreen && !reviewLinkHandled) {
         reviewLinkHandled = true;
-        if (selected === reviewLinkScreen) openTab('policy');
+        if (selected === reviewLinkScreen) {
+          restorePolicyRequest(selected);
+          openTab('policy');
+        }
         else notice('검수 링크에서 지정한 화면을 찾지 못했습니다.', true, true);
       }
       ui.zoom.value = item.zoom || '—';
@@ -2139,7 +2946,7 @@ addEventListener('message', event => {
       ui['frame-empty'].hidden = true;
       if (!boardVisible) {
         boardVisible = true;
-        if (!reviewLinkScreen && openDialogueOnLoad && selected) openTab('ai');
+        if (!reviewLinkScreen && openDialogueOnLoad && selected && !restoreConversation()) openTab('ai');
         openBridgeFrame();
       }
       if (!verifiedDevice && location.hostname === 'canvas.reord.kr') {
@@ -2159,6 +2966,10 @@ addEventListener('message', event => {
           openingAreaRequest) break;
       selectedArea = { frameId: item.frameId, label: item.label, anchor: item.anchor, section: item.section,
         artifact: frames.get(item.frameId)?.artifact ?? project?.artifact };
+      if (frames.get(item.frameId)?.html && ['padding-block', 'padding-block-start'].includes(item.automaticEdit?.property) &&
+          Number.isFinite(item.automaticEdit.baselinePx)) {
+        selectedArea.automaticEdit = item.automaticEdit;
+      }
       areaPoint = item.point;
       areaComposerOpen = true;
       areaMessage.value = areaDrafts.get(areaDraftKey(selectedArea)) ?? '';
@@ -2225,7 +3036,12 @@ addEventListener('message', event => {
       }
       break;
     case 'board:edit-closed':
-      if (item.designRevision && item.designRevision === screenEditing?.editor.designRevision) exitScreenEdit(false);
+      if (item.designRevision && item.designRevision === screenEditing?.editor.designRevision) {
+        if (item.switchingScreen && screenEditWork()?.history.some(message => message.policyRequest)) {
+          screenEditing.selected = false;
+          renderComposer();
+        } else exitScreenEdit(false);
+      }
       break;
     case 'board:edit-unavailable':
       if (item.designRevision && item.designRevision === screenEditing?.editor.designRevision) {
@@ -2252,7 +3068,7 @@ function canvasLoadError(message) {
   ui['frame-empty'].hidden = false;
 }
 
-function openBoard(retry = false) {
+function openBoard(retry = false, requestedScreen) {
   clearTimeout(boardTimer);
   boardVisible = false;
   reviewLinkHandled = false;
@@ -2260,7 +3076,7 @@ function openBoard(retry = false) {
   ui['frame-retry'].hidden = true;
   ui['frame-empty'].hidden = false;
   const url = new URL(projectUrl('/canvas-board'), location.origin);
-  let requested = new URLSearchParams(location.search).get('screen');
+  let requested = requestedScreen ?? new URLSearchParams(location.search).get('screen');
   if (!requested && lastScreenKey) {
     try { requested = localStorage.getItem(lastScreenKey); } catch { /* open the first screen */ }
   }
@@ -2271,7 +3087,7 @@ function openBoard(retry = false) {
   boardTimer = setTimeout(() => canvasLoadError('캔버스 화면이 아직 열리지 않았습니다.'), 12000);
 }
 
-async function start(retry = false) {
+async function start(retry = false, requestedScreen) {
   if (boardReopening) return;
   boardReopening = true;
   try {
@@ -2281,6 +3097,7 @@ async function start(retry = false) {
     reviewPrototypes = Array.isArray(snapshot.reviewPrototypes) ? snapshot.reviewPrototypes : [];
     frameEditors = snapshot.frameEditors ?? (frameEditor ? [frameEditor] : []);
     areaInspectionFrame = snapshot.areaInspectionFrame;
+    screenAuthoring = snapshot.screenAuthoring;
     projectDesign = snapshot.design;
     handoffFrameId = snapshot.handoffEnabled ? project?.offlineHandoff?.frameId : undefined;
     pmReview = snapshot.pmReview;
@@ -2296,6 +3113,7 @@ async function start(retry = false) {
       const active = snapshot.projects.find(item => item.id === snapshot.activeProject);
       if (active) {
         lastScreenKey = 'policy-canvas.screen.' + active.id;
+        lastConversationKey = 'policy-canvas.conversation.' + active.id;
         select.replaceChildren(...snapshot.projects.map(item => new Option(item.name, item.id)));
         select.value = active.id;
         ui['project-repository'].hidden = !active.repository;
@@ -2311,7 +3129,7 @@ async function start(retry = false) {
     for (const policy of snapshot.policies ?? []) policies.set(policy.id, policy);
     ui['project-subtitle'].textContent = project?.inventory ?
       project.name + ' · 프레임 ' + project.inventory.total + '개' : project?.name || '프로젝트 연결 대기';
-    if (project?.canvas) openBoard(retry);
+    if (project?.canvas) openBoard(retry, requestedScreen);
     else canvasLoadError('프로젝트의 캔버스 화면을 불러오지 못했습니다.');
   } catch (error) {
     canvasLoadError(error.message);

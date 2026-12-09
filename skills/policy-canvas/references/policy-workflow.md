@@ -10,6 +10,7 @@
 ## Verify execution
 
 - For a screen, run its registered prototype scenario and record the actual results alongside the expected Gherkin. For a capture-only frame, verify behavior in the project's own tests or local app and record which environment you exercised.
+- For a new or updated screen registration, separately verify section selection and a supported design-system edit in the in-Canvas HTML frame using [Onboarding](onboarding.md). Report registration complete only after that check passes.
 - For a tool or API, select the registered operation in **도구·API**, check that its trusted verifier matches the approved feature, and use **검수 실행**. Report observed and expected results and product revision.
 - Keep a failed or unrun test distinct from a passing test. A changed approval or build should be checked against the current revision before handoff.
 

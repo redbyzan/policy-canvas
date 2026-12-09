@@ -1,0 +1,12 @@
+export type WorkflowStateId = 'input' | 'error' | 'complete';
+export type InputClass = 'empty' | 'whitespace' | 'valid';
+export const stateEvent: string;
+export const workflowStates: { id: WorkflowStateId; label: string; error: boolean; complete: boolean }[];
+export const inputClasses: InputClass[];
+export const inputValues: Record<InputClass, string>;
+export const workflowTransitions: { from: WorkflowStateId; inputClass: InputClass; to: WorkflowStateId }[];
+export const verificationCases: { id: string; label: string; inputs: InputClass[]; path: WorkflowStateId[]; values: string[]; expected: { error: boolean; complete: boolean } }[];
+export function nextWorkflowState(inputClass: InputClass): WorkflowStateId;
+export function classifyInput(value: string): InputClass;
+export function parseStateEvent(data: unknown, channel: string): { seq: number; inputClass: InputClass; from: WorkflowStateId; to: WorkflowStateId } | undefined;
+export function validChannel(value: unknown): value is string;

@@ -116,6 +116,7 @@ function commandOnboard(options) {
   const { report } = built;
   process.stdout.write((created ? '생성: ' : '변경 없음: ') + directory + '\n');
   process.stdout.write('화면 ' + report.frames + '개 (캡처 ' + report.captured + ', 공백 ' + report.gaps.length + '), 등록 정책 ' + report.policies + '개, 검토 초안 ' + report.proposals + '개\n');
+  if (report.html) process.stdout.write('편집 가능한 HTML 화면 ' + report.html + '개\n');
   for (const gap of report.gaps) process.stdout.write('공백: ' + gap.id + ' — ' + gap.reason + '\n');
   for (const item of report.unobserved) process.stdout.write('미관찰: ' + item.item + ' — ' + item.reason + '\n');
   if (report.standardsWithEvidence.length) process.stdout.write('근거 파일이 연결된 표준: ' + report.standardsWithEvidence.join(', ') + '\n');
