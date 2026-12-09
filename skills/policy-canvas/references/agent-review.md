@@ -5,6 +5,18 @@
 3. Ask the user to review the prototype and Gherkin. When the user explicitly requests approval of that version, call `policy_canvas_approve` with the same project ID, screen ID, and **digest shown to the user**. The MCP client displays the exact source and asks the user to confirm. The tool records the approval in Canvas after confirmation. If confirmation is unavailable, the user can use the approval control at `reviewUrl`. A screenshot-only frame supports visual inspection. Use the project's runnable prototype or local application to verify behavior.
 4. Call `policy_canvas_review_status` with the **digest shown to the user**, the same project ID, and the same screen ID. Proceed with the approved change only if the tool returns `approved: true` for that digest. If it returns `pending`, keep the request open. If it returns `changed`, `stale` or `missing`, show the current review again and obtain approval for the exact revision.
 
+## Terminal approval by a human
+
+When the user prefers a terminal, do not approve for them. Give them the commands to run in their own interactive shell (never pipe input, script a yes, or add a bypass flag):
+
+```sh
+npm exec -- policy-canvas review --project <project> --screen <screen>
+npm exec -- policy-canvas approve --project <project> --screen <screen> --digest <digest> --revision <revision>
+npm exec -- policy-canvas review-status --project <project> --screen <screen> --digest <digest>
+```
+
+`review` prints the title, exact Gherkin, digest, status and the revision to pass to `approve`. `approve` needs the reviewed digest **and** revision, shows the draft, and records only after the person types `approve <first 8 digest characters>`. Non-interactive stdin, cancellation, a wrong digest or revision, or a draft or workspace change before commit records nothing and exits 1. Run `review` again to retry. An exact already-approved digest exits 0 and keeps the original actor and time. On macOS and Linux, the server authenticates the request with the mode-0600 `.policy-canvas/state/cli-approval.key` created by `policy-canvas dev` and records the actor (`os:<account>`), channel `cli` and timestamp. On other platforms, use Canvas or MCP to approve. `review-status` exits 0 only when that digest is approved. MCP `policy_canvas_review_status` reads the same record. Use either to confirm before implementing.
+
 ## Standalone prototype links
 
 Use a separate-tab prototype link for supplementary policy review. For screen registration and section editing, connect and verify the in-Canvas HTML frame using [Onboarding](onboarding.md).

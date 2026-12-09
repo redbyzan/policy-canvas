@@ -8,6 +8,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isReviewFrameId, parseReviewResponse } from '../../../packages/contracts/review.mjs';
 import { policyDocument } from '../../../lib/policy-document.mjs';
+import { cliApprovalMessage } from '../../../lib/policy-review-client.mjs';
 import { policyImplementation, runPolicyCucumber } from '../../../lib/policy-implementation.mjs';
 import { createCodexConnector } from '../../../lib/codex.mjs';
 import { autoSectionRule, designBaselineValue, designEditRules, designPropertyLabel, isComposerSpacing, matchesDesignArea,
@@ -127,7 +128,8 @@ const staticFiles = new Map<string, [file: string, type: string, directory?: str
 ]);
 
 export function createProjectHandler(location: ProjectLocation, listProjects: () => ProjectEntry[], origin: string,
-  isCurrent: () => boolean, strictBuild = false, developmentKey?: string) {
+  isCurrent: () => boolean, strictBuild = false, developmentKey?: string,
+  cliAuthority?: (message: string, mac: string) => string | undefined) {
   const { id, name, projectRoot, stateDirectory } = location;
   const statePath = resolve(stateDirectory, 'workspace.json');
   const attachmentRoot = resolve(stateDirectory, 'attachment-previews');
@@ -1248,16 +1250,48 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       const work = screenWork(frameId);
       const approved = currentApproval(work, frameId);
       const previousApproval = work.active && currentApproval(work.active, frameId) ? work.active.approved : null;
+      const audit = (record: { actor?: string; channel?: string }) => ({
+        ...(record.actor ? { actor: record.actor } : {}), ...(record.channel ? { channel: record.channel } : {}) });
       return respond(res, 200, {
         project: projectInfo,
         screen: { id: frame.id, title: frame.title },
+        // The workspace revision a CLI approval must present; any other change invalidates it.
+        revision: state.revision,
         review: work.draft ? {
           title: work.draft.title, source: work.draft.source, digest: work.draft.digest,
           status: approved ? 'approved' : canApprove(work, frameId) ? 'pending' : 'stale',
           approvedAt: approved ? work.approved.at : null,
+          ...(approved ? { approval: { at: work.approved.at, ...audit(work.approved) } } : {}),
         } : null,
-        previousApproval: previousApproval ? { digest: previousApproval.digest, at: previousApproval.at } : null,
+        previousApproval: previousApproval ? { digest: previousApproval.digest, at: previousApproval.at, ...audit(previousApproval) } : null,
       });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/cli-approval') {
+      // Authority is a mode-0600 project-local proof checked by the server; callers never name their actor or channel.
+      const body = await json(req);
+      const { screenId, digest, revision, at, proof } = body;
+      if (!isReviewFrameId(screenId) || typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest) ||
+          typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0 ||
+          typeof at !== 'number' || !Number.isSafeInteger(at) ||
+          typeof proof !== 'string') reject('승인할 화면, 지문, 리비전을 확인해 주세요.', 400);
+      const actor = Math.abs(Date.now() - at) <= 60_000 && cliAuthority
+        ? cliAuthority(cliApprovalMessage({ origin, projectId: id, screenId, digest, revision, at }), proof) : undefined;
+      if (!actor) reject('이 터미널의 승인 권한을 확인하지 못했습니다.', 403);
+      if (!isCurrent() || !screens.has(screenId)) reject('승인할 화면을 다시 확인해 주세요.', 409);
+      // No await between these checks and the commit, so a competing change cannot interleave.
+      const work = screenWork(screenId);
+      if (!canApprove(work, screenId) || work.draft.digest !== digest) reject('검토한 버전이 바뀌었습니다. 다시 검토해 주세요.', 409);
+      if (currentApproval(work, screenId)) return respond(res, 200, { created: false, approval: work.approved });
+      if (revision !== state.revision) reject('검토한 이후 작업 공간이 바뀌었습니다. 다시 검토해 주세요.', 409);
+      const prior = [work.active, ...(work.approvalHistory ?? [])].find(record =>
+        record && currentApproval(record, screenId) && record.approved.digest === digest)?.approved;
+      if (prior) {
+        storeScreen(screenId, { ...work, approved: prior });
+        return respond(res, 200, { created: false, approval: prior });
+      }
+      const approved = { digest, at: new Date().toISOString(), actor: 'os:' + actor, channel: 'cli' as const, projectId: id, screenId };
+      storeScreen(screenId, { ...work, approved });
+      return respond(res, 201, { created: true, approval: approved });
     }
     if (req.method === 'GET' && url.pathname === '/api/development-outbox') {
       const repository = developmentRepository();
@@ -2058,6 +2092,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         const approved = record?.approved;
         if (!draft || !approved || approved.digest !== draft.digest) return [];
         return [{ frameId, title: draft.title, source: draft.source, digest: draft.digest, at: approved.at,
+          ...(approved.actor ? { actor: approved.actor } : {}), ...(approved.channel ? { channel: approved.channel } : {}),
           commit: draft.manifest.commit, artifact: draft.manifest.artifact, currentBuild: canApprove(record, frameId) }];
       }));
     return [...new Map(records.map(record => [record.digest + ':' + record.at, record])).values()]

@@ -12,6 +12,11 @@ interface ScreenEdit {
 interface Decision {
   digest: string;
   at: string;
+  /** Audit details assigned by the server for authenticated channels; absent on earlier records. */
+  actor?: string;
+  channel?: 'cli';
+  projectId?: string;
+  screenId?: string;
 }
 
 interface ApprovalRecord {
