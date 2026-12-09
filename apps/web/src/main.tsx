@@ -1,6 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { isReviewFrameId, parseReviewResponse, type ReviewResponse } from '@policy-canvas/contracts';
+import type { PolicyDocument } from '../../../lib/policy-document.mjs';
+import { renderPolicyDocument } from '../../../public/policy-document.js';
 import './review.css';
 
 const projectPath = window.location.pathname.replace(/\/review-pilot$/, '');
@@ -11,8 +13,14 @@ function legacyHref(id: string): string {
   return `${projectPath}/?screen=${encodeURIComponent(id)}`;
 }
 
+function PolicyContents({ policy, source }: { policy: PolicyDocument | null; source: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (ref.current) renderPolicyDocument(ref.current, policy, source, 4); }, [policy, source]);
+  return <div ref={ref} className="policy-document-content" />;
+}
+
 function App() {
-  const [data, setData] = useState<ReviewResponse | null>(null);
+  const [data, setData] = useState<(ReviewResponse & { document: PolicyDocument | null }) | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(Boolean(screen));
   const [attempt, setAttempt] = useState(0);
@@ -22,7 +30,7 @@ function App() {
     const controller = new AbortController();
     setLoading(true);
     setError(null);
-    fetch(projectPath + '/api/review-pilot?screen=' + encodeURIComponent(screen), {
+    fetch(projectPath + '/api/review-pilot?view=document&screen=' + encodeURIComponent(screen), {
       method: 'GET',
       headers: { Accept: 'application/json' },
       signal: controller.signal,
@@ -30,9 +38,10 @@ function App() {
       if (!response.ok) throw new Error(response.status === 404
         ? '이 화면을 찾지 못했습니다. 작업 화면에서 대상을 다시 선택해 주세요.'
         : '잠시 후 다시 시도해 주세요.');
-      const result = parseReviewResponse(await response.json());
+      const raw = await response.json();
+      const result = parseReviewResponse(raw);
       if (result.frame.id !== screen) throw new Error('작업 화면 정보가 일치하지 않습니다.');
-      return result;
+      return { ...result, document: raw.document ?? null };
     }).then((result) => {
       if (!controller.signal.aborted) setData(result);
     })
@@ -57,7 +66,7 @@ function App() {
     <main className="review-main" aria-labelledby="review-heading">
       <div className="review-heading">
         <div><p className="eyebrow">읽기 전용 검수</p><h1 id="review-heading">승인된 정책</h1></div>
-        <a className="secondary review-back" href={back}>기존 작업 화면으로 돌아가기</a>
+        <a className="secondary review-back" href={back}>캔버스로 돌아가기</a>
       </div>
       {!screen ? <section className="review-state" role="status">
         <h2>검수할 작업 화면이 없습니다</h2>
@@ -78,12 +87,11 @@ function App() {
           </section> : <article className="review-policy">
             <header className="review-policy-heading">
               <div><p className="eyebrow">정책</p><h2>{data.review.title}</h2></div>
-              <span className="badge">Gherkin 승인됨</span>
+              <span className="badge">승인됨</span>
             </header>
-            <p className="review-digest">원문 버전 <code>{data.review.digest.slice(0, 8)}</code></p>
             <section className="review-source" aria-labelledby="source-heading">
-              <h3 id="source-heading">승인 원문 · Gherkin</h3>
-              <pre aria-label="승인된 Gherkin 원문">{data.review.source}</pre>
+              <h3 id="source-heading">정책 내용</h3>
+              <PolicyContents policy={data.document} source={data.review.source} />
             </section>
           </article>}
         </> : null}

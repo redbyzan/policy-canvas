@@ -20,6 +20,13 @@ interface ApprovalRecord {
   review?: Decision | null;
 }
 
+interface SourcePolicyReference {
+  frameId: string;
+  title: string;
+  source: string;
+  digest: string;
+}
+
 export interface PrototypeVerification {
   prototypeId: string;
   passed: boolean;
@@ -31,7 +38,8 @@ export interface PrototypeVerification {
 
 export interface ConversationContent {
   history: Message[];
-  screenProposal?: { id: string; catalog: string; build: string; artifact: string; spec: ScreenSpec; policySource?: string; policyDigest?: string };
+  screenProposal?: { id: string; catalog: string; build: string; artifact: string; spec: ScreenSpec; policySource?: string;
+    policyDigest?: string; sourcePolicy?: SourcePolicyReference };
   screenReceipt?: { id: string; title: string };
   workflowPolicy?: { title: string; source: string; digest: string };
   prototypeProposal?: { id: string; title: string; form: WorkflowForm; screenId: string; draftDigest: string; artifact: string };
@@ -64,6 +72,7 @@ export interface Conversation extends ConversationContent {
 }
 
 export interface ScreenWork extends ApprovalRecord, ConversationContent {
+  sourcePolicy?: SourcePolicyReference;
   handoffReview?: { version: string; at: string; observed: string };
   screenEdit?: ScreenEdit;
   screenEditArchive?: ScreenEdit[];
@@ -79,10 +88,23 @@ export interface CreatedScreen {
   html: string;
   regions: DesignEditRule[];
   design: ScreenDesign;
-  sourceFrame: string;
+  sourceFrame?: string;
   sourceConversation?: string;
+  sourcePolicyDraft?: string;
   workflowForm?: WorkflowForm;
   policyDigest?: string;
+  developmentRequired?: boolean;
+}
+
+export interface DeletedScreen {
+  title: string;
+  deletedAt?: string;
+  created?: CreatedScreen;
+  prototypes?: Record<string, RegisteredPrototype>;
+  outputs?: Record<string, Pick<ConversationContent, 'screenReceipt' | 'prototypeProposal' | 'prototypeReceipt' | 'prototypeVerification'> & {
+    policyDigest?: string;
+  }>;
+  legacyReceipts?: Record<string, NonNullable<ConversationContent['screenReceipt']>>;
 }
 
 export interface OperationWork {
@@ -101,7 +123,8 @@ export interface DevelopmentBrief {
   gherkin: string;
   digest: string;
   sourceSha256: string;
-  approvedAt: string;
+  approvedAt?: string;
+  change?: import('./screen-change.js').ScreenChange & { reviewedAt: string };
   prototype: Pick<Draft['manifest'], 'interaction' | 'component' | 'token' | 'sample' | 'expectedAnswer'> & {
     linkedPolicies?: Pick<Policy, 'id' | 'title' | 'scenarios'>[];
   };
@@ -113,6 +136,7 @@ export interface AgentDevelopmentRequest {
   version: string;
   brief: DevelopmentBrief & { repository: string | null };
   approvalRequired?: boolean;
+  pending?: boolean;
   queuedAt?: string;
   openedAt?: string;
   decision?: { value: 'approved' | 'declined'; at: string };
@@ -123,8 +147,10 @@ export interface Workspace {
   screens: Record<string, ScreenWork>;
   operations?: Record<string, OperationWork>;
   createdScreens?: Record<string, CreatedScreen>;
+  deletedScreens?: Record<string, DeletedScreen>;
   prototypes?: Record<string, RegisteredPrototype>;
   conversations?: Record<string, Conversation>;
+  unlinkedPolicyDrafts?: Record<string, { id: string; title: string; source: string; input: Record<string, string> }>;
   developmentRequests?: Record<string, AgentDevelopmentRequest>;
   developmentRequestHistory?: Record<string, AgentDevelopmentRequest>;
 }

@@ -1,3 +1,5 @@
+import { renderPolicyDocument } from './policy-document.js';
+
 const $ = id => document.getElementById(id);
 const source = $('operation-source');
 let requestKey;
@@ -21,12 +23,16 @@ async function json(url, options) {
   return data;
 }
 
-function call(path, body = {}) {
-  return json('api/operation-' + path, {
+function post(path, body) {
+  return json('api/' + path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Policy-Session': requestKey },
-    body: JSON.stringify({ operationId: selected.id, revision, ...body }),
+    body: JSON.stringify(body),
   });
+}
+
+function call(path, body = {}) {
+  return post('operation-' + path, { operationId: selected.id, revision, ...body });
 }
 
 async function refresh(target = selected?.id) {
@@ -66,7 +72,7 @@ function toggleActions() {
   const work = selected?.work;
   const changed = source.value !== (work?.draft?.source ?? selected?.feature);
   $('operation-save').disabled = pending || Boolean(work?.draft && !changed);
-  $('operation-inspect').disabled = pending || changed || !work?.draft || work.approved;
+  $('operation-inspect').disabled = pending || changed || !work?.draft;
   $('operation-approve').hidden = !inspection || changed || work?.approved;
   $('operation-approve').disabled = pending;
   $('operation-verify').disabled = pending || changed || !work?.approved || !work.connected;
@@ -81,6 +87,7 @@ function present() {
   $('tools-empty').hidden = Boolean(selected);
   $('operation-work').hidden = !selected;
   $('operation-preview').hidden = true;
+  $('operation-policy-document').hidden = true;
   $('operation-issue').hidden = true;
   setStatus('');
   if (!selected) return;
@@ -112,9 +119,8 @@ function showObservation() {
   const statuses = [['인증', result.observed?.authenticated], ['미인증', result.observed?.unauthenticated]]
     .filter(([, response]) => typeof response?.httpStatus === 'number')
     .map(([label, response]) => label + ' HTTP ' + response.httpStatus);
-  $('operation-result').textContent = [result.match === false ? '기대 계약 불일치' : '기대 계약과 일치', ...statuses,
-    ...(Number.isInteger(result.observed?.browserExecutorCalls) ? ['브라우저 실행 ' + result.observed.browserExecutorCalls + '회'] : []),
-    result.revision?.slice(0, 12)].filter(Boolean).join('  ·  ');
+  $('operation-result').textContent = [result.match === false ? '기대 결과와 다릅니다.' : '기대 결과와 일치합니다.', ...statuses,
+    ...(Number.isInteger(result.observed?.browserExecutorCalls) ? ['브라우저 실행 ' + result.observed.browserExecutorCalls + '회'] : [])].join('  ·  ');
 }
 
 function action(id, fn) {
@@ -136,19 +142,23 @@ function action(id, fn) {
 source.addEventListener('input', () => {
   inspection = null;
   $('operation-preview').hidden = true;
+  $('operation-policy-document').hidden = true;
   toggleActions();
 });
 action('operation-save', async () => {
   await call('draft', { source: source.value });
   await refresh();
   present();
-  setStatus('초안을 저장했습니다. 승인할 원문을 확인해 주세요.');
+  setStatus('초안을 저장했습니다. 승인할 정책 내용을 확인해 주세요.');
 });
 action('operation-inspect', async () => {
-  const digest = selected.work.draft.digest;
-  inspection = { ...await call('inspect', { digest }), digest };
-  source.value = inspection.source;
-  setStatus('승인할 원문을 확인하세요. 수정하면 초안을 다시 저장합니다.');
+  const { approved, draft } = selected.work;
+  const viewed = approved ? draft : await call('inspect', { digest: draft.digest });
+  const result = await post('policy-document', { source: viewed.source });
+  renderPolicyDocument($('operation-policy-document'), result.document, viewed.source);
+  $('operation-policy-document').hidden = false;
+  if (!approved) inspection = { ...viewed, digest: draft.digest };
+  setStatus(approved ? '' : '정책을 확인한 뒤 승인할 수 있습니다.');
 });
 action('operation-approve', async () => {
   await call('approve', { digest: inspection.digest, inspection: inspection.inspection });
@@ -157,7 +167,7 @@ action('operation-approve', async () => {
   setStatus('이 버전을 승인했습니다.');
 });
 action('operation-verify', async () => {
-  setStatus('등록된 검수기를 실행 중입니다.');
+  setStatus('자동으로 동작을 확인하고 있습니다.');
   try {
     const observation = await call('verify');
     await refresh();

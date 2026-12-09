@@ -117,8 +117,8 @@ export function openProjectSettings(seed: ProjectLocation[], stateDirectory: str
     const design = designList.find(item => item.id === record.design && visible(item, id));
     return {
       id, name: record.name, repository: record.repository,
-      build: commit ? { id: build?.id ?? null, label: build?.label ?? '기존 화면 빌드',
-        source: build?.source ?? '기존 로컬 화면 빌드', commit } : null,
+      build: commit ? { id: build?.id ?? null, label: build?.label ?? '기존 화면 버전',
+        source: build?.source ?? '이 기기에 저장된 화면', commit } : null,
       design: design ? { id: design.id, label: design.label, source: design.source, version: design.version } : null,
     };
   };
@@ -139,7 +139,7 @@ export function openProjectSettings(seed: ProjectLocation[], stateDirectory: str
     switch (field) {
       case 'build': {
         if (!boundedText(value, 64) || !buildOf({ ...record, build: value })) {
-          throw new HttpError(422, '이 프로젝트에 등록한 화면 빌드를 선택해 주세요.');
+          throw new HttpError(422, '이 프로젝트에 연결할 화면 버전을 선택해 주세요.');
         }
         return { ...record, build: value };
       }

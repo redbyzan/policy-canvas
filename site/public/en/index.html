@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#17191d">
-  <meta name="description" content="Define behavior in Gherkin, review working prototypes, and hand approved policies to developers. An open-source workspace installed in your project.">
+  <meta name="description" content="Document expected behavior, review working prototypes, and hand approved policies to developers. An open-source workspace installed in your project.">
   <link rel="canonical" href="https://policy-canvas.reord.kr/en/">
   <link rel="alternate" hreflang="ko" href="https://policy-canvas.reord.kr/">
   <link rel="alternate" hreflang="en" href="https://policy-canvas.reord.kr/en/">
@@ -31,7 +31,7 @@
       <div class="wrap hero-layout">
         <div class="hero-copy">
           <h1 id="intro">Define behavior with the screen in view.</h1>
-          <p>Give product teams and developers one open-source workspace to agree on behavior, approve Gherkin, and verify it in a working prototype.</p>
+          <p>Give product teams and developers one open-source workspace to agree on behavior, approve policies, and verify it in a working prototype.</p>
           <div class="actions">
             <a class="primary" href="#install">Install in your project</a>
             <a class="secondary" href="https://github.com/redbyzan/policy-canvas">GitHub</a>
@@ -58,7 +58,7 @@
       </div>
       <div class="examples">
         <section class="example" id="example-write">
-          <h3>Record acceptance criteria in Gherkin</h3>
+          <h3>Record conditions, actions, and expected results</h3>
           <p>Refine the conditions and expected results with Codex beside the screen, then approve the reviewed text.</p>
           <pre><code><strong>Scenario</strong>: See the message and reply in the same conversation
   <em>Given</em> the user has opened an existing chatbot conversation
@@ -83,7 +83,7 @@
           <h3>Hand off the approved revision</h3>
           <p>A development request bundles the approved source and the materials needed to run the scenario. Teams that connect GitHub open the pinned revision from a product repository issue. Connect changed scenarios to the project’s tests and CI.</p>
           <ul class="handoff">
-            <li><code>policy.feature</code><span>Approved Gherkin</span></li>
+            <li><code>policy.feature</code><span>Approved policy source</span></li>
             <li><code>prototype.html</code><span>Runnable browser prototype</span></li>
             <li><code>manifest.json</code><span>Build and approval identifiers</span></li>
           </ul>
@@ -99,13 +99,13 @@
             <li>Run the install command from your project root and answer <code>y</code> to install the shared skill.</li>
             <li>Use <code>$policy-canvas</code> in Codex or <code>/policy-canvas</code> in Claude Code to inventory your screens, design system, tokens, components and existing policies.</li>
             <li>Import the manifest, start the app and open the address printed by the CLI.</li>
-            <li>Review and approve the Gherkin for a screen, verify its connected prototype and download the development request.</li>
+            <li>Review and approve the policy for a screen, verify its connected prototype and download the development request.</li>
           </ol>
           <a class="text-link" href="https://github.com/redbyzan/policy-canvas#quick-start-in-english">Full quick start and CI setup</a>
         </div>
         <div class="install-command">
           <div class="command-meta"><span>Node.js 22.13 or later</span><button type="button" data-copy data-label="Copy" data-success="Copied" data-failure="Select the commands to copy them." hidden>Copy</button></div>
-          <pre><code id="install-code">npm install --save-dev --save-exact --foreground-scripts <!--email_off-->@redbyzan/policy-canvas@0.5.0<!--/email_off--></code></pre>
+          <pre><code id="install-code">npm install --save-dev --save-exact --foreground-scripts <!--email_off-->@redbyzan/policy-canvas@0.6.0<!--/email_off--></code></pre>
           <p class="command-note">Review the agent’s <code>policy-canvas.manifest.json</code>, then run these commands.</p>
           <pre><code>npm exec -- policy-canvas onboard --manifest policy-canvas.manifest.json
 npm exec -- policy-canvas dev</code></pre>

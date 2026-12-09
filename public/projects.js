@@ -39,7 +39,7 @@ function renderList() {
     actions.append(link('캔버스 열기', home), link('도구·API', home + 'tools', 'project-link secondary'),
       link('설정', home + 'settings', 'project-link secondary'));
     card.append(element('h2', project.name),
-      element('p', project.build?.label ?? '화면 빌드 연결 대기'),
+      element('p', project.build?.label ?? '연결된 화면 없음'),
       element('p', project.repository || '저장소 연결 대기'), actions);
     return card;
   }));
@@ -50,7 +50,7 @@ function renderSettingValues() {
   const { build, design, repository } = saved.project;
   byId('current-build').replaceChildren(...(build ? [
     element('strong', build.label), element('span', '출처 ' + build.source), element('code', build.commit),
-  ] : [element('p', '화면 빌드 연결 대기')]));
+  ] : [element('p', '연결된 화면 없음')]));
   byId('current-design').replaceChildren(...(design ? [
     element('strong', design.label), element('span', '출처 ' + design.source), element('span', '버전 ' + design.version),
   ] : [element('p', '디자인 시스템 연결 대기')]));

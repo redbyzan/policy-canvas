@@ -6,6 +6,7 @@ import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { OnboardError, buildOnboarding, isOwnedBuild, writeOnboarding } from '../lib/onboard.mjs';
 import { installSkills } from '../lib/skills-install.mjs';
+import { completePolicyImplementation, verifyPolicyImplementation } from '../lib/policy-implementation.mjs';
 import { AstBuilder, GherkinClassicTokenMatcher, Parser } from '@cucumber/gherkin';
 import { IdGenerator } from '@cucumber/messages';
 
@@ -149,7 +150,7 @@ function commandOnboard(options) {
 
 function commandDev(options = {}) {
   const config = readConfig();
-  const port = parsePort(config.port);
+  const port = parsePort(options.port ?? config.port);
   const stateDirectory = resolve(safeRepoRelative(configDirectory + '/state', '상태'));
   const projectBuild = readProjectPath(options['project-build'] ?? config.projectBuild);
   const projects = resolve(stateDirectory, 'projects.json');
@@ -169,6 +170,8 @@ function commandDev(options = {}) {
     POLICY_CANVAS_STATE: stateDirectory,
     POLICY_CANVAS_PROJECTS: projects,
     POLICY_CANVAS_PROJECT: resolve(projectBuild),
+    POLICY_CANVAS_IMPLEMENTATION_ROOT: process.cwd(),
+    ...(options.cucumber === 'local' && { POLICY_CANVAS_CUCUMBER: '1' }),
     POLICY_CANVAS_SOURCES: sources,
     ...(operationRegistry && { POLICY_CANVAS_OPERATION_REGISTRY: operationRegistry }),
   });
@@ -187,6 +190,7 @@ function commandDev(options = {}) {
     env.POLICY_CANVAS_CODEX_THREAD = target;
     env.POLICY_CANVAS_CODEX_DEVELOPMENT_KEY = key;
     if (remote) env.POLICY_CANVAS_CODEX_REMOTE = remote;
+    process.stdout.write('Codex 개발 요청 알림을 이 세션에 연결했습니다.\n');
   }
   const child = spawn(process.execPath, [resolve(packageRoot, 'server.mjs')], { stdio: 'inherit', env });
   const stop = () => child.kill('SIGTERM');
@@ -335,6 +339,21 @@ if (command === 'onboard') {
 else if (command === 'init') commandInit(options);
 else if (command === 'dev') commandDev(options);
 else if (command === 'check') commandCheck(options);
+else if (command === 'verify-implementation') {
+  if (!/^[a-z0-9-]{1,64}$/.test(options.project ?? '')) fail('--project에 프로젝트 ID를 지정해 주세요.');
+  try {
+    if (!verifyPolicyImplementation(process.cwd(), options.project)) fail('연결된 구현 검사가 실패했습니다.');
+  } catch (error) { fail(error.message); }
+}
+else if (command === 'complete-implementation') {
+  if (!/^[a-z0-9-]{1,64}$/.test(options.project ?? '') || !options.policy) {
+    fail('--project <프로젝트 ID>와 --policy <정책 파일 경로>를 지정해 주세요.');
+  }
+  try {
+    const count = completePolicyImplementation(process.cwd(), options.project, options.policy);
+    process.stdout.write('개발 완료를 기록했습니다. ' + count + '개 시나리오를 캔버스에서 테스트할 수 있습니다.\n');
+  } catch (error) { fail(error.message); }
+}
 else if (command === 'mcp') {
   const explicitUrl = options.url ?? process.env.POLICY_CANVAS_MCP_URL;
   const port = explicitUrl ? undefined : parsePort(existsSync(configPath) ? readConfig().port : undefined, 18473);
@@ -347,4 +366,4 @@ else if (command === 'mcp') {
     fail(error.message);
   }
 }
-else fail('사용법: policy-canvas <init|dev|check|onboard|skills install|mcp> [옵션]');
+else fail('사용법: policy-canvas <init|dev|check|verify-implementation|complete-implementation|onboard|skills install|mcp> [옵션]');

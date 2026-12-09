@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { contract, documentDraftFrom, documentInteraction, draftFrom } from '../lib/policy.mjs';
+import { policyDocument } from '../lib/policy-document.mjs';
 
 const project = { commit: 'a'.repeat(40), artifact: 'b'.repeat(64), contract };
 const proposal = { ...contract, title: '일반 챗봇의 응답 기록', scenario: '질문과 답변을 같은 대화에 남긴다', sampleMessage: '주간 문의를 정리해 주세요.' };
@@ -45,4 +46,41 @@ test('작성한 정책은 선택한 화면과 해당 화면 버전에 고정된�
   assert.notEqual(draft.digest, documentDraftFrom(devicePolicy, project, { ...frame, id: 'agent-phone-other' }).digest);
   assert.notEqual(draft.digest, documentDraftFrom(devicePolicy, project, { ...frame, artifact: 'f'.repeat(64) }).digest);
   assert.throws(() => documentDraftFrom({ ...devicePolicy, then: '작업을 볼 수 있다' }, project, frame));
+});
+
+test('정책 문서가 여러 시나리오의 제목과 조건, 행동, 기대 결과를 원래 순서로 표시한다', () => {
+  const draft = documentDraftFrom(devicePolicy, project, { id: 'agent-phone-pair' });
+  const source = draft.source + '\n  시나리오: 연결을 취소한다\n    조건 연결 요청이 열려 있다\n    만일 사용자가 취소한다\n    그러면 목록으로 돌아간다\n';
+  const document = policyDocument(source);
+  assert.deepEqual(document.sections.map(item => item.title), [devicePolicy.scenario, '연결을 취소한다']);
+  assert.deepEqual(document.sections[0].steps, [
+    { label: '조건', text: devicePolicy.given }, { label: '만일', text: devicePolicy.when }, { label: '그러면', text: devicePolicy.then },
+  ]);
+  assert.equal(policyDocument('기존에 작성한 자유 형식 정책'), null);
+});
+
+test('정책 문서가 공통 조건, 규칙, 예시 표와 단계의 첨부 내용을 보존한다', () => {
+  const policy = policyDocument(`Feature: Application
+  Background: Registration open
+    Given registration is open
+  Rule: Name is required
+    Scenario Outline: Check an application
+      Given the visitor enters <name>
+        | field | value |
+        | name  | test  |
+      When the visitor submits
+      Then the result is visible
+      But no duplicate is created
+        """
+        <literal text>
+        """
+      Examples: Applicant names
+        | name |
+        | Ana  |
+`);
+  assert.equal(policy.sections[0].kind, 'background');
+  const [scenario] = policy.sections[1].sections;
+  assert.deepEqual(scenario.steps[0].table, [['field', 'value'], ['name', 'test']]);
+  assert.deepEqual(scenario.steps[3], { label: '하지만', text: 'no duplicate is created', note: '<literal text>' });
+  assert.deepEqual(scenario.examples[0].rows, [['name'], ['Ana']]);
 });

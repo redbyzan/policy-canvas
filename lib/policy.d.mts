@@ -15,6 +15,7 @@ export interface Frame {
   html?: boolean;
   component?: string;
   policyIds: string[];
+  sources?: { path: string; sha256: string }[];
 }
 
 export interface Policy {
@@ -103,6 +104,7 @@ export const documentInteraction: string;
 export const expectedAnswer: string;
 export function hash(value: string | Buffer): string;
 export function draftFrom(proposal: unknown, project: Project | null, frame?: Frame): Draft;
+export function policyTextFrom(proposal: unknown): { title: string; source: string; input: Record<string, string> };
 export function documentDraftFrom(proposal: unknown, project: Project | null, frame: Frame, base?: PolicySource): Draft;
 export function buildPrompt(history: Message[], intent: 'chat' | 'propose', draft: Draft | undefined, frame: Frame, documentOnly?: boolean, context?: object): string;
 export function normalizeFollowUp(value: unknown): string | undefined;

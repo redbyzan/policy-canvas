@@ -1,5 +1,7 @@
 import { App } from '@modelcontextprotocol/ext-apps';
 import { z } from 'zod';
+import type { PolicyDocument } from '../../../lib/policy-document.mjs';
+import { renderPolicyDocument } from '../../../public/policy-document.js';
 import { mountDevelopmentApproval } from './mcp-development-approval.js';
 
 const dataSchema = z.object({
@@ -11,12 +13,13 @@ const dataSchema = z.object({
     digest: z.string().regex(/^[a-f0-9]{64}$/),
     source: z.string(),
   }).nullable(),
+  document: z.object({ title: z.string(), description: z.string(), sections: z.array(z.unknown()) }).nullish(),
 });
 
 const statusLabels = {
   pending: '승인 대기',
   approved: '승인됨',
-  stale: '화면 빌드 변경',
+  stale: '화면 버전 변경',
 };
 
 function mountReview() {
@@ -24,7 +27,7 @@ function mountReview() {
   const title = document.querySelector<HTMLElement>('#screen')!;
   const status = document.querySelector<HTMLElement>('#status')!;
   const source = document.querySelector<HTMLDetailsElement>('#source')!;
-  const gherkin = document.querySelector<HTMLElement>('#gherkin')!;
+  const contents = document.querySelector<HTMLElement>('#policy-contents')!;
   const link = document.querySelector<HTMLAnchorElement>('#canvas-link')!;
   const fallback = document.querySelector<HTMLElement>('#link-fallback')!;
   const app = new App({ name: 'Policy Canvas', version: '1.0.0' });
@@ -36,11 +39,11 @@ function mountReview() {
       source.hidden = link.hidden = fallback.hidden = true;
       return;
     }
-    const { project: projectInfo, screen, review, reviewUrl } = parsed.data;
+    const { project: projectInfo, screen, review, reviewUrl, document: policy } = parsed.data;
     project.textContent = projectInfo.name;
     title.textContent = screen.title;
-    status.textContent = review ? statusLabels[review.status] + ' · ' + review.digest.slice(0, 12) : '초안 없음';
-    gherkin.textContent = review?.source ?? '';
+    status.textContent = review ? statusLabels[review.status] : '아직 작성한 정책이 없습니다.';
+    renderPolicyDocument(contents, (policy ?? null) as PolicyDocument | null, review?.source ?? '', 2);
     source.hidden = !review;
     fallback.textContent = reviewUrl;
     fallback.hidden = true;
@@ -55,7 +58,7 @@ function mountReview() {
     }).catch(() => { fallback.hidden = false; });
   });
 
-  void app.connect().catch(() => { status.textContent = '검수 카드에 연결하지 못했습니다.'; });
+  void app.connect().catch(() => { status.textContent = '정책 정보를 불러오지 못했습니다.'; });
 }
 
 if (document.querySelector('#development-approval')) mountDevelopmentApproval();

@@ -2,6 +2,7 @@ import { isSuggestionKey, isVirtualSpace, suggestedComposerText, supportsSpaceAc
 import { attachmentAccept, attachmentBytes, attachmentFormat, attachmentLimit } from './attachment-rules.mjs';
 import { reviewPrototypeUrl } from './review-prototype.mjs';
 import { designBaselineValue, designPropertyLabel, matchesDesignArea } from './composer-edit.mjs';
+import { renderPolicyDocument } from './policy-document.js';
 import { parseStateEvent, verificationCases, workflowStates } from './workflow-machine.mjs';
 
 const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(element => [element.id, element]));
@@ -17,6 +18,8 @@ let chatDrag;
 let chatScrollFrame;
 const projectPath = /^\/p\/[a-z0-9-]+(?=\/|$)/.exec(location.pathname)?.[0] ?? '';
 const projectUrl = path => projectPath + path;
+const conversationLibrary = location.pathname === projectUrl('/conversations');
+document.body.toggleAttribute('data-conversation-library', conversationLibrary);
 const pageParams = new URLSearchParams(location.search);
 const pmMode = pageParams.get('review') === 'pm';
 const openDialogueOnLoad = pageParams.get('panel') === 'ai' || pageParams.get('chat') === 'center' || pageParams.has('conversation');
@@ -24,7 +27,6 @@ const reviewLinkScreen = pageParams.get('panel') === 'policy' ? pageParams.get('
 const reviewLinkDigest = pageParams.get('draft');
 let lastScreenKey;
 let lastConversationKey;
-const portraitTouch = matchMedia('(orientation: portrait) and (pointer: coarse) and (max-width: 1440px)');
 const panels = ['screen', 'policy', 'prototype', 'ai'];
 const frames = new Map();
 const messageDrafts = new Map();
@@ -40,6 +42,7 @@ const historyPositions = new Map();
 const dialogueFeedback = new Map();
 const unreadResponses = new Set();
 const messageTimeFormat = new Intl.DateTimeFormat('ko-KR', { hour: 'numeric', minute: '2-digit' });
+const conversationTimeFormat = new Intl.DateTimeFormat('ko-KR', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const reviewTimeFormat = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium', timeStyle: 'short' });
 const policies = new Map();
 const referenceFrames = new Map();
@@ -48,7 +51,6 @@ let state = { revision: 0, screens: {} };
 let project;
 let proposals = [];
 let reviewPrototypes = [];
-let sourceBaseHidden = true;
 let requestKey;
 let developmentRequestSession;
 let frameEditor;
@@ -56,6 +58,7 @@ let frameEditors = [];
 let areaInspectionFrame;
 let screenAuthoring;
 let projectDesign;
+let projectPolicyContext;
 let screenEditing;
 let selectedArea;
 let areaPoint;
@@ -89,11 +92,18 @@ let boardReopening = false;
 let boardVisible = false;
 let reviewLinkHandled = false;
 let editingFrame;
+let newPolicyFrame;
+let screenRegistrationId;
+let policyRegistrationId;
 let dialoguePending;
 let attachmentPreview;
 let handoffFrameId;
 let handoffSession;
 let handoffReviewSession;
+let libraryLoaded = false;
+let policyReader;
+const documentRequests = new WeakMap();
+const inlinePolicySources = new Map();
 
 function boardAction(type, detail = {}) {
   board.contentWindow?.postMessage({ type, ...detail }, location.origin);
@@ -120,7 +130,6 @@ async function request(path, body, signal) {
 
 function setProperties(open) {
   if (!open && tab === 'ai' && workspace.hasAttribute('data-properties')) saveHistoryPosition();
-  if (!open && workspace.hasAttribute('data-source-focus')) setSourceFocus(false);
   workspace.toggleAttribute('data-properties', open);
   updatePanelControls();
 }
@@ -212,6 +221,7 @@ function openTab(next, reveal = true) {
   if (next !== 'ai' && screenEditing) exitScreenEdit(true, false);
   const openingConversation = next === 'ai' && tab !== 'ai';
   tab = next;
+  if (conversationLibrary) ui['conversation-library-return-chat'].hidden = next === 'ai';
   if (openingConversation) {
     target ??= selected;
     loadComposer();
@@ -269,9 +279,26 @@ function conversationEntries() {
   const legacy = Object.entries(state.screens)
     .filter(([, item]) => item.history.length || item.screenProposal || item.screenReceipt)
     .map(([frameId, item]) => ({ ...item, id: 'screen:' + frameId, frameId,
-      frameTitle: frames.get(frameId)?.title ?? frameId, updatedAt: item.history.at(-1)?.createdAt ?? '' }));
+      frameTitle: frames.get(frameId)?.title ?? state.deletedScreens?.[frameId]?.title ?? frameId,
+      updatedAt: item.history.at(-1)?.createdAt ?? '' }));
   return [...Object.values(state.conversations ?? {}), ...legacy]
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
+}
+
+function conversationTitle(entry) {
+  const first = entry.history.find(item => item.role === 'user');
+  return (entry.workflowPolicy?.title || first?.text || first?.attachments?.[0]?.name || '새 대화').replace(/\s+/g, ' ').trim().slice(0, 64) || '새 대화';
+}
+
+function conversationProgress(entry) {
+  const report = workflowVerification(entry);
+  if (report) return report.passed ? '검수 통과' : '검수 미통과';
+  if (entry.prototypeReceipt) return entry.prototypeCurrent === false ? '재검수 필요' : '프로토타입 등록';
+  if (entry.prototypeProposal) return '프로토타입 시안';
+  if (entry.screenReceipt) return '화면 등록';
+  if (entry.screenProposal) return '화면 시안';
+  if (entry.workflowPolicy) return '정책 초안';
+  return '';
 }
 
 function renderConversationList() {
@@ -285,15 +312,12 @@ function renderConversationList() {
     button.dataset.conversationId = entry.id;
     button.setAttribute('aria-current', String(entry.id === active));
     const title = document.createElement('strong');
-    const first = entry.history.find(item => item.role === 'user');
-    title.textContent = (entry.workflowPolicy?.title || first?.text || first?.attachments?.[0]?.name || '새 대화').replace(/\s+/g, ' ').trim().slice(0, 64);
+    title.textContent = conversationTitle(entry);
     const detail = document.createElement('small');
-    detail.textContent = frames.get(entry.frameId)?.title ?? entry.frameTitle + ' · 연결할 화면 없음';
-    if (entry.workflowPolicy) {
-      const report = workflowVerification(entry);
-      detail.textContent += ' · ' + (report?.passed ? '검수 통과' : entry.prototypeReceipt ?
-        (entry.prototypeCurrent === false ? '재검수 필요' : '프로토타입 등록') : entry.screenReceipt ? '화면 등록' : '정책 초안');
-    }
+    detail.textContent = frames.get(entry.frameId)?.title ?? entry.frameTitle +
+      (state.deletedScreens?.[entry.frameId] ? ' · 삭제된 화면' : ' · 연결할 화면 없음');
+    const progress = conversationProgress(entry);
+    if (progress) detail.textContent += ' · ' + progress;
     if (entry.updatedAt) {
       const date = new Date(entry.updatedAt);
       if (Number.isFinite(date.getTime())) detail.textContent += ' · ' + date.toLocaleString('ko-KR', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -308,9 +332,102 @@ function renderConversationList() {
   }));
 }
 
+function conversationLocation(entry, path = '/conversations') {
+  const params = new URLSearchParams({ conversation: entry.id, panel: 'ai' });
+  if (!isProjectPolicyConversation(entry)) params.set('screen', entry.frameId);
+  return projectUrl(path + '?' + params);
+}
+
+function isProjectPolicyConversation(entry) { return Boolean(entry && entry.frameId === projectPolicyContext?.id); }
+
+function renderConversationLibrary() {
+  if (!conversationLibrary || !libraryLoaded) return;
+  const entries = conversationEntries();
+  const query = ui['conversation-library-filter'].value.trim().toLocaleLowerCase('ko');
+  const list = ui['conversation-library-items'];
+  const focusId = list.contains(document.activeElement) ? document.activeElement.dataset.conversationId : undefined;
+  const filtered = entries.filter(entry => !query || [conversationTitle(entry), frames.get(entry.frameId)?.title ?? entry.frameTitle,
+    conversationProgress(entry), ...entry.history.map(message => message.text)].some(text => text?.toLocaleLowerCase('ko').includes(query)));
+  const statusText = filtered.length ? '대화 ' + filtered.length.toLocaleString('ko-KR') + '개' :
+    query ? '검색 조건에 맞는 대화가 없습니다.' : '이 프로젝트에 저장된 대화가 없습니다.';
+  if (ui['conversation-library-status'].textContent !== statusText) ui['conversation-library-status'].textContent = statusText;
+  ui['conversation-library-filter'].disabled = !entries.length;
+  ui['conversation-library-new'].disabled = busy || !frames.size;
+  ui['conversation-library-retry'].hidden = true;
+  const items = filtered.map(entry => {
+    const row = document.createElement('li');
+    const link = document.createElement('a');
+    link.href = conversationLocation(entry);
+    link.dataset.conversationId = entry.id;
+    if (entry.id === activeConversationId && workspace.hasAttribute('data-library-detail')) link.setAttribute('aria-current', 'page');
+    const heading = document.createElement('div');
+    heading.className = 'conversation-row-heading';
+    const title = document.createElement('strong');
+    title.textContent = conversationTitle(entry);
+    heading.append(title);
+    const date = new Date(entry.updatedAt);
+    if (Number.isFinite(date.getTime())) {
+      const time = document.createElement('time');
+      time.dateTime = date.toISOString();
+      time.textContent = conversationTimeFormat.format(date);
+      time.title = reviewTimeFormat.format(date);
+      heading.append(time);
+    }
+    const meta = document.createElement('div');
+    meta.className = 'conversation-row-meta';
+    const screen = document.createElement('span');
+    screen.textContent = frames.get(entry.frameId)?.title ?? entry.frameTitle;
+    meta.append(screen);
+    const progress = conversationProgress(entry);
+    if (progress) {
+      const status = document.createElement('span');
+      status.className = 'badge';
+      status.textContent = progress;
+      meta.append(status);
+    }
+    link.append(heading, meta);
+    const last = entry.history.at(-1);
+    const preview = last?.text?.replace(/\s+/g, ' ').trim() || last?.attachments?.[0]?.name;
+    if (preview) {
+      const excerpt = document.createElement('p');
+      excerpt.textContent = preview.slice(0, 150);
+      link.append(excerpt);
+    }
+    link.addEventListener('click', event => {
+      if (event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      event.preventDefault();
+      if (activateConversation(entry.id, true)) ui['conversation-library-detail-title'].focus({ preventScroll: true });
+    });
+    row.append(link);
+    return row;
+  });
+  list.replaceChildren(...items);
+  if (focusId) Array.from(list.querySelectorAll('a')).find(link => link.dataset.conversationId === focusId)?.focus({ preventScroll: true });
+  ui['conversation-library-empty-title'].textContent = entries.length ? '대화를 선택하세요' : '첫 대화를 시작하세요';
+  ui['conversation-library-empty-copy'].textContent = entries.length ? '진행 중인 정책, 화면, 프로토타입을 이어서 확인할 수 있습니다.' :
+    '작업 기준 화면을 고르면 같은 프로젝트에서 대화를 시작합니다.';
+}
+
+function renderConversationLibraryDetail() {
+  if (!conversationLibrary || !workspace.hasAttribute('data-library-detail')) return;
+  const entry = conversationEntries().find(item => item.id === activeConversationId);
+  if (!entry) return;
+  const frame = frames.get(entry.screenReceipt?.id) ?? frames.get(entry.frameId);
+  ui['conversation-library-detail-title'].textContent = conversationTitle(entry);
+  ui['conversation-library-detail-frame'].textContent = frame?.title ?? (isProjectPolicyConversation(entry) ? '화면을 연결하기 전' :
+    entry.frameTitle + (state.deletedScreens?.[entry.frameId] ? ' · 삭제된 화면' : ' · 작업 화면 연결 없음'));
+  ui['conversation-library-open-canvas'].href = isProjectPolicyConversation(entry) && entry.screenReceipt ?
+    workflowDraftLink(entry.screenReceipt.id) : conversationLocation(entry, '/');
+  ui['conversation-library-open-canvas'].hidden = !frame;
+}
+
 function activateConversation(id, remember = false) {
   const entry = conversationEntries().find(item => item.id === id);
   if (!entry) return false;
+  if (isProjectPolicyConversation(entry) && !conversationLibrary) {
+    location.assign(conversationLocation(entry));
+    return true;
+  }
   if (conversationActive()) saveHistoryPosition();
   if (screenEditing) exitScreenEdit(true, false);
   target = entry.frameId;
@@ -320,7 +437,6 @@ function activateConversation(id, remember = false) {
   areaComposerOpen = false;
   boardAction('workspace:area-clear');
   reviewFrame = undefined;
-  setSourceFocus(false);
   if (frames.has(target) && selected !== target) {
     select(target);
     boardAction('workspace:show-screen', { id: target });
@@ -328,18 +444,30 @@ function activateConversation(id, remember = false) {
   if (remember) rememberConversation(entry.id, target);
   loadComposer();
   openTab('ai');
+  if (conversationLibrary) {
+    workspace.setAttribute('data-library-detail', '');
+    ui['conversation-library-empty'].hidden = true;
+    renderConversationLibraryDetail();
+    renderConversationLibrary();
+  }
   return true;
 }
 
 function rememberConversation(id, frameId) {
-  try { if (lastConversationKey) localStorage.setItem(lastConversationKey, id); } catch { /* The current conversation remains usable. */ }
+  const projectScoped = frameId === projectPolicyContext?.id;
+  try { if (lastConversationKey && !projectScoped) localStorage.setItem(lastConversationKey, id); } catch { /* The current conversation remains usable. */ }
   const url = new URL(location.href);
   url.searchParams.set('conversation', id);
-  url.searchParams.set('screen', frameId);
+  if (projectScoped) url.searchParams.delete('screen');
+  else url.searchParams.set('screen', frameId);
   url.searchParams.set('panel', 'ai');
   url.searchParams.delete('draft');
   url.searchParams.delete('policy-request');
-  history.replaceState(null, '', url);
+  if (conversationLibrary && !workspace.hasAttribute('data-library-detail')) {
+    history.pushState({ fromConversationList: true }, '', url);
+    return;
+  }
+  history.replaceState(history.state, '', url);
 }
 
 function restoreConversation() {
@@ -361,13 +489,521 @@ ui['new-conversation'].addEventListener('click', () => {
     ui.message.focus({ preventScroll: true });
   });
 });
+ui['conversation-library-filter'].addEventListener('input', renderConversationLibrary);
+ui['conversation-library-retry'].addEventListener('click', () => start());
+function showConversationList() {
+  if (conversationActive()) saveHistoryPosition();
+  workspace.removeAttribute('data-library-detail');
+  ui['conversation-library-empty'].hidden = false;
+  renderConversationLibrary();
+  ui['conversation-library-title'].focus({ preventScroll: true });
+}
+
+ui['conversation-library-back'].addEventListener('click', () => {
+  if (history.state?.fromConversationList) {
+    history.back();
+    return;
+  }
+  const url = new URL(location.href);
+  url.searchParams.delete('conversation');
+  url.searchParams.delete('panel');
+  history.replaceState(null, '', url);
+  showConversationList();
+});
+ui['conversation-library-return-chat'].addEventListener('click', () => {
+  openTab('ai');
+  ui['conversation-library-detail-title'].focus({ preventScroll: true });
+});
+if (conversationLibrary) window.addEventListener('popstate', () => {
+  const id = new URLSearchParams(location.search).get('conversation');
+  if (!id || !activateConversation(id)) showConversationList();
+  else ui['conversation-library-detail-title'].focus({ preventScroll: true });
+});
+ui['conversation-library-new'].addEventListener('click', () => {
+  const select = ui['conversation-library-new-frame'];
+  select.replaceChildren(...Array.from(frames.values(), frame => new Option(frame.title, frame.id)));
+  if (frames.has(selected)) select.value = selected;
+  ui['conversation-library-new-error'].hidden = true;
+  ui['conversation-library-new-dialog'].showModal();
+  select.focus();
+});
+ui['conversation-library-cancel'].addEventListener('click', () => ui['conversation-library-new-dialog'].close());
+ui['conversation-library-new-form'].addEventListener('submit', event => {
+  event.preventDefault();
+  const frameId = ui['conversation-library-new-frame'].value;
+  if (busy || !frames.has(frameId)) return;
+  const submit = ui['conversation-library-create'];
+  const error = ui['conversation-library-new-error'];
+  submit.disabled = true;
+  error.hidden = true;
+  void perform('', async () => {
+    try {
+      const result = await request('/api/conversations', { frameId });
+      state = result.state;
+      ui['conversation-library-new-dialog'].close();
+      if (activateConversation(result.conversationId, true)) ui['conversation-library-detail-title'].focus({ preventScroll: true });
+    } catch (failure) {
+      error.textContent = failure.message;
+      error.hidden = false;
+    } finally { submit.disabled = false; }
+  });
+});
+
+const creationSections = ui['screen-creation-sections'];
+const screenCreationDialog = ui['new-canvas-screen-dialog'];
+const policyCreationDialog = ui['new-canvas-policy-dialog'];
+const unlinkedPoliciesDialog = ui['unlinked-policies-dialog'];
+const deletedScreensDialog = ui['deleted-screens-dialog'];
+const screenChangeDialog = ui['screen-change-dialog'];
+const policyFields = ui['policy-fields-template'].content;
+ui['policy-editor'].querySelector('h2').after(policyFields.cloneNode(true));
+ui['unlinked-policy-fields'].append(policyFields.cloneNode(true));
+
+function unlinkedPolicyOptions() {
+  return Object.values(state.unlinkedPolicyDrafts ?? {}).map(policy => new Option(policy.title, policy.id));
+}
+
+function renderCreationControls() {
+  ui['new-canvas-screen'].disabled = !requestKey || busy;
+  ui['new-canvas-policy'].disabled = !requestKey || busy;
+  ui['screen-management'].hidden = !frames.has(selected);
+  ui['delete-screen'].disabled = busy;
+  ui['open-deleted-screens'].disabled = !requestKey || busy;
+  const deletedCount = Object.keys(state.deletedScreens ?? {}).length;
+  renderDeletedScreensOpener(deletedCount);
+  const unlinkedCount = Object.keys(state.unlinkedPolicyDrafts ?? {}).length;
+  ui['open-unlinked-policies'].hidden = !unlinkedCount;
+  ui['open-unlinked-policies'].disabled = busy;
+  ui['open-unlinked-policies'].textContent = '연결 대기 정책 ' + unlinkedCount;
+  ui['create-screen-with-ai'].hidden = !screenAuthoring || !frames.has(selected);
+  ui['create-screen-with-ai'].disabled = !ready || busy;
+}
+
+function updateCreationSections() {
+  const sections = Array.from(creationSections.children);
+  sections.forEach((section, index) => {
+    section.querySelector('legend').textContent = '섹션 ' + (index + 1);
+    section.querySelector('.remove-screen-creation-section').hidden = sections.length === 1;
+  });
+  ui['add-screen-creation-section'].disabled = sections.length >= 6;
+}
+
+function addCreationSection(focus = false) {
+  if (creationSections.children.length >= 6) return;
+  const section = ui['screen-creation-section-template'].content.firstElementChild.cloneNode(true);
+  section.querySelector('.remove-screen-creation-section').addEventListener('click', () => {
+    const next = section.nextElementSibling ?? section.previousElementSibling;
+    section.remove();
+    updateCreationSections();
+    next?.querySelector('input').focus();
+  });
+  creationSections.append(section);
+  updateCreationSections();
+  if (focus) section.querySelector('input').focus();
+}
+
+ui['add-screen-creation-section'].addEventListener('click', () => addCreationSection(true));
+function openScreenCreation(policyId = '') {
+  ui['create-canvas-screen'].hidden = !screenAuthoring;
+  ui['screen-creation-unavailable'].hidden = Boolean(screenAuthoring);
+  ui['screen-creation-design'].textContent = projectDesign ? projectDesign.label + ' 디자인 시스템을 적용합니다.' : '';
+  ui['create-canvas-screen'].reset();
+  const policies = unlinkedPolicyOptions();
+  ui['screen-creation-policy-label'].hidden = !policies.length;
+  ui['screen-creation-policy'].replaceChildren(new Option('연결하지 않음', ''), ...policies);
+  ui['screen-creation-policy'].value = policyId;
+  creationSections.replaceChildren();
+  addCreationSection();
+  ui['screen-creation-error'].hidden = true;
+  screenRegistrationId = 'manual-' + crypto.randomUUID().replaceAll('-', '');
+  screenCreationDialog.showModal();
+}
+ui['new-canvas-screen'].addEventListener('click', () => openScreenCreation());
+ui['close-new-canvas-screen'].addEventListener('click', () => { if (!busy) screenCreationDialog.close(); });
+screenCreationDialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
+
+function withCreationFeedback(action, error, submit, close) {
+  if (busy) return;
+  error.hidden = true;
+  submit.disabled = true;
+  close.disabled = true;
+  return perform('', async () => {
+    try { await action(); }
+    catch (failure) {
+      error.textContent = failure.message;
+      error.hidden = false;
+    } finally {
+      submit.disabled = false;
+      close.disabled = false;
+    }
+  });
+}
+
+function withScreenCreationFeedback(action) {
+  withCreationFeedback(action, ui['screen-creation-error'], ui['save-new-canvas-screen'], ui['close-new-canvas-screen']);
+}
+
+function openRegisteredScreen(id, digest) {
+  const params = new URLSearchParams({ screen: id });
+  if (digest) {
+    params.set('panel', 'policy');
+    params.set('draft', digest);
+  }
+  location.assign(projectUrl('/?' + params));
+}
+
+const changeActions = {
+  add: '화면 등록', edit: '변경 적용', delete: '화면 삭제', restore: '화면 복구',
+};
+let pendingScreenChange;
+
+function renderChangeScope(container, change) {
+  const summary = document.createElement('p');
+  summary.className = 'screen-change-summary';
+  const conflicts = change.findings.filter(item => item.kind === 'conflict').length;
+  const count = change.findings.length - conflicts;
+  summary.textContent = '정책 ' + change.inspected + '개 검사' + (change.findings.length
+    ? ' · 충돌 후보 ' + conflicts + '개 · 영향 확인 ' + count + '개'
+    : ' · 일치하는 충돌 후보 없음');
+
+  const heading = document.createElement('h3');
+  heading.textContent = '개발 작업 범위';
+  const tasks = document.createElement('ul');
+  tasks.className = 'screen-change-tasks';
+  for (const text of change.scope) {
+    const task = document.createElement('li');
+    task.textContent = text;
+    tasks.append(task);
+  }
+  container.replaceChildren(summary, heading, tasks);
+  if (change.references?.length) {
+    const files = document.createElement('details');
+    const label = document.createElement('summary');
+    label.textContent = '화면 등록 근거 파일 ' + change.references.length + '개';
+    const list = document.createElement('ul');
+    list.className = 'screen-change-tasks';
+    for (const { path } of change.references) {
+      const file = document.createElement('li');
+      file.textContent = path;
+      list.append(file);
+    }
+    files.append(label, list);
+    container.append(files);
+  }
+  if (!change.findings.length) return;
+  const findings = document.createElement('ul');
+  findings.className = 'screen-change-findings';
+  findings.setAttribute('aria-label', '범위에 포함된 기존 정책');
+  for (const finding of change.findings) {
+    const item = document.createElement('li');
+    const title = document.createElement('strong');
+    title.textContent = finding.title;
+    const status = document.createElement('span');
+    status.className = 'screen-change-kind';
+    status.dataset.kind = finding.kind;
+    status.textContent = finding.kind === 'conflict' ? '충돌 후보' : '영향 확인';
+    const description = document.createElement('p');
+    description.className = 'screen-notes';
+    description.textContent = [finding.state, finding.scenario, finding.reason].filter(Boolean).join(' · ');
+    item.append(status, title, description);
+    if (finding.sourcePath) {
+      const source = document.createElement('p');
+      source.className = 'screen-notes';
+      source.textContent = '정책 원문 · ' + finding.sourcePath;
+      item.append(source);
+    }
+    if (finding.screenId && frames.has(finding.screenId)) {
+      const link = document.createElement('a');
+      link.href = projectUrl('/?' + new URLSearchParams({ screen: finding.screenId, panel: 'policy' }));
+      link.target = '_blank';
+      link.rel = 'noopener';
+      link.textContent = '정책 화면 열기';
+      item.append(link);
+    }
+    findings.append(item);
+  }
+  container.append(findings);
+}
+
+function reviewCanvasChange(path, payload, afterSave, sourceError) {
+  return perform('정책과의 충돌을 확인하고 있습니다.', async () => {
+    if (sourceError) sourceError.hidden = true;
+    try {
+      const preview = await request('/api/screen-change-preview', { ...payload, operation: path });
+      notice('');
+      const { version, title, change } = preview;
+      if (!change) {
+        await afterSave(preview);
+        return;
+      }
+      pendingScreenChange = { path, payload, version, afterSave };
+      ui['screen-change-title'].textContent = changeActions[change.action] + ' 전 정책 검토';
+      ui['screen-change-name'].textContent = title;
+      ui['screen-change-description'].textContent = change.description;
+      ui['screen-change-error'].hidden = true;
+      const confirm = ui['confirm-screen-change'];
+      confirm.textContent = '범위 확인 후 ' + changeActions[change.action];
+      confirm.classList.toggle('screen-delete-button', change.action === 'delete');
+      confirm.classList.toggle('primary', change.action !== 'delete');
+      confirm.classList.toggle('secondary', change.action === 'delete');
+      renderChangeScope(ui['screen-change-scope'], change);
+      screenChangeDialog.showModal();
+    } catch (error) {
+      if (!sourceError) throw error;
+      notice('');
+      sourceError.textContent = error.message;
+      sourceError.hidden = false;
+    }
+  });
+}
+
+ui['cancel-screen-change'].addEventListener('click', () => { if (!busy) screenChangeDialog.close(); });
+screenChangeDialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
+screenChangeDialog.addEventListener('close', () => { pendingScreenChange = undefined; });
+ui['screen-change-form'].addEventListener('submit', event => {
+  event.preventDefault();
+  if (!pendingScreenChange) return;
+  const { path, payload, version, afterSave } = pendingScreenChange;
+  withCreationFeedback(async () => {
+    const result = await request(path, { ...payload, reviewVersion: version });
+    screenChangeDialog.close();
+    await afterSave(result);
+  }, ui['screen-change-error'], ui['confirm-screen-change'], ui['cancel-screen-change']);
+});
+ui['delete-screen'].addEventListener('click', () => {
+  if (!frames.has(selected)) return;
+  void reviewCanvasChange('/api/delete-screen', { frameId: selected }, ({ nextScreen }) => {
+    const params = nextScreen ? '?' + new URLSearchParams({ screen: nextScreen }) : '';
+    location.replace(projectUrl('/' + params));
+  });
+});
+
+function renderDeletedScreensOpener(count) {
+  const badge = ui['deleted-screens-count'];
+  badge.hidden = !count;
+  badge.textContent = count > 99 ? '99+' : String(count);
+  ui['open-deleted-screens'].setAttribute('aria-label', count ? '삭제한 화면 ' + count + '개' : '삭제한 화면');
+}
+
+function deletedScreenItem(frameId, entry) {
+  const title = entry.title || frameId;
+  const item = document.createElement('li');
+  item.className = 'deleted-screen';
+  item.dataset.state = entry.restorable ? 'restorable' : 'unavailable';
+  const glyph = document.createElement('span');
+  glyph.className = 'deleted-screen-glyph';
+  glyph.setAttribute('aria-hidden', 'true');
+  const details = document.createElement('div');
+  details.className = 'deleted-screen-details';
+  const name = document.createElement('p');
+  name.className = 'deleted-screen-name';
+  name.textContent = title;
+  details.append(name);
+  const meta = document.createElement('p');
+  meta.className = 'deleted-screen-meta';
+  const date = new Date(entry.deletedAt);
+  if (Number.isFinite(date.getTime())) {
+    const time = document.createElement('time');
+    time.dateTime = date.toISOString();
+    time.textContent = reviewTimeFormat.format(date);
+    meta.append(time, ' 삭제');
+  } else meta.textContent = '삭제 시각 기록 없음';
+  details.append(meta);
+  item.append(glyph, details);
+  if (!entry.restorable) {
+    const reason = document.createElement('p');
+    reason.className = 'deleted-screen-reason';
+    reason.textContent = '복구 불가 · 원본 화면 파일이 없어 기록만 남아 있습니다.';
+    details.append(reason);
+    return item;
+  }
+  const restore = document.createElement('button');
+  restore.type = 'button';
+  restore.className = 'secondary deleted-screen-restore';
+  restore.textContent = '복구';
+  restore.setAttribute('aria-label', title + ' 복구');
+  restore.addEventListener('click', () => {
+    if (busy) return;
+    const error = ui['restore-screen-error'];
+    item.append(error);
+    void reviewCanvasChange('/api/restore-screen', { frameId }, restored => {
+      deletedScreensDialog.close();
+      openRegisteredScreen(restored.frameId);
+    }, error);
+  });
+  item.append(restore);
+  return item;
+}
+
+ui['open-deleted-screens'].addEventListener('click', () => {
+  const entries = Object.entries(state.deletedScreens ?? {})
+    .sort(([, left], [, right]) => (right.deletedAt ?? '').localeCompare(left.deletedAt ?? ''));
+  const error = ui['restore-screen-error'];
+  error.hidden = true;
+  ui['deleted-screens-list'].after(error);
+  const restorable = entries.filter(([, entry]) => entry.restorable).length;
+  ui['deleted-screens-empty'].hidden = Boolean(entries.length);
+  ui['deleted-screens-intro'].hidden = !entries.length;
+  ui['deleted-screens-summary'].hidden = !entries.length;
+  if (entries.length) deletedScreensDialog.setAttribute('aria-describedby', 'deleted-screens-intro');
+  else deletedScreensDialog.removeAttribute('aria-describedby');
+  ui['deleted-screens-summary'].textContent = restorable === entries.length
+    ? entries.length + '개 · 최근 삭제 순'
+    : entries.length + '개 중 ' + restorable + '개 복구 가능 · 최근 삭제 순';
+  ui['deleted-screens-list'].replaceChildren(...entries.map(([frameId, entry]) => deletedScreenItem(frameId, entry)));
+  deletedScreensDialog.showModal();
+});
+ui['close-deleted-screens'].addEventListener('click', () => { if (!busy) deletedScreensDialog.close(); });
+deletedScreensDialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
+
+const singleLine = text => text.trim().replace(/\s*[\r\n]+\s*/g, ' ');
+ui['create-canvas-screen'].addEventListener('submit', event => {
+  event.preventDefault();
+  const fields = event.currentTarget.elements;
+  const input = { title: singleLine(fields.namedItem('title').value), summary: singleLine(fields.namedItem('summary').value),
+    sections: Array.from(creationSections.children, section => ({
+      title: singleLine(section.querySelector('[name="section-title"]').value),
+      content: singleLine(section.querySelector('[name="section-content"]').value),
+    })) };
+  const policyDraftId = ui['screen-creation-policy'].value || undefined;
+  void reviewCanvasChange('/api/create-screen', { screenId: screenRegistrationId, input, policyDraftId }, ({ receipt, policyDigest }) => {
+    screenCreationDialog.close();
+    openRegisteredScreen(receipt.id, policyDigest);
+  }, ui['screen-creation-error']);
+});
+ui['create-screen-with-ai'].addEventListener('click', () => {
+  const frameId = selected;
+  if (!frameId || !ready || !screenAuthoring) return;
+  withScreenCreationFeedback(async () => {
+    const result = await request('/api/conversations', { frameId });
+    state = result.state;
+    screenCreationDialog.close();
+    if (activateConversation(result.conversationId, true)) {
+      ui.message.value = '프로젝트 디자인 시스템으로 새 화면을 만들어 주세요. ';
+      ui.message.dispatchEvent(new Event('input', { bubbles: true }));
+      ui.message.focus();
+    }
+  });
+});
+
+function hasPolicyDraft(id) { return Boolean(work(id).draft && !approved(id)); }
+
+function renderPolicyCreationChoice() {
+  const ai = !ui['new-policy-ai-intro'].hidden;
+  ui['new-policy-target'].hidden = ai;
+  ui['write-new-canvas-policy-manually'].hidden = !ai;
+  const id = ui['new-policy-screen'].value;
+  const existing = hasPolicyDraft(id);
+  ui['unlinked-policy-fields'].hidden = ui['unlinked-policy-fields'].disabled = ai || Boolean(id);
+  ui['begin-new-canvas-policy'].textContent = ai ? 'AI와 정책 만들기' : id ? existing ? '기존 초안 열기' : '정책 초안 작성' : '정책 초안 저장';
+  ui['new-policy-screen-status'].textContent = !id ? '프로젝트에 먼저 저장하고 화면이 준비되면 연결할 수 있습니다.' :
+    existing ? '이 화면에는 이미 검토 중인 초안이 있습니다.' : '작성한 정책은 이 화면에 초안으로 저장됩니다.';
+}
+
+ui['new-canvas-policy'].addEventListener('click', () => {
+  const picker = ui['new-policy-screen'];
+  ui['choose-new-policy-screen'].reset();
+  picker.replaceChildren(new Option('화면 없이 먼저 작성', ''), ...Array.from(frames.values(), frame => new Option(frame.title, frame.id)));
+  if (frames.has(selected)) picker.value = selected;
+  ui['new-policy-ai-intro'].hidden = false;
+  policyRegistrationId = 'draft-' + crypto.randomUUID().replaceAll('-', '');
+  ui['policy-creation-error'].hidden = true;
+  renderPolicyCreationChoice();
+  policyCreationDialog.showModal();
+});
+ui['write-new-canvas-policy-manually'].addEventListener('click', () => {
+  ui['new-policy-ai-intro'].hidden = true;
+  renderPolicyCreationChoice();
+  ui['new-policy-screen'].focus();
+});
+ui['new-policy-screen'].addEventListener('change', renderPolicyCreationChoice);
+ui['close-new-canvas-policy'].addEventListener('click', () => { if (!busy) policyCreationDialog.close(); });
+policyCreationDialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
+ui['choose-new-policy-screen'].addEventListener('submit', event => {
+  event.preventDefault();
+  const id = ui['new-policy-screen'].value;
+  if (busy) return;
+  if (!ui['new-policy-ai-intro'].hidden) {
+    withCreationFeedback(async () => {
+      const result = await request('/api/conversations', { start: 'project-policy' });
+      const entry = result.state.conversations[result.conversationId];
+      policyCreationDialog.close();
+      location.assign(conversationLocation(entry));
+    }, ui['policy-creation-error'], ui['begin-new-canvas-policy'], ui['close-new-canvas-policy']);
+    return;
+  }
+  if (!id) {
+    const input = policyInput(event.currentTarget);
+    withCreationFeedback(async () => {
+      const result = await request('/api/create-unlinked-policy', { policyDraftId: policyRegistrationId, input });
+      state = result.state;
+      policyCreationDialog.close();
+      openUnlinkedPolicies(result.policyDraftId);
+    }, ui['policy-creation-error'], ui['begin-new-canvas-policy'], ui['close-new-canvas-policy']);
+    return;
+  }
+  if (!frames.has(id)) return;
+  policyCreationDialog.close();
+  if (hasPolicyDraft(id)) {
+    if (editingFrame === id) openTab('policy');
+    else location.assign(projectUrl('/?' + new URLSearchParams({ screen: id, panel: 'policy' })));
+    return;
+  }
+  if (id !== selected) {
+    select(id);
+    boardAction('workspace:show-screen', { id });
+  }
+  if (editingFrame !== id) {
+    fillPolicyEditor({});
+    editingFrame = newPolicyFrame = id;
+  }
+  openTab('policy');
+  ui['policy-editor'].elements.namedItem('title').focus();
+});
+
+function openUnlinkedPolicies(policyId) {
+  const policies = ui['unlinked-policy-select'];
+  policies.replaceChildren(...unlinkedPolicyOptions());
+  if (policyId) policies.value = policyId;
+  const eligible = Array.from(frames.values()).filter(frame => !hasPolicyDraft(frame.id));
+  const picker = ui['unlinked-policy-frame'];
+  picker.replaceChildren(...eligible.map(frame => new Option(frame.title, frame.id)));
+  if (eligible.some(frame => frame.id === selected)) picker.value = selected;
+  ui['unlinked-policy-frame-label'].hidden = picker.disabled = !eligible.length;
+  ui['attach-unlinked-policy-submit'].hidden = !eligible.length;
+  ui['unlinked-policy-no-frames'].hidden = Boolean(eligible.length);
+  ui['unlinked-policy-error'].hidden = true;
+  unlinkedPoliciesDialog.showModal();
+}
+
+ui['open-unlinked-policies'].addEventListener('click', () => openUnlinkedPolicies());
+ui['close-unlinked-policies'].addEventListener('click', () => { if (!busy) unlinkedPoliciesDialog.close(); });
+unlinkedPoliciesDialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
+ui['screen-from-unlinked-policy'].addEventListener('click', () => {
+  unlinkedPoliciesDialog.close();
+  openScreenCreation(ui['unlinked-policy-select'].value);
+});
+ui['view-unlinked-policy'].addEventListener('click', event => {
+  const policy = state.unlinkedPolicyDrafts?.[ui['unlinked-policy-select'].value];
+  if (policy) openPolicyDocument(policy.title, policy.source, event.currentTarget);
+});
+ui['attach-unlinked-policy'].addEventListener('submit', event => {
+  event.preventDefault();
+  withCreationFeedback(async () => {
+    const { frameId, digest } = await request('/api/attach-policy-draft', { frameId: ui['unlinked-policy-frame'].value,
+      policyDraftId: ui['unlinked-policy-select'].value });
+    unlinkedPoliciesDialog.close();
+    openRegisteredScreen(frameId, digest);
+  }, ui['unlinked-policy-error'], ui['attach-unlinked-policy-submit'], ui['close-unlinked-policies']);
+});
+
 function framePolicies(id) {
   return [...(frames.get(id)?.policies ?? []), ...(work(id).links ?? [])];
 }
 
 function currentDraft(id = policyTarget()) {
   const draft = work(id).draft;
-  if (!project || !draft || (draft.manifest.frameId ?? 'layout') !== id) return false;
+  if (!project || !draft || state.deletedScreens?.[id] || (draft.manifest.frameId ?? 'layout') !== id) return false;
   const frame = frames.get(id);
   if (draft.manifest.interaction === 'document-review') {
     return Boolean(frame && draft.manifest.artifact === (state.workflowScreenArtifacts?.[id] || frame.artifact || project.artifact) &&
@@ -391,13 +1027,17 @@ function reviewPrototypeFor(id = selected) {
   if (url && typeof entry.label === 'string') return { label: entry.label, digest: entry.digest, url };
 }
 
-function syncSource() {
-  const text = ui.source.textContent;
-  // One approved copy: hide the editor-side source only while the identical current approval is
-  // already shown by the policy reader. Pending, stale, previous or different text stays visible.
-  const duplicate = Boolean(text) && approved(policyTarget()) && !ui['policy-read'].hidden &&
-    policyId === 'workspace:approved' && ui['policy-doc'].textContent === text;
-  ui.source.hidden = sourceBaseHidden || duplicate;
+function viewableDraftSource(id = policyTarget()) {
+  return inspectionFor(id)?.source ?? (approved(id) || !currentDraft(id) ? work(id).draft?.source : undefined);
+}
+
+function syncPolicyDraft() {
+  const id = policyTarget();
+  const { draft } = work(id);
+  const source = viewableDraftSource(id);
+  const shownAsApproved = approved(id) && policyId === 'workspace:approved';
+  ui['draft-content'].hidden = !draft || editingFrame === id || shownAsApproved;
+  ui['open-draft-policy-document'].hidden = !source || shownAsApproved;
 }
 
 function historyAtEnd(distance = 44) {
@@ -439,6 +1079,87 @@ function restoreHistoryPosition() {
   });
 }
 
+async function copyText(value, trigger) {
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(value);
+    return;
+  }
+  const temporary = document.createElement('textarea');
+  temporary.className = 'sr-only';
+  temporary.tabIndex = -1;
+  temporary.value = value;
+  (trigger.closest('dialog[open]') ?? document.body).append(temporary);
+  try {
+    temporary.select();
+    if (!document.execCommand('copy')) throw new Error('복사 실패');
+  } finally {
+    temporary.remove();
+    trigger.focus({ preventScroll: true });
+  }
+}
+
+async function showPolicyContents(id, source) {
+  const container = ui[id];
+  if (documentRequests.get(container)?.source === source) return;
+  const job = { source };
+  documentRequests.set(container, job);
+  if (!source) {
+    container.replaceChildren();
+    container.removeAttribute('aria-busy');
+    return;
+  }
+  container.setAttribute('aria-busy', 'true');
+  container.textContent = '정책 내용을 불러오고 있습니다.';
+  try {
+    const result = await request('/api/policy-document', { source });
+    if (documentRequests.get(container) === job) renderPolicyDocument(container, result.document, source);
+  } catch {
+    if (documentRequests.get(container) === job) {
+      renderPolicyDocument(container, null, source);
+      documentRequests.delete(container);
+    }
+  } finally {
+    if (!documentRequests.has(container) || documentRequests.get(container) === job) container.removeAttribute('aria-busy');
+  }
+}
+
+function openPolicyDocument(title, source, trigger) {
+  if (!source) return;
+  ui['gherkin-document-title'].textContent = title || '정책 내용';
+  ui['gherkin-copy-status'].textContent = '';
+  policyReader = { source, trigger };
+  void showPolicyContents('gherkin-document-scroll', source);
+  ui['gherkin-document'].showModal();
+  ui['gherkin-document-scroll'].scrollTop = 0;
+}
+
+const collapsiblePolicies = ['pm-source', 'candidate-source', 'previous-source', 'authored-screen-source', 'ai-draft-base-source', 'handoff-review-gherkin'];
+for (const id of collapsiblePolicies) {
+  const details = ui[id].closest('details');
+  details.addEventListener('toggle', () => { if (details.open) void showPolicyContents(id, inlinePolicySources.get(id)); });
+}
+
+function setInlinePolicy(id, source) {
+  inlinePolicySources.set(id, source);
+  if (ui[id].closest('details')?.open !== false) void showPolicyContents(id, source);
+}
+
+ui['close-gherkin-document'].addEventListener('click', () => ui['gherkin-document'].close());
+ui['gherkin-document'].addEventListener('close', () => {
+  policyReader?.trigger.focus({ preventScroll: true });
+  policyReader = undefined;
+});
+ui['copy-gherkin-source'].addEventListener('click', async event => {
+  if (!policyReader) return;
+  const status = ui['gherkin-copy-status'];
+  try {
+    await copyText(policyReader.source, event.currentTarget);
+    status.textContent = '원문을 복사했습니다.';
+  } catch {
+    status.textContent = '원문을 복사하지 못했습니다. 다시 시도해 주세요.';
+  }
+});
+
 function messageCopyButton(value) {
   const copy = document.createElement('button');
   copy.type = 'button';
@@ -448,21 +1169,7 @@ function messageCopyButton(value) {
   let reset;
   copy.addEventListener('click', async () => {
     try {
-      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(value);
-      else {
-        const temporary = document.createElement('textarea');
-        temporary.className = 'sr-only';
-        temporary.tabIndex = -1;
-        temporary.value = value;
-        document.body.append(temporary);
-        try {
-          temporary.select();
-          if (!document.execCommand('copy')) throw new Error('복사 실패');
-        } finally {
-          temporary.remove();
-          copy.focus({ preventScroll: true });
-        }
-      }
+      await copyText(value, copy);
       copy.setAttribute('data-copied', '');
       ui['message-copy-status'].textContent = '메시지를 복사했습니다.';
       clearTimeout(reset);
@@ -552,11 +1259,11 @@ let workflowPolicyEditor;
 let prototypeDialog;
 
 function conversationWorkflow(entry) {
-  return Boolean(entry && (entry.workflowPolicy || workflowPanels.has(entry.id)));
+  return Boolean(entry && (isProjectPolicyConversation(entry) || entry.workflowPolicy || workflowPanels.has(entry.id)));
 }
 
 function workflowConversationLink(entry) {
-  return projectUrl('/?' + new URLSearchParams({ screen: entry.frameId, panel: 'ai', conversation: entry.id }));
+  return conversationLocation(entry, isProjectPolicyConversation(entry) ? '/conversations' : '/');
 }
 
 function workflowForScreen(id) {
@@ -605,7 +1312,7 @@ function renderWorkflowReviewHistory(entry) {
 }
 
 function renderConversationWorkflow(entry, allowed) {
-  const visible = allowed && (workflowPanels.get(entry.id) ?? Boolean(entry.workflowPolicy));
+  const visible = allowed && (workflowPanels.get(entry.id) ?? Boolean(entry.workflowPolicy || isProjectPolicyConversation(entry)));
   ui['workflow-toggle'].hidden = !allowed;
   ui['workflow-toggle'].setAttribute('aria-expanded', String(visible));
   ui['conversation-workflow'].hidden = !visible;
@@ -622,7 +1329,8 @@ function renderConversationWorkflow(entry, allowed) {
   const editing = workflowPolicyEditor === entry.id;
   const active = !policy || screenId && !policyApproved ? 'policy' : !screenId ? 'screen' : 'prototype';
   ui['workflow-title'].textContent = screenReceipt?.title ?? screenProposal?.spec.title ?? policy?.title ?? '정책·화면 제작';
-  ui['workflow-context'].textContent = '작업 기준 화면 · ' + (frames.get(entry.frameId)?.title ?? entry.frameTitle);
+  ui['workflow-context'].textContent = isProjectPolicyConversation(entry) ? (screenReceipt ? '등록한 화면 · ' + screenReceipt.title : '프로젝트 정책 · 화면 연결 전') :
+    '작업 기준 화면 · ' + (frames.get(entry.frameId)?.title ?? entry.frameTitle);
   ui['workflow-policy-status'].textContent = policyApproved ? '승인됨' : screenId ? '승인 대기' : policy ? '초안 작성됨' : '작성 전';
   ui['workflow-screen-status'].textContent = screenId ? '등록됨' : screenProposal ? '시안 준비됨' : '제작 전';
   ui['workflow-prototype-status'].textContent = report?.passed ? '검수 통과' : report ? '검수 미통과' :
@@ -631,9 +1339,7 @@ function renderConversationWorkflow(entry, allowed) {
     if (stage === active) ui['workflow-' + stage + '-step'].setAttribute('aria-current', 'step');
     else ui['workflow-' + stage + '-step'].removeAttribute('aria-current');
   }
-  ui['workflow-policy-details'].hidden = !policy || editing;
-  ui['workflow-policy-source'].textContent = policy?.source ?? '';
-  ui['edit-workflow-policy'].hidden = !policy;
+  ui['workflow-policy-actions'].hidden = !policy || editing;
   ui['edit-workflow-policy'].disabled = busy;
   ui['workflow-policy-editor'].hidden = !editing;
   ui['save-workflow-policy'].disabled = busy;
@@ -644,15 +1350,15 @@ function renderConversationWorkflow(entry, allowed) {
   if (screenId) screenLink.href = projectUrl('/?' + new URLSearchParams({ screen: screenId }));
 
   let next;
-  if (!policy) next = ['draft-policy', 'Gherkin 초안 작성', '필수 입력과 제출 결과를 대화에 적고 정책 초안을 작성하세요.'];
+  if (!policy) next = ['draft-policy', 'AI로 정책 초안 만들기', '정책의 목적, 적용 조건, 사용자 행동과 기대 결과를 AI와 정리하세요.'];
   else if (!screenId && screenProposal) next = ['review-screen', '화면 시안 검토', '화면과 함께 등록할 정책을 확인하세요.'];
-  else if (!screenId) next = ['prepare-screen', '화면 시안 만들기', '작성한 정책으로 프로젝트 디자인 시스템의 HTML 화면을 만듭니다.'];
+  else if (!screenId) next = ['prepare-screen', 'AI로 화면 시안 만들기', screenAuthoring ? '원하는 화면을 설명하면 프로젝트 디자인 시스템으로 시안을 만듭니다.' : '화면을 만들려면 프로젝트 설정에서 디자인 시스템을 연결해 주세요.'];
   else if (!policyApproved) next = ['review-policy', '정책 열어 검토', prototypeProposal ?
-    '동작 시안은 미리 볼 수 있습니다. 검수를 기록하려면 이 화면의 정책을 승인하세요.' : '등록한 화면에 연결된 Gherkin 원문을 열어 승인하세요.'];
+    '동작 시안은 미리 볼 수 있습니다. 검수를 기록하려면 이 화면의 정책을 승인하세요.' : '등록한 화면에 연결된 정책 내용을 열어 승인하세요.'];
   else if (prototypeProposal) next = ['preview-prototype', '프로토타입 미리보기', '실제 동작을 확인한 뒤 프로토타입을 등록하세요.'];
   else if (prototypeReady) next = ['run-prototype', '프로토타입 실행', report?.passed ?
     '이 실행 버전에서 모든 사례가 통과했습니다.' : '동작을 직접 확인하고 사례별 검수를 실행하세요.'];
-  else next = ['prepare-prototype', '프로토타입 만들기', '승인한 정책을 확인할 수 있는 실행 시안을 만듭니다.'];
+  else next = ['prepare-prototype', 'AI로 프로토타입 만들기', '승인한 정책의 동작을 확인할 수 있는 실행 시안을 만듭니다.'];
 
   const [action, label, guidance] = next;
   const button = ui['workflow-next'];
@@ -660,6 +1366,7 @@ function renderConversationWorkflow(entry, allowed) {
   button.textContent = label;
   button.hidden = editing;
   button.disabled = busy || (['draft-policy', 'prepare-screen', 'prepare-prototype'].includes(action) && !ui.model.value) ||
+    (action === 'prepare-screen' && !screenAuthoring) ||
     (action === 'draft-policy' && !ui.message.value.trim() && !entry.history.some(message => message.role === 'user'));
   ui['workflow-guidance'].textContent = guidance;
   ui['workflow-guidance'].hidden = editing;
@@ -671,7 +1378,7 @@ function renderConversationWorkflow(entry, allowed) {
   } else if (policyApproved && prototypeReady && !prototypeProposal) {
     extra.hidden = false;
     extra.textContent = '프로토타입 다시 만들기';
-  } else extra.textContent = '동작 시안 만들기';
+  } else extra.textContent = 'AI로 프로토타입 시안 만들기';
 }
 
 async function changeWorkflow(entry, action, fields = {}) {
@@ -689,7 +1396,7 @@ function prepareWorkflow(entry, action) {
   };
   void perform(noticeText[action], async () => {
     await changeWorkflow(entry, action, { model: ui.model.value, text });
-    if (action === 'draft-policy' && text && currentConversation()?.id === entry.id && ui.message.value.trim() === text) {
+    if (text && currentConversation()?.id === entry.id && ui.message.value.trim() === text) {
       ui.message.value = '';
       ui.message.dispatchEvent(new Event('input', { bubbles: true }));
     }
@@ -711,7 +1418,7 @@ function prepareWorkflow(entry, action) {
 ui['workflow-toggle'].addEventListener('click', () => {
   const entry = currentConversation();
   if (!entry) return;
-  const open = workflowPanels.get(entry.id) ?? Boolean(entry.workflowPolicy);
+  const open = workflowPanels.get(entry.id) ?? Boolean(entry.workflowPolicy || isProjectPolicyConversation(entry));
   workflowPanels.set(entry.id, !open);
   renderComposer();
   if (!open) {
@@ -735,6 +1442,10 @@ ui['workflow-preview-early'].addEventListener('click', () => {
   if (!entry) return;
   if (entry.prototypeProposal && entry.prototypeProposalCurrent !== false) openWorkflowPrototype(entry, true);
   else prepareWorkflow(entry, 'prepare-prototype');
+});
+ui['open-workflow-policy-document'].addEventListener('click', event => {
+  const policy = currentConversation()?.workflowPolicy;
+  if (policy) openPolicyDocument(policy.title, policy.source, event.currentTarget);
 });
 ui['edit-workflow-policy'].addEventListener('click', () => {
   const entry = currentConversation();
@@ -1084,7 +1795,7 @@ ui['verify-workflow-prototype'].addEventListener('click', () => {
 function renderScreenAuthoring(frameId) {
   const entry = currentConversation(frameId);
   const { screenProposal, screenReceipt } = chatWork(frameId);
-  const canAuthor = Boolean(screenAuthoring && !screenEditing && !reviewFrame && frames.has(frameId));
+  const canAuthor = Boolean(screenAuthoring && !screenEditing && !reviewFrame && (frames.has(frameId) || isProjectPolicyConversation(entry)));
   ui['author-screen'].hidden = !canAuthor || conversationWorkflow(entry);
   ui['author-screen'].disabled = busy;
   const staleProposal = screenProposal?.policyDigest && screenProposal.policyDigest !== entry?.workflowPolicy?.digest;
@@ -1099,7 +1810,7 @@ function renderScreenAuthoring(frameId) {
     const url = projectUrl('/frame?' + params);
     if (preview.getAttribute('src') !== url) preview.src = url;
     ui['authored-screen-policy'].hidden = !screenProposal.policySource;
-    ui['authored-screen-source'].textContent = screenProposal.policySource ?? '';
+    setInlinePolicy('authored-screen-source', screenProposal.policySource);
   } else if (preview.hasAttribute('src')) preview.removeAttribute('src');
   ui['authored-screen-receipt'].hidden = Boolean(screenEditing || !screenReceipt);
   if (screenReceipt) {
@@ -1120,11 +1831,12 @@ ui['register-authored-screen'].addEventListener('click', () => {
   const frameId = dialogueTarget();
   const proposalId = chatWork(frameId).screenProposal?.id;
   if (!frameId || !proposalId) return;
-  void perform('화면을 캔버스에 등록하고 있습니다.', async () => {
-    ({ state } = await request('/api/register-screen', { frameId, proposalId, conversationId: currentConversation(frameId)?.id,
-      policyDigest: chatWork(frameId).screenProposal?.policyDigest }));
+  const payload = { frameId, proposalId, conversationId: currentConversation(frameId)?.id,
+    policyDigest: chatWork(frameId).screenProposal?.policyDigest };
+  void reviewCanvasChange('/api/register-screen', payload, async result => {
+    state = result.state;
     await start(true, selected);
-    notice('새 화면을 캔버스에 등록했습니다.');
+    notice('화면을 등록하고 전송함에 개발 요청 초안을 저장했습니다.');
     renderScreenAuthoring(frameId);
     ui['open-authored-screen'].focus({ preventScroll: true });
   });
@@ -1229,7 +1941,6 @@ function startScreenEdit(area, editor = frameEditor) {
     return;
   }
   if (conversationActive()) saveHistoryPosition();
-  if (workspace.hasAttribute('data-source-focus')) setSourceFocus(false);
   target = selected;
   reviewFrame = undefined;
   screenEditing = { editor, selected: false, original: false, selection: area };
@@ -1372,12 +2083,14 @@ ui['screen-edit-compare'].addEventListener('click', () => {
 for (const action of ['apply', 'discard', 'reset']) {
   ui['screen-edit-' + action].addEventListener('click', () => {
     if (!screenEditing?.selected) return;
-    void perform('', async () => {
-      const { editor } = screenEditing;
-      state = await request('/api/screen-edit', { frameId: editor.frameId, artifact: editor.artifact,
-        designRevision: editor.designRevision, action });
+    const { editor } = screenEditing;
+    const payload = { frameId: editor.frameId, artifact: editor.artifact, designRevision: editor.designRevision, action };
+    const refresh = result => {
+      state = result;
       if (screenEditing) screenEditing.original = false;
-    });
+    };
+    if (action === 'discard') void perform('', async () => refresh(await request('/api/screen-edit', payload)));
+    else void reviewCanvasChange('/api/screen-edit', payload, refresh);
   });
 }
 
@@ -1541,7 +2254,7 @@ ui['attachment-preview'].addEventListener('close', () => {
 
 function renderComposer() {
   const frameId = dialogueTarget();
-  const frame = frames.get(frameId);
+  const frame = frames.get(frameId) ?? (isProjectPolicyConversation(currentConversation(frameId)) ? projectPolicyContext : undefined);
   renderAreaContext();
   const record = work(frameId);
   const chat = chatWork(frameId);
@@ -1581,16 +2294,16 @@ function renderComposer() {
   ui['ai-progress'].classList.toggle('error', Boolean(pending?.cancelError || (feedback && !feedback.stopped)));
   ui['ai-progress'].textContent = feedback?.message || pending?.cancelError ||
     (pending?.cancelling ? '응답을 중지하고 있습니다.' :
-      pending?.intent === 'propose' ? 'Gherkin 초안을 작성하고 있습니다.' :
-        pending?.intent === 'design' ? 'Codex가 화면 시안을 만들고 있습니다.' : 'Codex가 답변하고 있습니다.');
+      pending?.intent === 'propose' ? '정책 초안을 작성하고 있습니다.' :
+        pending?.intent === 'design' ? 'AI가 화면 시안을 만들고 있습니다.' : 'AI가 답변하고 있습니다.');
   renderLatestResponse();
   const workflowEntry = currentConversation(frameId);
-  const workflowAllowed = Boolean(workflowEntry && screenAuthoring && !screenEditing && !reviewing &&
+  const workflowAllowed = Boolean(workflowEntry && frame && (screenAuthoring || isProjectPolicyConversation(workflowEntry)) && !screenEditing && !reviewing &&
     (!workflowEntry.screenReceipt || workflowEntry.workflowPolicy));
   renderConversationWorkflow(workflowEntry, workflowAllowed);
   ui['talk-propose'].hidden = Boolean(screenEditing || pending || conversationWorkflow(workflowEntry)) || chat.history.at(-1)?.draftReady !== true;
   ui['talk-propose'].disabled = busy || !ready || !frame;
-  ui['talk-propose'].textContent = draft ? '수정 초안 작성' : 'Gherkin 초안 작성';
+  ui['talk-propose'].textContent = draft ? '수정 초안 작성' : '정책 초안 작성';
   const recommendation = policies.get(chat.history.at(-1)?.recommendedPolicyId);
   ui['ai-recommendation'].hidden = Boolean(screenEditing || pending) || !recommendation;
   ui['ai-recommendation-title'].textContent = recommendation?.title ?? '';
@@ -1600,20 +2313,27 @@ function renderComposer() {
   ui['ai-draft'].hidden = !reviewing;
   ui['open-ai-draft'].hidden = Boolean(screenEditing || conversationWorkflow(workflowEntry)) || !draft;
   ui['open-ai-draft'].disabled = busy;
-  ui['open-ai-draft'].textContent = confirmed ? '승인 원문 검토' : '초안 검토';
+  ui['open-ai-draft'].textContent = confirmed ? '승인된 정책 보기' : '초안 검토';
   const inspected = inspectionFor(frameId);
   const base = draft?.base ?? (record.previous ? { markdown: record.previous } : null);
   ui['ai-draft-title'].textContent = draft?.title ?? '';
-  ui['ai-draft-version'].textContent = draft?.digest ? '원문 버전 ' + draft.digest.slice(0, 8) : '';
-  ui['ai-draft-source'].textContent = inspected?.source ?? (confirmed || !valid ? draft?.source ?? '' : '');
-  ui['ai-draft-status'].textContent = confirmed ? 'Gherkin 승인됨' : valid ? 'Gherkin 초안' : '제품 버전 변경';
+  ui['ai-draft-version'].textContent = draft?.digest ? '정책 버전 ' + draft.digest.slice(0, 8) : '';
+  const draftSource = inspected?.source ?? (confirmed || !valid ? draft?.source : undefined);
+  ui['ai-draft-status'].textContent = confirmed ? '정책 승인됨' : valid ? '정책 초안' : '화면 버전 변경';
   ui['ai-draft-base'].hidden = !base;
-  ui['ai-draft-base-title'].textContent = base?.title ? '수정 기준 · ' + base.title : '직전 원문';
-  ui['ai-draft-base-source'].textContent = base?.markdown ?? '';
+  ui['ai-draft-base-title'].textContent = base?.title ? '수정 기준 · ' + base.title : '이전 정책';
+  setInlinePolicy('ai-draft-base-source', base?.markdown);
   const before = new Set(base?.markdown.split(/\r?\n/).map(line => line.trim().replace(/^-\s+/, '')) ?? []);
-  ui['ai-draft-diff'].textContent = draft?.source.split('\n').map(line => line.trim())
-    .filter(line => /^(조건|만일|그러면|그리고) /.test(line) && !before.has(line))
-    .map(line => '+ ' + line).join('\n') || '검수 단계의 문구가 같습니다.';
+  const changes = draft?.source.split('\n').map(line => line.trim())
+    .filter(line => /^(조건|만일|그러면|그리고) /.test(line) && !before.has(line)) ?? [];
+  const changedSteps = document.createElement(changes.length ? 'ul' : 'p');
+  if (changes.length) for (const text of changes) {
+    const item = document.createElement('li');
+    item.textContent = text;
+    changedSteps.append(item);
+  }
+  else changedSteps.textContent = '바뀐 단계가 없습니다.';
+  ui['ai-draft-diff'].replaceChildren(changedSteps);
   for (const mode of ['changes', 'source', 'preview']) {
     ui['ai-show-' + mode].setAttribute('aria-pressed', String(mode === reviewMode));
   }
@@ -1623,18 +2343,18 @@ function renderComposer() {
   const failure = inspectionFailure?.frameId === frameId && inspectionFailure;
   const sourceFailed = failure?.digest === draft?.digest && failure?.revision === state.revision;
   ui['ai-draft-source'].hidden = !sourceSelected || sourceUnavailable;
+  if (reviewing && !ui['ai-draft-source'].hidden) setInlinePolicy('ai-draft-source', draftSource);
   ui['ai-source-feedback'].hidden = !reviewing || !sourceSelected || !sourceUnavailable;
   ui['ai-source-message'].textContent = sourceFailed ? failure.message
-    : busy ? 'Gherkin 원문을 불러오는 중입니다.' : '승인할 Gherkin 원문을 불러오세요.';
+    : busy ? '정책 내용을 불러오는 중입니다.' : '승인할 정책 내용을 불러오세요.';
   ui['retry-ai-source'].hidden = busy;
-  const canExpandSource = conversationActive() && reviewing && sourceSelected && !sourceUnavailable && ui['ai-draft-source'].textContent;
+  const canExpandSource = conversationActive() && reviewing && sourceSelected && !sourceUnavailable && draftSource;
   ui['ai-source-expand'].hidden = !canExpandSource;
-  if (!canExpandSource && workspace.hasAttribute('data-source-focus')) setSourceFocus(false);
   ui['ai-preview-actions'].hidden = reviewMode !== 'preview';
   const baseRule = policies.get(draft?.base?.id);
   const nearby = [frameId, ...chatReferences(frameId)];
   const baseScenario = baseRule?.scenarios.find(candidate => nearby.includes(candidate.frameId)) ?? baseRule?.scenarios[0];
-  ui['ai-run-base'].hidden = !baseScenario;
+  ui['ai-run-base'].hidden = !baseScenario || conversationLibrary;
   ui['ai-run-base'].dataset.scenario = baseScenario?.id ?? '';
   ui['ai-run-base'].dataset.frameId = baseScenario?.frameId ?? '';
   ui['ai-revise'].disabled = busy || !frame;
@@ -1642,9 +2362,11 @@ function renderComposer() {
   ui['ai-send-development-request'].disabled = busy;
   ui['ai-approve'].hidden = !valid || confirmed;
   ui['ai-approve'].disabled = busy || !inspected;
+  ui['ai-send-development-request'].hidden = !confirmed;
+  ui['ai-send-development-request'].disabled = busy;
   ui['ai-approval-hint'].hidden = !valid || confirmed || Boolean(inspected);
   ui['ai-approval-hint'].textContent = sourceFailed
-    ? '원문을 다시 불러온 뒤 승인하세요.' : '승인하려면 Gherkin 원문을 먼저 여세요.';
+    ? '정책을 다시 연 뒤 승인하세요.' : '승인하려면 정책 내용을 먼저 여세요.';
   const revisionBase = chatBase(frameId);
   ui['revision-base'].hidden = Boolean(screenEditing) || !revisionBase;
   ui['revision-base-name'].textContent = revisionBase?.title ?? '';
@@ -1658,12 +2380,6 @@ function setDraftReview(open) {
   renderComposer();
   if (open) ui['ai-draft-title'].focus({ preventScroll: true });
   else restoreHistoryPosition();
-}
-
-function setSourceFocus(expanded) {
-  workspace.toggleAttribute('data-source-focus', expanded);
-  ui['ai-source-expand'].setAttribute('aria-expanded', String(expanded));
-  ui['ai-source-expand'].textContent = expanded ? '캔버스와 함께 보기' : '원문 확대';
 }
 
 function activePolicy(id) {
@@ -1708,19 +2424,37 @@ function policySummary(policy) {
   return policy?.markdown.split(/\r?\n/).find(line => line.trim() && !/^[#`@-]/.test(line)) || '';
 }
 
+function readingPolicy() {
+  const id = policyTarget();
+  return policyId === 'workspace:approved' ? activePolicy(id) : framePolicies(id).find(policy => policy.id === policyId);
+}
+
 function setPolicy(id) {
-  if (policyId !== id) ui['policy-raw'].open = true;
   policyId = id;
-  const policy = framePolicies(policyTarget()).find(value => value.id === id) ??
-    (id === 'workspace:approved' ? activePolicy(policyTarget()) : undefined);
+  const policy = readingPolicy();
+  const approvedPolicy = id === 'workspace:approved';
+  const record = work();
+  const verified = approvedPolicy && approved() && record.review?.digest === record.draft?.digest;
   ui['policy-read'].hidden = !policy;
+  ui['policy-doc-status'].textContent = verified ? '승인 · 검수 통과' : approvedPolicy ? '승인된 정책' : '연결된 정책';
+  ui['policy-doc-status'].toggleAttribute('data-approved', approvedPolicy);
   ui['policy-doc-title'].textContent = policy?.title || '';
-  ui['policy-doc'].textContent = policy?.markdown || '';
-  ui['policy-raw-title'].textContent = 'Gherkin 원문';
   ui['policy-doc-source'].hidden = !policy?.source;
   ui['policy-doc-source'].textContent = policy?.source ?? '';
+  const decision = approvedPolicy && (approved() ? record.approved : record.active?.approved);
+  ui['policy-approval-info'].hidden = !decision;
+  ui['policy-approved-version'].textContent = decision?.digest ?? '';
+  ui['policy-approved-at'].dateTime = decision?.at ?? '';
+  ui['policy-approved-at'].textContent = decision ? formatReviewTime(decision.at) : '';
   ui['revise-policy'].disabled = !policy || busy;
+  ui['send-development-request'].hidden = !approvedPolicy || !approved();
+  ui['send-development-request'].disabled = busy;
   const scenarios = policy?.scenarios ?? [];
+  const scenarioTitles = Array.from((policy?.markdown ?? '').matchAll(/^[ \t]*(?:시나리오(?: 개요)?|예|Scenario(?: Outline| Template)?|Example):[ \t]*(.+)$/gm), match => match[1].trim());
+  const [firstTitle] = scenarioTitles;
+  const summary = ui['policy-scenario-summary'];
+  summary.hidden = !firstTitle || Boolean(scenarios.length);
+  summary.textContent = firstTitle ? '시나리오 · ' + firstTitle + (scenarioTitles.length > 1 ? ' 외 ' + (scenarioTitles.length - 1) + '개' : '') : '';
   ui['policy-scenarios'].hidden = !scenarios.length;
   ui['policy-scenarios'].replaceChildren(...scenarios.map(scenario => {
     const action = document.createElement('button');
@@ -1738,7 +2472,7 @@ function setPolicy(id) {
   for (const choice of ui['linked-policies'].querySelectorAll('button')) {
     choice.setAttribute('aria-pressed', String(choice.dataset.policyId === id));
   }
-  syncSource();
+  syncPolicyDraft();
 }
 
 function renderCandidates() {
@@ -1770,7 +2504,7 @@ function renderCandidates() {
   ui['candidate-detail'].hidden = !policy || attached.has(candidateId);
   ui['candidate-title'].textContent = policy?.title ?? '';
   ui['candidate-intro'].textContent = policySummary(policy);
-  ui['candidate-source'].textContent = policy?.markdown ?? '';
+  setInlinePolicy('candidate-source', policy?.markdown);
   ui['link-existing'].disabled = busy || !policy || !targetId;
 }
 
@@ -1781,33 +2515,68 @@ function fillPolicyEditor(input) {
 function renderProposals(id) {
   const items = proposals.filter(item => item.frameId === id);
   ui.proposals.hidden = !items.length;
-  ui['proposal-list'].replaceChildren(...items.map(item => {
-    const row = document.createElement('div');
-    const title = document.createElement('strong');
-    title.textContent = '검토 초안 · ' + item.input.title;
-    const meta = document.createElement('p');
-    meta.className = 'screen-notes';
-    meta.textContent = '리비전 ' + item.source.commit.slice(0, 8) + (item.source.captureSha256 ? ' · 캡처 ' + item.source.captureSha256.slice(0, 8) : '') +
-      ' · 근거 ' + item.evidence.map(entry => entry.path).join(', ');
+  const savedDraft = Boolean(work(id).draft);
+  ui['proposal-count'].textContent = items.length.toLocaleString('ko-KR') + '개';
+  ui['proposal-guidance'].textContent = savedDraft ? '저장된 정책이 있어 검토 초안은 읽기 전용입니다.' :
+    '초안을 편집기로 가져와 검토할 수 있습니다.';
+  const list = ui['proposal-list'];
+  const expanded = new Set(Array.from(list.querySelectorAll('details[open]'), details => details.dataset.proposalId));
+  const focused = list.contains(document.activeElement) ? document.activeElement.closest('details')?.dataset.proposalId : undefined;
+  let focusTarget;
+  list.replaceChildren(...items.map(item => {
+    const row = document.createElement('li');
+    const details = document.createElement('details');
+    details.dataset.proposalId = item.id;
+    details.open = expanded.has(item.id);
+    const title = document.createElement('summary');
+    title.textContent = item.input.scenario;
+    const content = document.createElement('div');
+    content.className = 'proposal-content';
+    const steps = document.createElement('dl');
+    steps.className = 'proposal-steps';
+    for (const [key, label] of [['given', '조건'], ['when', '만일'], ['then', '그러면']]) {
+      const step = document.createElement('div');
+      const term = document.createElement('dt');
+      const description = document.createElement('dd');
+      term.textContent = label;
+      description.textContent = item.input[key];
+      step.append(term, description);
+      steps.append(step);
+    }
+    const evidence = document.createElement('p');
+    evidence.className = 'screen-notes proposal-evidence';
+    const revision = ['화면 버전 ' + item.source.commit.slice(0, 8)];
+    if (item.source.captureSha256) revision.push('캡처 번호 ' + item.source.captureSha256.slice(0, 8));
+    if (item.evidence.length) revision.push('근거 ' + item.evidence.map(entry => entry.path).join(', '));
+    evidence.textContent = revision.join(' · ');
     const button = document.createElement('button');
     button.type = 'button';
+    button.className = 'secondary';
     button.textContent = '편집기로 가져오기';
-    button.disabled = busy || Boolean(work(id).draft) || editingFrame === id;
-    button.title = button.disabled ? '이 화면에 진행 중인 초안이 있어 가져오지 않습니다.' : '';
+    button.hidden = savedDraft;
+    button.disabled = busy || editingFrame === id;
     button.addEventListener('click', () => {
-      if (work(id).draft || editingFrame === id) return;
+      if (busy || work(id).draft || editingFrame === id) return;
       fillPolicyEditor(item.input);
+      newPolicyFrame = undefined;
       editingFrame = id;
       openTab('policy');
-      renderWork();
+      ui['policy-editor'].elements.namedItem('scenario').focus();
     });
-    row.append(title, meta, button);
+    if (item.id === focused) focusTarget = title;
+    content.append(steps, evidence, button);
+    details.append(title, content);
+    row.append(details);
     return row;
   }));
+  focusTarget?.focus({ preventScroll: true });
 }
 
 function renderPolicy() {
   const id = selected;
+  const origin = work(id).sourcePolicy;
+  ui['origin-policy-card'].hidden = !origin;
+  ui['origin-policy-version'].textContent = origin ? origin.title + ' · ' + origin.digest.slice(0, 12) : '';
   const entry = workflowForScreen(id);
   ui['workflow-policy-chat'].hidden = !entry;
   if (entry) ui['workflow-policy-chat'].href = workflowConversationLink(entry);
@@ -1860,7 +2629,7 @@ function renderPm() {
     sent: '말풍선이 표시됐습니다. 답변을 기다립니다.',
     answered: '이 합성 대화에서 표시 순서를 확인했습니다.',
     missing: '이 실행에서 같은 대화의 답변을 확인하지 못했습니다.',
-    unavailable: '현재 화면 빌드에서 시나리오를 열지 못했습니다.',
+    unavailable: '현재 화면 버전에서 시나리오를 열지 못했습니다.',
   }[step] ?? '';
   const messageShown = ['sent', 'answered', 'missing'].includes(step);
   ui['pm-message-step'].textContent = messageShown ? '표시 확인' : '대기';
@@ -1899,7 +2668,7 @@ function renderPrototype() {
   ui['policy-prototype'].hidden = !registered;
   ui['review-prototype-label'].textContent = registered?.label ?? '';
   ui['review-prototype-status'].textContent = approved(selected) ? '승인된 정책과 일치' : '현재 초안과 일치';
-  ui['review-prototype-detail'].textContent = registered ? 'Gherkin 지문 ' + registered.digest.slice(0, 8) + ' · ' + new URL(registered.url).origin : '';
+  ui['review-prototype-detail'].textContent = registered ? '정책 버전 ' + registered.digest.slice(0, 8) + ' · ' + new URL(registered.url).origin : '';
   ui['open-review-prototype'].disabled = !registered;
   ui['approved-prototype'].hidden = !approvedRun;
   ui['design-prototype'].hidden = !hasDesign;
@@ -1946,7 +2715,7 @@ function renderFrame() {
   if (!frame) return;
   updatePanelHeading();
   ui['screen-notes'].textContent = frame.notes;
-  ui['screen-size'].textContent = frame.gap ? '캡처 공백 · ' + frame.gap : frame.width + ' × ' + frame.height;
+  ui['screen-size'].textContent = frame.gap ? '화면 캡처 없음 · ' + frame.gap : frame.width + ' × ' + frame.height;
   ui['screen-version'].textContent = (frame.commit || project.commit).slice(0, 9);
   ui['screen-design-system'].textContent = projectDesign ? projectDesign.label + ' · ' + projectDesign.version : '연결된 디자인 시스템 없음';
   const designFrames = (frame.designRefs ?? []).map(id => frames.get(id)).filter(Boolean);
@@ -1965,6 +2734,7 @@ function renderFrame() {
 }
 
 function renderWork() {
+  renderCreationControls();
   const id = policyTarget();
   const frame = frames.get(id);
   const record = work();
@@ -1990,7 +2760,7 @@ function renderWork() {
   ui['edit-screen'].textContent = html ? '섹션 수정' : 'AI로 화면 수정';
   ui['edit-screen'].disabled = busy;
   ui['edit-screen'].setAttribute('aria-pressed', String(Boolean(screenEditing)));
-  ui['no-linked-policy'].hidden = Boolean(framePolicies(id).length || activePolicy(id) || editing);
+  ui['no-linked-policy'].hidden = Boolean(framePolicies(id).length || activePolicy(id) || record.sourcePolicy || editing);
   ui['policy-editor'].hidden = !editing;
   ui['save-policy-draft'].disabled = busy;
   ui['edit-policy-draft'].hidden = !draft?.input || confirmed || editing;
@@ -2001,21 +2771,21 @@ function renderWork() {
   renderPrototype();
   renderComposer();
   renderWorkflowDialog();
-  ui['draft-content'].hidden = !draft || editing;
-  sourceBaseHidden = !inspected && !confirmed && valid;
-  ui.source.textContent = inspected?.source ?? (confirmed || !valid ? draft?.source ?? '' : '');
-  syncSource();
+  syncPolicyDraft();
   ui['read-draft'].hidden = !valid || confirmed || Boolean(inspected);
   ui['read-draft'].disabled = busy;
-  ui['policy-status'].textContent = tested ? '검수 통과' : confirmed ? '승인됨' : valid ? '초안' : '제품 버전 변경';
+  ui['draft-policy-title'].textContent = draft?.title ?? '';
+  ui['policy-status'].textContent = tested ? '검수 통과' : confirmed ? '승인된 정책' : valid ? '승인 대기' : '화면 버전 변경';
+  ui['policy-status'].toggleAttribute('data-approved', confirmed);
   ui.previous.hidden = !record.previous;
-  ui['previous-source'].textContent = record.previous || '';
+  setInlinePolicy('previous-source', record.previous);
   ui['review-note'].textContent = changedReviewLink(id) ? '검수 링크의 초안이 바뀌었습니다. 새 검수 링크를 열어 주세요.' :
     tested ? '같은 대화의 질문과 최종 답변을 확인했습니다.' :
-    draft && !valid ? '화면 빌드가 변경됐습니다. 현재 정책을 다시 검토해 주세요.' : '';
+    draft && !valid ? '화면 버전가 변경됐습니다. 현재 정책을 다시 검토해 주세요.' : '';
   const historyLink = ui['review-history'];
   historyLink.hidden = !(record.approved || record.active?.approved || record.approvalHistory?.length);
   historyLink.href = '/p/' + (projectPath.split('/')[2] || 'unad-agent') + '/settings#project-approvals';
+  ui['policy-records'].hidden = historyLink.hidden && !confirmed && !record.previous;
   ui.approve.hidden = !valid || confirmed || editing;
   ui.approve.disabled = busy || !inspected || changedReviewLink(id);
   ui['send-development-request'].hidden = !confirmed;
@@ -2030,7 +2800,7 @@ function renderWork() {
   if (frames.get(selected)?.component) specifications.set('제품 컴포넌트', frames.get(selected).component);
   if (draft?.manifest?.token) {
     if (![...specifications.values()].includes(draft.manifest.component)) specifications.set('공용 컴포넌트', draft.manifest.component);
-    specifications.set('디자인 토큰', draft.manifest.token);
+    specifications.set('디자인 기준', draft.manifest.token);
   }
   ui.components.hidden = !specifications.size;
   for (const [label, value] of specifications) {
@@ -2051,6 +2821,7 @@ function renderWork() {
 async function perform(text, action) {
   if (busy) return;
   busy = true;
+  if (conversationLibrary) ui['conversation-library-new'].disabled = true;
   notice(text, false, true);
   renderWork();
   try { await action(); }
@@ -2059,6 +2830,10 @@ async function perform(text, action) {
     busy = false;
     renderWork();
     if (ui['conversation-list'].matches(':popover-open')) renderConversationList();
+    if (conversationLibrary) {
+      renderConversationLibraryDetail();
+      renderConversationLibrary();
+    }
     recordReview();
   }
 }
@@ -2079,8 +2854,8 @@ async function loadModels(refresh = false) {
   try {
     const data = await request('/api/models' + (refresh ? '?refresh=1' : ''));
     const statuses = {
-      ready: 'Codex 연결됨', 'signed-out': 'Codex 로그인 필요', 'not-installed': 'Codex 설치 필요',
-      'unsupported-account': 'ChatGPT 구독 로그인 필요', empty: '모델 없음', unavailable: 'Codex 연결 확인 필요',
+      ready: 'AI 연결됨', 'signed-out': 'Codex 로그인 필요', 'not-installed': 'Codex 설치 필요',
+      'unsupported-account': 'ChatGPT 구독 로그인 필요', empty: '사용할 AI 모델 없음', unavailable: 'AI 연결 확인 필요',
     };
     ready = data.status === 'ready' && data.models.length > 0;
     const prior = localStorage.getItem('policy-canvas.model');
@@ -2171,6 +2946,7 @@ function openEditor() {
   if (editingFrame !== frame.id) {
     const input = work().draft?.input ?? { title: frame.title };
     fillPolicyEditor(input);
+    newPolicyFrame = undefined;
     editingFrame = frame.id;
   }
   openTab('policy');
@@ -2322,18 +3098,26 @@ ui['clear-base'].addEventListener('click', () => {
 });
 ui['cancel-policy-editor'].addEventListener('click', () => {
   editingFrame = undefined;
+  newPolicyFrame = undefined;
   renderWork();
 });
+function policyInput(form) {
+  return Object.fromEntries(Array.from(new FormData(form), ([name, value]) => [name, singleLine(value)]));
+}
 ui['policy-editor'].addEventListener('submit', event => {
   event.preventDefault();
   const frameId = policyTarget();
   if (editingFrame !== frameId) return;
-  const input = Object.fromEntries(Array.from(new FormData(event.currentTarget), ([name, value]) =>
-    [name, value.replace(/\s*[\r\n]+\s*/g, ' ')]));
-  void perform('Gherkin 초안을 저장하고 있습니다.', async () => {
-    state = await request('/api/draft', { frameId, input });
-    if (editingFrame === frameId) editingFrame = undefined;
-    notice('이 화면의 Gherkin 초안을 저장했습니다.');
+  const createOnly = newPolicyFrame === frameId;
+  const input = policyInput(event.currentTarget);
+  void perform('정책 초안을 저장하고 있습니다.', async () => {
+    state = await request('/api/draft', { frameId, input, ...(createOnly && { createOnly }) });
+    if (editingFrame === frameId) editingFrame = newPolicyFrame = undefined;
+    if (createOnly && work(frameId).draft?.digest) {
+      location.assign(projectUrl('/?' + new URLSearchParams({ screen: frameId, panel: 'policy', draft: work(frameId).draft.digest })));
+      return;
+    }
+    notice('이 화면의 정책 초안을 저장했습니다.');
   });
 });
 ui['write-with-ai'].addEventListener('click', () => {
@@ -2361,7 +3145,7 @@ function runExample(scenario, id = selected) {
   if (!scenario || busy) return;
   freeUpCanvas();
   boardAction('workspace:example', { id, scenario });
-  notice('선택한 프레임에서 프로토타입을 엽니다.');
+  notice('선택한 화면에서 프로토타입을 엽니다.');
 }
 ui['run-example'].addEventListener('click', () => runExample(ui.scenario.value));
 ui['close-example'].addEventListener('click', () => boardAction('workspace:example-close', { id: selected }));
@@ -2515,7 +3299,7 @@ ui['close-ai-draft'].addEventListener('click', () => {
   setDraftReview(false);
   ui['open-ai-draft'].focus({ preventScroll: true });
 });
-function inspectDraft(frameId, inReview = false) {
+function inspectDraft(frameId, inReview = false, documentTrigger) {
   const { draft } = work(frameId);
   if (busy || !draft || !currentDraft(frameId) || approved(frameId) || inspectionFor(frameId)) return;
   const revision = state.revision;
@@ -2524,27 +3308,170 @@ function inspectDraft(frameId, inReview = false) {
     try {
       const viewed = await request('/api/inspect-draft', { frameId, digest: draft.digest });
       inspection = { ...viewed, frameId, revision, digest: draft.digest };
+      if (documentTrigger && tab === 'policy' && policyTarget() === frameId) {
+        openPolicyDocument(draft.title, viewed.source, documentTrigger);
+      }
     } catch (error) {
       if (!inReview) throw error;
-      const message = error instanceof TypeError ? '연결을 확인한 뒤 원문을 다시 불러오세요.' : error.message;
+      const message = error instanceof TypeError ? '연결을 확인한 뒤 정책을 다시 열어 주세요.' : error.message;
       inspectionFailure = { frameId, revision, digest: draft.digest, message };
     }
   });
 }
-ui['read-draft'].addEventListener('click', () => inspectDraft(policyTarget()));
+ui['read-draft'].addEventListener('click', () => inspectDraft(policyTarget(), false, ui['open-draft-policy-document']));
+ui['open-draft-policy-document'].addEventListener('click', event => {
+  openPolicyDocument(work().draft?.title, viewableDraftSource(), event.currentTarget);
+});
+ui['open-linked-policy-document'].addEventListener('click', event => {
+  const policy = readingPolicy();
+  if (policy) openPolicyDocument(policy.title, policy.markdown, event.currentTarget);
+});
+ui['open-origin-policy'].addEventListener('click', event => {
+  const origin = work(policyTarget()).sourcePolicy;
+  if (origin) openPolicyDocument(origin.title, origin.source, event.currentTarget);
+});
+const implementationDialog = ui['implementation-dialog'];
+let implementationRequest;
+
+function renderImplementation(entry, context) {
+  const article = document.createElement('article');
+  article.className = 'implementation-scenario';
+  const title = document.createElement('h3');
+  title.textContent = entry.scenario;
+  const status = document.createElement('p');
+  status.className = 'screen-notes';
+  const labels = { passed: '연결된 테스트 통과', failed: '연결된 테스트 실패',
+    unavailable: '구현 파일이나 테스트를 찾을 수 없음', unverified: '현재 코드의 테스트 결과 없음' };
+  status.textContent = labels[entry.status] + (entry.checkedAt ? ' · ' + formatReviewTime(entry.checkedAt) : '');
+  if (entry.status === 'passed' || entry.status === 'failed') status.dataset.result = entry.status;
+  const policyFile = document.createElement('p');
+  policyFile.className = 'screen-notes';
+  policyFile.textContent = '정책 파일 · ' + entry.policyFile;
+  article.append(title);
+  if (entry.checks.length || !entry.cucumber || entry.status === 'unavailable') article.append(status);
+  article.append(policyFile);
+  for (const ref of entry.implementation) {
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    const path = document.createElement('code');
+    path.textContent = ref.path + ':' + ref.line;
+    summary.append(path);
+    if (ref.description) summary.append(' · ' + ref.description);
+    const pre = document.createElement('pre');
+    pre.tabIndex = 0;
+    const code = document.createElement('code');
+    code.textContent = ref.excerpt;
+    pre.append(code);
+    details.append(summary, pre);
+    article.append(details);
+    if (ref.change) {
+      const diff = document.createElement('details');
+      const diffLabel = document.createElement('summary');
+      diffLabel.textContent = (ref.change.kind === 'added' ? '추가된 파일 · ' : '코드 변경분 · ') + ref.path;
+      const content = document.createElement('pre');
+      content.tabIndex = 0;
+      content.textContent = ref.change.diff + (ref.change.truncated ? '\n… 나머지 변경은 저장소에서 확인할 수 있습니다.' : '');
+      diff.append(diffLabel, content);
+      article.append(diff);
+    }
+  }
+  if (entry.checks.length) {
+    const checks = document.createElement('ul');
+    checks.className = 'implementation-checks';
+    checks.setAttribute('aria-label', '연결된 테스트');
+    for (const check of entry.checks) {
+      const item = document.createElement('li');
+      item.textContent = check.path + ' · ' + check.test;
+      checks.append(item);
+    }
+    article.append(checks);
+  }
+  if (entry.cucumber) {
+    const line = document.createElement('div');
+    line.className = 'implementation-cucumber';
+    const result = document.createElement('p');
+    result.className = 'screen-notes';
+    result.setAttribute('role', 'status');
+    const previous = entry.cucumber.result;
+    result.textContent = entry.cucumber.blocked ? '개발 완료 대기'
+      : previous
+      ? 'Cucumber ' + (previous.status === 'passed' ? '통과' : '실패') + ' · ' + previous.cases + '개 사례 · ' +
+        (previous.outcomes.PASSED ?? 0) + '개 단계 통과 · ' + formatReviewTime(previous.checkedAt)
+      : entry.cucumber.completedAt ? '개발 완료 · Cucumber 테스트 실행 가능' : '현재 코드의 Cucumber 결과 없음';
+    if (previous) result.dataset.result = previous.status;
+    line.append(result);
+    if (entry.cucumber.runnable) {
+      const run = document.createElement('button');
+      run.type = 'button';
+      run.className = 'secondary';
+      run.textContent = 'Cucumber 테스트 실행';
+      if (implementationRequest?.signal === context.signal) run.disabled = Boolean(context.running);
+      run.addEventListener('click', async () => {
+        if (context.running) return;
+        context.running = true;
+        run.disabled = true;
+        result.textContent = 'Cucumber 테스트를 실행하고 있습니다.';
+        try {
+          const { evidence } = await request('/api/policy-implementation/run',
+            { ...context.target, scenario: entry.scenario }, context.signal);
+          if (context.signal.aborted) return;
+          const updated = evidence.find(item => item.scenario === entry.scenario);
+          context.running = false;
+          const rendered = renderImplementation(updated ?? entry, context);
+          article.replaceWith(rendered);
+          rendered.querySelector('.implementation-cucumber button')?.focus();
+        } catch (error) {
+          if (!context.signal.aborted) result.textContent = error.message;
+        } finally {
+          context.running = false;
+          run.disabled = false;
+        }
+      });
+      line.append(run);
+    }
+    article.append(line);
+  }
+  return article;
+}
+
+async function openImplementation(frameId, selectedPolicy, digest) {
+  if (!frameId || implementationDialog.open) return;
+  const controller = new AbortController();
+  implementationRequest = controller;
+  const status = ui['implementation-status'];
+  ui['implementation-title'].textContent = '구현 코드';
+  ui['implementation-evidence'].replaceChildren();
+  status.textContent = '연결된 구현과 테스트를 불러오고 있습니다.';
+  implementationDialog.showModal();
+  try {
+    const context = { target: { frameId, policyId: selectedPolicy, digest }, signal: controller.signal, running: false };
+    const { title, evidence, needsCompletion } = await request('/api/policy-implementation', context.target, controller.signal);
+    if (controller.signal.aborted) return;
+    ui['implementation-title'].textContent = title;
+    status.textContent = evidence.length ? '이 정책 버전에 연결된 제품 코드와 테스트입니다.'
+      : needsCompletion ? '개발 완료 대기 · 제품 코드와 테스트가 연결되면 개발자가 완료를 기록합니다.'
+        : '이 정책 버전에 연결된 제품 코드가 없습니다.';
+    ui['implementation-evidence'].replaceChildren(...evidence.map(entry => renderImplementation(entry, context)));
+  } catch (error) {
+    if (!controller.signal.aborted) status.textContent = error.message;
+  }
+}
+
+ui['open-linked-implementation'].addEventListener('click', () => {
+  const frameId = policyTarget();
+  const record = work(frameId);
+  const accepted = approved(frameId) ? record.draft : record.active?.draft;
+  void openImplementation(frameId, policyId, accepted?.digest);
+});
+ui['open-draft-implementation'].addEventListener('click', () => {
+  const frameId = policyTarget();
+  void openImplementation(frameId, 'workspace:draft', work(frameId).draft?.digest);
+});
+ui['close-implementation'].addEventListener('click', () => implementationDialog.close());
+implementationDialog.addEventListener('close', () => { implementationRequest?.abort(); });
 ui['retry-ai-source'].addEventListener('click', () => inspectDraft(dialogueTarget(), true));
-ui['ai-source-expand'].addEventListener('click', () => {
-  if (portraitTouch.matches) setSourceFocus(!workspace.hasAttribute('data-source-focus'));
-});
-portraitTouch.addEventListener('change', () => {
-  if (portraitTouch.matches || !workspace.hasAttribute('data-source-focus')) return;
-  setSourceFocus(false);
-  ui['ai-show-source'].focus({ preventScroll: true });
-});
-addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || !workspace.hasAttribute('data-source-focus')) return;
-  setSourceFocus(false);
-  ui['ai-source-expand'].focus({ preventScroll: true });
+ui['ai-source-expand'].addEventListener('click', event => {
+  openPolicyDocument(ui['ai-draft-title'].textContent, viewableDraftSource(dialogueTarget()), event.currentTarget);
 });
 for (const mode of ['changes', 'source', 'preview']) {
   ui['ai-show-' + mode].addEventListener('click', () => {
@@ -2554,7 +3481,10 @@ for (const mode of ['changes', 'source', 'preview']) {
     if (mode === 'source') inspectDraft(dialogueTarget(), true);
   });
 }
-ui['ai-focus-target'].addEventListener('click', () => boardAction('workspace:show-screen', { id: dialogueTarget() }));
+ui['ai-focus-target'].addEventListener('click', () => {
+  if (conversationLibrary) location.assign(projectUrl('/?' + new URLSearchParams({ screen: dialogueTarget() })));
+  else boardAction('workspace:show-screen', { id: dialogueTarget() });
+});
 ui['ai-run-base'].addEventListener('click', () => {
   const { scenario, frameId } = ui['ai-run-base'].dataset;
   runExample(scenario, frameId);
@@ -2575,7 +3505,7 @@ function approveDraft(frameId) {
   if (!digest || !viewed || changedReviewLink(frameId)) return;
   void perform('선택한 화면의 정책을 승인하고 있습니다.', async () => {
     state = await request('/api/approve', { digest, frameId, inspection: viewed.inspection });
-    notice('이 화면에 승인한 Gherkin을 연결했습니다.');
+    notice('이 화면에 승인한 정책을 연결했습니다.');
   });
 }
 
@@ -2584,20 +3514,20 @@ ui['ai-approve'].addEventListener('click', () => approveDraft(dialogueTarget()))
 
 const developmentOutbox = ui['development-outbox'];
 const developmentStatuses = {
-  sent: '전송됨', queued: 'Codex 알림 전송', awaiting: '개발 승인 대기',
+  draft: '전송 전', sent: '전송됨', queued: 'Codex 알림 전송', awaiting: '개발 승인 대기',
   approved: '개발 승인', declined: '반려', stale: '새 버전 필요',
 };
 let outboxRefresh;
 let outboxSession;
 async function refreshDevelopmentOutbox(session) {
   const list = ui['development-outbox-list'];
-  const reading = () => list.contains(document.activeElement);
+  const reading = () => list.querySelector(':scope > li > details[open]') || list.contains(document.activeElement);
   try {
     if (reading()) return;
     const { requests } = await request('/api/development-outbox');
     if (outboxSession !== session || !developmentOutbox.open) return;
     if (reading()) return;
-    ui['development-outbox-status'].textContent = requests.length ? '' : '보낸 개발지시서가 없습니다.';
+    ui['development-outbox-status'].textContent = requests.length ? '' : '저장하거나 보낸 개발 요청이 없습니다.';
     ui['development-outbox-status'].hidden = Boolean(requests.length);
     ui['development-outbox-list'].replaceChildren(...requests.map(item => {
       const row = document.createElement('li');
@@ -2612,6 +3542,44 @@ async function refreshDevelopmentOutbox(session) {
       status.className = 'badge';
       status.textContent = developmentStatuses[item.status] ?? item.status;
       row.append(detail, status);
+      if (item.change) {
+        const panel = document.createElement('details');
+        panel.className = 'screen-change-outbox';
+        const summary = document.createElement('summary');
+        summary.textContent = '개발 작업 범위 보기';
+        const description = document.createElement('p');
+        description.className = 'screen-notes';
+        description.textContent = item.change.description;
+        const scope = document.createElement('div');
+        renderChangeScope(scope, item.change);
+        panel.append(summary, description, scope);
+        if (item.status === 'draft') {
+          const send = document.createElement('button');
+          send.type = 'button';
+          send.className = 'primary';
+          send.textContent = '개발 요청 보내기';
+          const feedback = document.createElement('p');
+          feedback.setAttribute('role', 'status');
+          feedback.className = 'screen-notes';
+          send.addEventListener('click', async () => {
+            send.disabled = true;
+            feedback.textContent = '개발 요청을 보내는 중입니다.';
+            try {
+              const result = await request('/api/screen-change-request-send', { requestId: item.id, version: item.version });
+              state = result.state;
+              send.hidden = true;
+              status.textContent = developmentStatuses.sent;
+              feedback.textContent = '개발 요청을 수신함에 보냈습니다.';
+              summary.focus();
+            } catch (error) {
+              feedback.textContent = error.message;
+              send.disabled = false;
+            }
+          });
+          panel.append(send, feedback);
+        }
+        row.append(panel);
+      }
       return row;
     }));
   } catch (error) {
@@ -2636,7 +3604,8 @@ ui['close-development-outbox'].addEventListener('click', () => developmentOutbox
 developmentOutbox.addEventListener('close', () => {
   clearTimeout(outboxRefresh);
   outboxSession = undefined;
-  ui['open-development-outbox'].focus({ preventScroll: true });
+  const outboxTrigger = ui['open-development-outbox'];
+  (outboxTrigger.checkVisibility() ? outboxTrigger : ui['project-menu-toggle']).focus({ preventScroll: true });
 });
 
 const developmentDialog = ui['development-request-dialog'];
@@ -2721,14 +3690,14 @@ ui['development-request-send'].addEventListener('click', async () => {
     ui['development-request-close'].disabled = false;
   }
 });
-ui['development-request-copy'].addEventListener('click', async () => {
+ui['development-request-copy'].addEventListener('click', async event => {
   const session = developmentRequestSession;
   if (!session?.receipt) return;
   const prompt = 'Policy Canvas의 ' + session.projectId + ' 프로젝트에서 개발지시서 ' + session.receipt.id +
     (session.codexEnabled ? '의 개발 승인을 policy_canvas_confirm_development_request 도구로 요청해 주세요.' :
       '를 열고, 승인 정책과 화면 버전을 확인해 주세요.');
   try {
-    await navigator.clipboard.writeText(prompt);
+    await copyText(prompt, event.currentTarget);
     if (developmentRequestSession === session) developmentStatus('에이전트에 붙여넣을 문구를 복사했습니다.');
   } catch {
     if (developmentRequestSession === session) developmentStatus('문구를 복사하지 못했습니다. 개발지시서 ID를 복사해 주세요.', true);
@@ -2788,7 +3757,7 @@ function loadHandoffPreview(session) {
       ui['handoff-review-note'].textContent = preview.review
         ? [formatReviewTime(preview.review.at), preview.review.observed].filter(Boolean).join(' · ') : '기록 없음';
       ui['handoff-policy-title'].textContent = preview.title ?? '';
-      ui['handoff-gherkin'].textContent = preview.gherkin ?? '';
+      setInlinePolicy('handoff-gherkin', preview.gherkin);
       ui['handoff-file-count'].textContent = preview.files?.length ? String(preview.files.length) + '개' : '';
       ui['handoff-files'].replaceChildren(...(preview.files ?? []).map(file => {
         const item = document.createElement('li');
@@ -2912,7 +3881,8 @@ ui['handoff-dialog'].addEventListener('close', () => {
   const trigger = handoffSession?.trigger;
   handoffSession = undefined;
   for (const id of ['handoff-repository', 'handoff-screen', 'handoff-build', 'handoff-design', 'handoff-review-note',
-    'handoff-policy-title', 'handoff-gherkin', 'handoff-file-count']) ui[id].textContent = '';
+    'handoff-policy-title', 'handoff-file-count']) ui[id].textContent = '';
+  setInlinePolicy('handoff-gherkin');
   ui['handoff-files'].replaceChildren();
   ui['handoff-result'].replaceChildren();
   ui['handoff-result'].hidden = true;
@@ -2936,13 +3906,13 @@ ui['handoff-review-open'].addEventListener('click', () => {
   const digest = record.draft?.digest;
   if (busy || !digest || !approved(frameId)) return;
   const session = handoffReviewSession = { frameId, digest, sending: false, trigger: ui['handoff-review-open'] };
-  ui['handoff-review-gherkin'].textContent = record.draft.source ?? '';
+  setInlinePolicy('handoff-review-gherkin', record.draft.source);
   ui['handoff-review-observed'].value = '';
   ui['handoff-review-frame'].hidden = true;
   ui['handoff-review-frame'].src = 'about:blank';
   ui['handoff-review-finish'].disabled = true;
   ui['handoff-review-cancel'].disabled = false;
-  handoffReviewStatus('검수 프레임을 준비하고 있습니다.');
+  handoffReviewStatus('검수할 화면을 준비하고 있습니다.');
   ui['handoff-review-dialog'].showModal();
   ui['handoff-review-observed'].focus({ preventScroll: true });
   void perform('', async () => {
@@ -2951,12 +3921,12 @@ ui['handoff-review-open'].addEventListener('click', () => {
       if (handoffReviewSession !== session) return;
       session.token = started.token;
       const source = reviewFrameSource(started.frame);
-      if (!source) return handoffReviewStatus('검수 프레임 경로를 확인하지 못했습니다.', true);
+      if (!source) return handoffReviewStatus('검수할 화면을 찾지 못했습니다.', true);
       ui['handoff-review-frame'].src = source;
       ui['handoff-review-frame'].hidden = false;
-      handoffReviewStatus('프레임에서 승인 정책의 동작을 확인한 뒤 관찰을 기록해 주세요.');
+      handoffReviewStatus('프로토타입의 동작을 확인하고 확인한 결과를 적어 주세요.');
     } catch (error) {
-      if (handoffReviewSession === session) handoffReviewStatus(error.message || '검수 프레임을 열지 못했습니다.', true);
+      if (handoffReviewSession === session) handoffReviewStatus(error.message || '검수할 화면을 열지 못했습니다.', true);
     }
   });
 });
@@ -3005,7 +3975,7 @@ ui['handoff-review-dialog'].addEventListener('close', () => {
   handoffReviewSession = undefined;
   ui['handoff-review-frame'].src = 'about:blank';
   ui['handoff-review-frame'].hidden = true;
-  ui['handoff-review-gherkin'].textContent = '';
+  setInlinePolicy('handoff-review-gherkin');
   ui['handoff-review-observed'].value = '';
   ui['handoff-review-finish'].disabled = true;
   ui['handoff-review-cancel'].disabled = false;
@@ -3019,7 +3989,7 @@ ui.review.addEventListener('click', () => {
     currentRun = await request('/api/run', { frameId });
     setProperties(false);
     boardAction('workspace:run', { run: currentRun, sample: work(frameId).draft.manifest.sample });
-    notice('프레임에서 검수 문장을 보내고 응답을 완료해 주세요.');
+    notice('프로토타입에 확인용 메시지를 보내고 응답이 끝날 때까지 기다려 주세요.');
   });
 });
 
@@ -3027,20 +3997,26 @@ function recordReview() {
   if (busy || !reportedPass || reportedPass !== currentRun?.token) return;
   const { token, frameId } = currentRun;
   reportedPass = undefined;
-  void perform('프레임의 검수 결과를 저장하고 있습니다.', async () => {
+  void perform('검수 결과를 저장하고 있습니다.', async () => {
     state = await request('/api/review', { token, frameId });
-    notice('프레임 검수 통과. 정책과 검수 결과를 저장했습니다.');
+    notice('검수를 통과했습니다. 정책과 결과를 저장했습니다.');
   });
 }
 
 function loadComposer() {
   ui.message.value = messageDrafts.get(conversationKey()) ?? '';
-  messageGuide = screenEditing ? designPropertyLabel(screenEditing.editor.property) + ' 변경을 설명해 주세요.' : defaultMessageGuide;
+  messageGuide = screenEditing ? designPropertyLabel(screenEditing.editor.property) + ' 변경을 설명해 주세요.' :
+    isProjectPolicyConversation(currentConversation()) ? '정할 정책이나 다음 작업을 AI에게 설명해 주세요.' : defaultMessageGuide;
 }
 
 function select(id) {
   if (!frames.has(id) || id === selected) return;
   selected = id;
+  if (!conversationLibrary) {
+    const libraryUrl = projectUrl('/conversations?' + new URLSearchParams({ screen: id }));
+    ui['conversation-library-link'].href = libraryUrl;
+    ui['conversation-library-full'].href = libraryUrl;
+  }
   selectedArea = undefined;
   areaComposerOpen = false;
   pmSession = undefined;
@@ -3086,9 +4062,19 @@ addEventListener('message', event => {
   switch (item?.type) {
     case 'board:ready':
       if (!Array.isArray(item.frames)) return;
+      frames.clear();
       for (const frame of item.frames) frames.set(frame.id, frame);
       compact(item.compact);
+      if (!frames.has(selected)) selected = undefined;
       select(item.selected);
+      if (!frames.size) {
+        clearTimeout(boardTimer);
+        ui['frame-message'].textContent = '등록된 화면이 없습니다.';
+        ui['frame-list'].hidden = true;
+        ui['frame-retry'].hidden = true;
+        ui['frame-empty'].hidden = false;
+        renderWork();
+      }
       if (reviewLinkScreen && !reviewLinkHandled) {
         reviewLinkHandled = true;
         if (selected === reviewLinkScreen) {
@@ -3203,7 +4189,7 @@ addEventListener('message', event => {
       break;
     case 'board:edit-unavailable':
       if (item.designRevision && item.designRevision === screenEditing?.editor.designRevision) {
-        notice('선택 영역과 디자인 규칙이 현재 화면 빌드에서 일치하지 않습니다.', true);
+        notice('선택 영역과 디자인 규칙이 현재 화면 버전에서 일치하지 않습니다.', true);
       }
       break;
     case 'board:screens': ui['screens-toggle'].setAttribute('aria-expanded', String(item.open)); break;
@@ -3232,6 +4218,7 @@ function openBoard(retry = false, requestedScreen) {
   reviewLinkHandled = false;
   ui['frame-message'].textContent = '제품 화면을 불러오고 있습니다.';
   ui['frame-retry'].hidden = true;
+  ui['frame-list'].hidden = false;
   ui['frame-empty'].hidden = false;
   const url = new URL(projectUrl('/canvas-board'), location.origin);
   let requested = requestedScreen ?? new URLSearchParams(location.search).get('screen');
@@ -3249,18 +4236,21 @@ async function start(retry = false, requestedScreen) {
   if (boardReopening) return;
   boardReopening = true;
   try {
-    const snapshot = await request(pmMode ? '/api/workspace?review=pm' : '/api/workspace');
+    const view = conversationLibrary ? '?view=conversations' : pmMode ? '?review=pm' : '';
+    const snapshot = await request('/api/workspace' + view);
     ({ state, project, requestKey, frameEditor } = snapshot);
     proposals = snapshot.proposals ?? [];
     reviewPrototypes = Array.isArray(snapshot.reviewPrototypes) ? snapshot.reviewPrototypes : [];
     frameEditors = snapshot.frameEditors ?? (frameEditor ? [frameEditor] : []);
     areaInspectionFrame = snapshot.areaInspectionFrame;
     screenAuthoring = snapshot.screenAuthoring;
+    projectPolicyContext = snapshot.projectPolicyContext;
+    renderCreationControls();
     projectDesign = snapshot.design;
     handoffFrameId = snapshot.handoffEnabled ? project?.offlineHandoff?.frameId : undefined;
     pmReview = snapshot.pmReview;
     if (pmReview) {
-      ui['pm-source'].textContent = pmReview.source;
+      setInlinePolicy('pm-source', pmReview.source);
       ui['pm-policy-version'].textContent = pmReview.policyRevision.slice(0, 8);
       ui['pm-spacing-label'].textContent = pmReview.comparison ? frameEditor.spacing[frameEditor.baseline] + 'px → ' +
         frameEditor.spacing[pmReview.comparison] + 'px' : '';
@@ -3280,27 +4270,98 @@ async function start(retry = false, requestedScreen) {
         ui['project-settings'].href = '/p/' + active.id + '/settings';
         ui['project-repository'].title = active.repository;
         ui['project-repository'].setAttribute('aria-label', active.name + ' 개발 요청 대상 저장소');
+        ui['project-settings'].hidden = false;
         ui['project-subtitle'].hidden = true;
         ui['project-switcher'].hidden = false;
       }
     }
     for (const policy of snapshot.policies ?? []) policies.set(policy.id, policy);
     ui['project-subtitle'].textContent = project?.inventory ?
-      project.name + ' · 프레임 ' + project.inventory.total + '개' : project?.name || '프로젝트 연결 대기';
-    if (project?.canvas) openBoard(retry, requestedScreen);
+      project.name + ' · 화면 ' + project.inventory.total + '개' : project?.name || '프로젝트 연결 대기';
+    if (conversationLibrary) {
+      frames.clear();
+      for (const frame of snapshot.conversationFrames ?? []) frames.set(frame.id, frame);
+      libraryLoaded = true;
+      ui['conversation-library-project'].textContent = snapshot.projects?.find(item => item.id === snapshot.activeProject)?.name ?? project?.name ?? '';
+      const params = new URLSearchParams(location.search);
+      const preferredScreen = requestedScreen ?? params.get('screen');
+      if (workspace.hasAttribute('data-library-detail')) {
+        renderConversationLibraryDetail();
+        renderWork();
+      } else {
+        if (frames.has(preferredScreen)) selected = preferredScreen;
+        const id = params.get('conversation');
+        if (id && !activateConversation(id)) notice('이 프로젝트에서 해당 대화를 찾지 못했습니다.', true);
+      }
+      renderConversationLibrary();
+    } else if (project?.canvas) openBoard(retry, requestedScreen);
     else canvasLoadError('프로젝트의 캔버스 화면을 불러오지 못했습니다.');
   } catch (error) {
-    canvasLoadError(error.message);
+    if (conversationLibrary) {
+      ui['conversation-library-status'].textContent = error.message;
+      ui['conversation-library-retry'].hidden = false;
+    } else canvasLoadError(error.message);
   } finally {
     boardReopening = false;
   }
   if (!retry) await loadModels().catch(error => notice(error.message, true));
 }
 ui['frame-list'].href = projectUrl('/screens');
+ui['screen-creation-settings'].href = projectUrl('/settings');
+ui['canvas-create-actions'].hidden = conversationLibrary;
 document.getElementById('project-tools').href = projectUrl('/tools');
 document.querySelector('.identity').href = projectUrl('/');
+ui['conversation-library-link'].href = projectUrl('/conversations');
+ui['conversation-library-full'].href = projectUrl('/conversations');
+if (conversationLibrary) {
+  document.title = 'AI 대화 목록 · 정책 캔버스';
+  ui['conversation-library-link'].hidden = true;
+  ui['conversation-library-canvas'].hidden = false;
+  ui['conversation-library-canvas'].href = projectUrl('/');
+  ui['conversation-library'].hidden = false;
+  ui['conversation-library-empty'].hidden = false;
+  ui['conversation-library-detail'].hidden = false;
+  ui.inspector.setAttribute('aria-labelledby', 'conversation-library-detail-title');
+  workspace.append(ui.notice);
+  window.addEventListener('pageshow', event => { if (event.persisted) void start(true); });
+}
 ui['project-select'].addEventListener('change', event => {
-  if (/^[a-z0-9-]{1,64}$/.test(event.target.value)) location.assign('/p/' + event.target.value + '/');
+  if (/^[a-z0-9-]{1,64}$/.test(event.target.value)) location.assign('/p/' + event.target.value + (conversationLibrary ? '/conversations' : '/'));
+});
+for (const panel of document.querySelectorAll('.top-menu-panel[popover]')) {
+  const trigger = document.querySelector('[popovertarget="' + panel.id + '"]');
+  panel.addEventListener('toggle', event => {
+    if (event.newState !== 'open') return;
+    const gap = 8, edge = 8, box = trigger.getBoundingClientRect();
+    const width = Math.min(panel.offsetWidth, innerWidth - edge * 2);
+    const below = innerHeight - box.bottom - gap - edge;
+    const above = box.top - gap - edge;
+    const openAbove = below < Math.min(panel.scrollHeight, 220) && above > below;
+    panel.style.maxHeight = Math.max(0, openAbove ? above : below) + 'px';
+    panel.style.top = Math.round(openAbove ? box.top - gap - panel.offsetHeight : box.bottom + gap) + 'px';
+    const start = panel.id === 'fit-menu' ? box.left : box.right - width;
+    panel.style.left = Math.round(Math.max(edge, Math.min(start, innerWidth - width - edge))) + 'px';
+    [...panel.querySelectorAll('a[href], button')].find(item => !item.disabled && item.checkVisibility())?.focus({ preventScroll: true });
+  });
+  panel.addEventListener('click', event => {
+    const item = event.target.closest('a[href], button');
+    if (!item || item.disabled) return;
+    panel.hidePopover();
+    if (item.matches('button')) trigger.focus({ preventScroll: true });
+  }, true);
+  panel.addEventListener('keydown', event => {
+    if (event.key !== 'Tab') return;
+    const items = [...panel.querySelectorAll('a[href], button')].filter(item => !item.disabled && item.checkVisibility());
+    const edgeItem = event.shiftKey ? items[0] : items.at(-1);
+    if (document.activeElement === edgeItem) { event.preventDefault(); panel.hidePopover(); trigger.focus(); }
+  });
+}
+function closeTopMenus() {
+  document.querySelectorAll('.top-menu-panel:popover-open').forEach(panel => panel.hidePopover());
+}
+addEventListener('resize', closeTopMenus);
+addEventListener('blur', () => {
+  requestAnimationFrame(() => { if (document.activeElement === board) closeTopMenus(); });
 });
 ui['frame-retry'].addEventListener('click', () => start(true));
 void start();
