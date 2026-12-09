@@ -222,3 +222,66 @@ test('onboard preserves a foreign config and the real server shows labelled fram
     await exit;
   }
 });
+
+test('restarting without Codex cannot replace a declined development request for the same brief', async t => {
+  const { root } = fixture();
+  t.after(clean(root));
+  const probe = createServer();
+  await once(probe.listen(0, '127.0.0.1'), 'listening');
+  const { port } = probe.address();
+  await new Promise(resolveClose => probe.close(resolveClose));
+  assert.equal(run(root, ['onboard', '--manifest', 'manifest.json']).status, 0);
+  const configPath = join(root, '.policy-canvas/config.json');
+  const config = JSON.parse(readFileSync(configPath, 'utf8'));
+  writeFileSync(configPath, JSON.stringify({ ...config, port }));
+  writeFileSync(join(root, 'codex'), '#!/bin/sh\ncase "$1" in\n --version) printf "codex-cli 999.0.0\\n" ;;\n queue) printf "%s\\n" "--thread --message" ;;\nesac\n', { mode: 0o700 });
+  const origin = 'http://127.0.0.1:' + port;
+  const api = origin + '/p/acme-web/api/';
+  const get = endpoint => fetch(api + endpoint);
+  async function post(endpoint, fields, authorization) {
+    const { requestKey, state } = await (await get('workspace')).json();
+    return fetch(api + endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: origin, 'X-Policy-Session': requestKey,
+        ...(authorization && { Authorization: authorization }) },
+      body: JSON.stringify({ frameId: 'login', revision: state.revision, ...fields }),
+    });
+  }
+  async function withDev(args, check) {
+    const env = { ...process.env, PATH: root + ':' + process.env.PATH };
+    const dev = spawn(process.execPath, [cli, 'dev', ...args], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const exit = once(dev, 'exit');
+    try {
+      await Promise.race([once(dev.stdout, 'data'), exit.then(() => { throw new Error('dev exited'); })]);
+      await check();
+    } finally {
+      dev.kill('SIGTERM');
+      await exit;
+    }
+  }
+  let digest, requestId;
+  await withDev(['--codex-thread', '01234567-0123-0123-0123-0123456789ab'], async () => {
+    const input = { title: '검수 시범', scenario: '검수 화면을 연다', given: '기존 프로젝트가 있다',
+      when: '검수 링크를 연다', then: '프로젝트 설정 화면을 표시한다' };
+    const draft = await (await post('draft', { input })).json();
+    digest = draft.screens.login.draft.digest;
+    const { inspection } = await (await post('inspect-draft', { digest })).json();
+    assert.equal((await post('approve', { digest, inspection })).status, 200);
+    const { version } = await (await post('development-request-preview', { digest })).json();
+    const { request } = await (await post('development-request-send', { digest, version })).json();
+    requestId = request.id;
+    const auth = 'Bearer ' + readFileSync(join(root, '.policy-canvas/state/codex-handoff.key'), 'utf8');
+    assert.equal((await post('development-request-decision', { requestId, action: 'open' }, auth)).status, 200);
+    assert.equal((await post('development-request-decision', { requestId, version, action: 'declined' }, auth)).status, 200);
+  });
+  await withDev([], async () => {
+    const { version, request } = await (await post('development-request-preview', { digest })).json();
+    assert.equal(request.id, requestId);
+    const response = await post('development-request-send', { digest, version });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).request.id, requestId);
+    assert.equal((await get('development-requests?id=' + requestId)).status, 409);
+    const { requests } = await (await get('development-outbox')).json();
+    assert.deepEqual(requests.map(item => [item.id, item.status]), [[requestId, 'declined']]);
+  });
+});

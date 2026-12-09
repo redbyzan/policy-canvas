@@ -186,7 +186,6 @@ function commandDev(options = {}) {
     env.POLICY_CANVAS_CODEX_THREAD = target;
     env.POLICY_CANVAS_CODEX_DEVELOPMENT_KEY = key;
     if (remote) env.POLICY_CANVAS_CODEX_REMOTE = remote;
-    process.stdout.write('Codex 개발 요청 알림을 이 세션에 연결했습니다.\n');
   }
   const child = spawn(process.execPath, [resolve(packageRoot, 'server.mjs')], { stdio: 'inherit', env });
   const stop = () => child.kill('SIGTERM');

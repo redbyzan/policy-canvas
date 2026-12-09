@@ -108,17 +108,21 @@ const handleError: ErrorRequestHandler = (error: unknown, _req, res, _next) => {
   });
 };
 app.use(handleError);
-app.listen(port, '127.0.0.1', () => console.log('정책 캔버스 ' + origin));
+const queue = codexTarget && developmentKey && handoffProjectId
+  ? await codexHandoffQueue({ cwd: process.cwd(), threadId: codexTarget, remote: process.env.POLICY_CANVAS_CODEX_REMOTE })
+  : undefined;
+app.listen(port, '127.0.0.1', () => {
+  console.log('정책 캔버스 ' + origin);
+  if (queue) console.log('Codex 개발 요청 알림을 이 세션에 연결했습니다.');
+});
 
-if (codexTarget && developmentKey && handoffProjectId) {
-  let queue: Awaited<ReturnType<typeof codexHandoffQueue>> | undefined;
+if (queue && handoffProjectId) {
   let delivering = false;
   let warned = false;
   const timer = setInterval(async () => {
     if (delivering) return;
     delivering = true;
     try {
-      queue ??= await codexHandoffQueue({ cwd: process.cwd(), threadId: codexTarget, remote: process.env.POLICY_CANVAS_CODEX_REMOTE });
       await handlers.get(handoffProjectId)?.notifyDevelopmentRequests(queue);
       warned = false;
     } catch (error) {

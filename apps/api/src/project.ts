@@ -913,9 +913,9 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       const frameId = body.frameId;
       const brief = { ...developmentBrief(frameId, screenWork(frameId), body.digest), repository: developmentRepository() };
       const approvalRequired = Boolean(developmentKey);
-      const version = hash(JSON.stringify({ brief, approvalRequired }));
+      const version = hash(JSON.stringify(brief));
       const previous = state.developmentRequests?.[frameId];
-      const alreadySent = previous?.version === version ? previous : undefined;
+      const alreadySent = previous && hash(JSON.stringify(previous.brief)) === version ? previous : undefined;
       if (url.pathname === '/api/development-request-preview') {
         return respond(res, 200, { brief, version, codexEnabled: Boolean(developmentKey),
           request: alreadySent ? developmentRequestSummary(alreadySent) : null });

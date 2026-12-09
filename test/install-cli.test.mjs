@@ -75,6 +75,52 @@ test('project MCP setup preserves existing TOML and is safe to repeat', t => {
   assert.equal(readFileSync(config, 'utf8'), custom);
 });
 
+test('project MCP setup preserves an inline server table and its surrounding settings', t => {
+  const root = mkdtempSync(join(tmpdir(), 'pc-codex-mcp-inline-'));
+  t.after(clean([root]));
+  const folder = join(root, '.codex');
+  mkdirSync(folder);
+  const config = join(folder, 'config.toml');
+  const original = '# Keep this\nmcp_servers = { other = { command = "node", args = ["}"] } } # Keep this too\nmodel = "custom"\n';
+  writeFileSync(config, original);
+  assert.equal(installCodexMcp(root), 'written');
+  const installed = readFileSync(config, 'utf8');
+  assert.ok(installed.startsWith('# Keep this\nmcp_servers = { other = { command = "node", args = ["}"] }'));
+  assert.ok(installed.endsWith('} # Keep this too\nmodel = "custom"\n'));
+  const parsed = parse(installed);
+  assert.equal(parsed.mcp_servers.other.command, 'node');
+  assert.equal(parsed.mcp_servers.policy_canvas.command, 'node');
+  assert.equal(installCodexMcp(root), 'existing');
+  assert.equal(readFileSync(config, 'utf8'), installed);
+});
+
+test('Codex notifications select an executable that supports queue', t => {
+  const root = mkdtempSync(join(tmpdir(), 'pc-codex-queue-'));
+  t.after(clean([root]));
+  const unsupported = join(root, 'unsupported');
+  const supported = join(root, 'supported');
+  mkdirSync(unsupported);
+  mkdirSync(supported);
+  writeFileSync(join(unsupported, 'codex'), '#!/bin/sh\n[ "$1" = --version ] || exit 1\nprintf "codex-cli 999.0.0\\n"\n', { mode: 0o700 });
+  writeFileSync(join(supported, 'codex'), [
+    '#!/bin/sh',
+    'case "$1:$2" in',
+    '  --version:) printf "codex-cli 998.0.0\\n" ;;',
+    '  queue:--help) printf "%s\\n" "--thread --message" ;;',
+    '  queue:--thread) printf "%s" "$3" > queue-test.txt ;;',
+    '  *) exit 1 ;;',
+    'esac',
+  ].join('\n'), { mode: 0o700 });
+  const module = new URL('../lib/codex.mjs', import.meta.url).href;
+  const script = 'const queue = await (await import(process.argv[1])).codexHandoffQueue({ cwd: process.cwd(), threadId: "test-thread" });' +
+    'await queue("test", "test-request");';
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', script, module], {
+    cwd: root, encoding: 'utf8', env: { ...process.env, PATH: [unsupported, supported, process.env.PATH].join(':') },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(readFileSync(join(root, 'queue-test.txt'), 'utf8'), 'test-thread');
+});
+
 test('project MCP setup leaves invalid and linked config files untouched', t => {
   const root = mkdtempSync(join(tmpdir(), 'pc-codex-mcp-conflict-'));
   t.after(clean([root]));
