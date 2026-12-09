@@ -11,7 +11,7 @@
 Node.js 22.13 이상을 사용합니다. 기존 프로젝트를 처음 가져올 때는 프로젝트 루트에서 패키지와 통합 스킬을 설치합니다.
 
 ```sh
-npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.5.0
+npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.6.0
 ```
 
 1. Codex에서 `$policy-canvas`, Claude Code에서 `/policy-canvas`를 실행합니다. 에이전트에게 현재 프로젝트의 화면, 디자인 시스템, 토큰, 컴포넌트와 기존 Gherkin 정책을 조사해 `policy-canvas.manifest.json`을 작성하도록 요청합니다.
@@ -47,7 +47,7 @@ AI 대화의 **새 화면**은 프로젝트 디자인 설정에 `screenCatalog`�
 
 npm 설치에서 설정을 선택하면 Codex 프로젝트 MCP에 `policy_canvas`가 등록됩니다. 설치 전에 Codex 대화가 열려 있었다면 앱의 MCP 설정에서 **Restart**를 선택해 새 설정을 적용합니다. Claude Code에 수동으로 추가할 때는 명령을 `node`, 인수를 `["node_modules/@redbyzan/policy-canvas/scripts/policy-canvas.mjs", "mcp"]`로 지정합니다. MCP는 프로젝트 설정의 포트를 사용합니다. 필요하면 끝에 `--url http://127.0.0.1:<port>`를 추가합니다.
 
-에이전트가 검수 링크나 카드를 보여주면 사용자가 캔버스에서 원문과 프로토타입을 확인하고 승인합니다. 에이전트는 같은 Gherkin 지문의 승인 여부를 조회하고 구현을 이어갑니다. [검수 절차](skills/policy-canvas/references/agent-review.md)
+사용자가 검토한 버전의 승인을 요청하면 에이전트는 프로젝트 ID, 화면 ID, Gherkin 지문으로 `policy_canvas_approve`를 호출합니다. MCP 클라이언트에서 원문과 지문을 확인하고 승인하면 캔버스에 기록됩니다. 클라이언트가 확인 창을 지원하지 않으면 검수 링크에서 승인합니다. 에이전트는 같은 지문의 승인 여부를 조회한 뒤 구현을 이어갑니다. [검수 절차](skills/policy-canvas/references/agent-review.md)
 
 실행 중인 로컬 시안은 제품 빌드의 `project.json`에 `reviewPrototypes`로 등록합니다. 화면 ID, MCP 검수 응답의 `review.digest`, 시안 이름과 브라우저가 접속할 로컬 URL을 지정합니다. 등록한 지문이 현재 버전과 일치하면 검수 링크의 **프로토타입** 탭에서 시안을 엽니다.
 
@@ -86,6 +86,14 @@ Codex가 기본 확인창을 표시하지 않거나 창에서 응답을 제출�
 
 CI는 비교 기준 브랜치를 가져온 뒤 `npm exec -- policy-canvas check --base origin/main`을 실행합니다. 검사는 변경된 정책을 구문 분석하고 연결한 npm 스크립트에 정책 파일 경로와 시나리오 이름을 전달합니다. 삭제한 정책은 `removalBindings`에 경로와 제거 확인 스크립트를 등록합니다. CI 실행에는 모델 연결이 필요하지 않습니다. Gherkin 단계의 실제 동작 확인은 프로젝트 테스트가 담당합니다.
 
+정책 탭의 **구현 코드**는 `policies/implementations.json`에 등록한 시나리오의 실제 제품 소스와 테스트를 보여줍니다. 프로젝트별로 정책 파일, 원문 SHA-256, 시나리오 이름, 제품 파일 경로와 코드 위치를 찾을 고유 문자열, 테스트 파일과 정확한 테스트 이름을 등록합니다. 예시는 이 저장소의 `policies/implementations.json`에서 확인할 수 있습니다.
+
+제품 저장소에서 `npm exec -- policy-canvas verify-implementation --project <프로젝트-ID>`를 실행하면 연결한 Node 테스트를 실행하고 로컬 검증 결과를 기록합니다. 정책 원문이나 연결한 파일의 내용이 바뀌면 현재 코드에는 이전 통과 결과가 표시되지 않습니다. 화면 등록 근거와 구현 연결은 독립적으로 관리합니다.
+
+개발 시작 전의 전체 커밋 SHA를 구현 연결의 `baseCommit`에 기록하면 **구현 코드**에서 연결 파일의 추가·변경분을 볼 수 있습니다. Cucumber 테스트는 정확한 정책 `.feature`와 시나리오에 `cucumber.support`로 단계 정의 파일을, `cucumber.inputs`로 함께 버전을 확인할 테스트 의존 파일을 연결합니다. `npm exec -- policy-canvas dev --cucumber local`로 시작하면 캔버스에서 등록된 Cucumber 시나리오를 실행할 수 있습니다. 포트가 겹치면 `--port <포트>`를 지정합니다.
+
+새로 등록한 화면은 개발 완료 대기에서 시작합니다. 개발자가 실제 제품 코드와 Cucumber 단계를 연결한 뒤 `npm exec -- policy-canvas complete-implementation --project <프로젝트-ID> --screen <화면-ID> --policy <정책파일>`을 실행하면 해당 화면과 버전의 테스트가 열립니다. 화면 ID는 개발 요청 또는 화면의 검토 링크에 있는 `screen` 값입니다. 연결된 정책·코드·테스트가 바뀌면 개발 완료와 검증 결과를 다시 기록합니다.
+
 제품 빌드 파일과 로컬 작업 상태는 프로젝트에서 관리합니다. HTML Review Bridge 연동에는 사용 권한을 확보한 별도 번들이 필요합니다.
 
 ## Quick start in English
@@ -93,7 +101,7 @@ CI는 비교 기준 브랜치를 가져온 뒤 `npm exec -- policy-canvas check 
 Policy Canvas lets a product team review screens, approve Gherkin policies and hand them off for implementation. Use Node.js 22.13 or later and run these commands from your product repository:
 
 ```sh
-npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.5.0
+npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.6.0
 ```
 
 In a terminal, use `npm install --foreground-scripts` and answer `y` to install the shared project skill and register the Policy Canvas MCP server in `.codex/config.toml`. Use `POLICY_CANVAS_SETUP=1` to opt in to both from automation, or `POLICY_CANVAS_INSTALL_SKILL=1` to install only the skill. If you skip setup, run `npm rebuild --foreground-scripts @redbyzan/policy-canvas`. Existing Policy Canvas MCP entries and locally edited skill files are preserved.
@@ -231,6 +239,8 @@ Contents 쓰기와 Issues 쓰기 권한이 필요하다. 캔버스는 로컬 `gh
 로컬 등록부는 프로젝트의 신뢰된 npm 스크립트만 가리킵니다. 검수기는 합성 인증과 서명되지 않은 응답 데이터처럼 외부 전송 가능한 관측값만 모아 표준 출력에 `{ "revision": "<40자리 Git SHA>", "observed": { "status": 200 } }`를 하나 출력합니다. 브라우저 입력은 스크립트 인자나 인증에 전달되지 않습니다. 기존 설치에 등록부를 처음 추가할 때는 `.policy-canvas/.gitignore`에 `operations.local.json`을 추가하세요.
 
 ## 화면 중심 시범 흐름
+
+캔버스 위에서 Mac은 **⌘ + 스크롤**, Windows는 **Ctrl + 스크롤**로 커서 아래 위치를 기준으로 확대·축소합니다. 캔버스에 열린 HTML 화면에서도 같은 조합을 사용합니다.
 
 1. 캔버스나 상단 **화면 목록**에서 화면을 선택하면 오른쪽에 연결된 정책과 실행 시나리오가 표시됩니다. 태블릿에서 검토 패널을 열려면 상단의 **화면 검토**를 누릅니다.
 2. **정책 보기**에서 선택한 화면의 Gherkin 원문을 읽고, **프로토타입 보기**에서 확인할 시나리오를 실행합니다. 실행 시나리오의 정책은 **이 시나리오의 정책 보기**에서 엽니다. 정책이 없는 화면에서는 **정책 만들기**를 누르고, **기존 정책 찾아 연결하기**에서 원문을 고르거나 초안을 작성합니다. 연결에는 원문의 버전이 저장됩니다.

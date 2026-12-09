@@ -26,6 +26,7 @@ export interface ScreenCatalog {
 }
 export function openScreenCatalog(source: string, designCss: string, design: ScreenDesign): ScreenCatalog;
 export function normalizeScreenSpec(value: unknown, catalog: ScreenCatalog): ScreenSpec;
+export function manualScreenSpec(value: unknown, catalog: ScreenCatalog): ScreenSpec;
 export function screenAuthoringContext(catalog: ScreenCatalog): object;
 export const screenAuthoringInstructions: string;
 export function renderAuthoredScreen(spec: ScreenSpec, catalog: ScreenCatalog):

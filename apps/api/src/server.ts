@@ -108,21 +108,29 @@ const handleError: ErrorRequestHandler = (error: unknown, _req, res, _next) => {
   });
 };
 app.use(handleError);
-const queue = codexTarget && developmentKey && handoffProjectId
-  ? await codexHandoffQueue({ cwd: process.cwd(), threadId: codexTarget, remote: process.env.POLICY_CANVAS_CODEX_REMOTE })
-  : undefined;
-app.listen(port, '127.0.0.1', () => {
-  console.log('정책 캔버스 ' + origin);
-  if (queue) console.log('Codex 개발 요청 알림을 이 세션에 연결했습니다.');
+app.listen(port, '127.0.0.1', error => {
+  if (!error) {
+    console.log('정책 캔버스 ' + origin);
+    return;
+  }
+  console.error(('code' in error && error.code === 'EADDRINUSE')
+    ? '포트 ' + port + '이 사용 중입니다. policy-canvas dev --port <사용 가능한 포트>로 다시 실행해 주세요.'
+    : error.message);
+  process.exitCode = 1;
 });
 
-if (queue && handoffProjectId) {
+if (codexTarget && developmentKey && handoffProjectId) {
+  let queue: Awaited<ReturnType<typeof codexHandoffQueue>> | undefined;
   let delivering = false;
   let warned = false;
   const timer = setInterval(async () => {
     if (delivering) return;
     delivering = true;
     try {
+      if (!queue) {
+        queue = await codexHandoffQueue({ cwd: process.cwd(), threadId: codexTarget, remote: process.env.POLICY_CANVAS_CODEX_REMOTE });
+        console.log('Codex 개발 요청 알림을 이 세션에 연결했습니다.');
+      }
       await handlers.get(handoffProjectId)?.notifyDevelopmentRequests(queue);
       warned = false;
     } catch (error) {

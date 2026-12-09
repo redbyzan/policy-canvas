@@ -1,0 +1,262 @@
+{
+  "version": 1,
+  "projects": {
+    "policy-canvas-ai-development": [
+      {
+        "policyFile": "policies/projects/screen-policy-navigation.feature",
+        "policySha256": "2c1788b8ecabf5786dd6c9c48e881577e8f9c7fde500564a11009ba1b1aec5a5",
+        "scenario": "정책이 필요한 기능 요청을 원래 화면의 정책에서 이어가기",
+        "implementation": [
+          {
+            "path": "public/app.js",
+            "anchor": "function openRequestedPolicy(request)",
+            "lines": 21,
+            "description": "원래 화면의 정책 탭으로 이동"
+          },
+          {
+            "path": "public/app.js",
+            "anchor": "ui['write-with-ai'].addEventListener",
+            "lines": 12,
+            "description": "초안이 없을 때 원래 요청을 AI 입력란에 채움"
+          },
+          {
+            "path": "apps/api/src/project.ts",
+            "anchor": "answer.policyRequest =",
+            "lines": 8,
+            "description": "원래 화면·요청·선택 영역 저장"
+          }
+        ],
+        "checks": [
+          {
+            "path": "test/gates.test.mjs",
+            "test": "화면 수정에서 정책이 필요한 답변에 원래 화면, 요청과 선택 영역을 저장한다"
+          }
+        ],
+        "baseCommit": "bd0cf4c54b369befb137ed58d9f14efa6beceb80"
+      },
+      {
+        "policyFile": "policies/projects/ai-screen-preview.feature",
+        "policySha256": "dea9aaf8b2b82f948e2ff20f2f2712f586a1dcb55bf6e0b2f8bd82dbfa1b93eb",
+        "scenario": "프로젝트 디자인 시스템으로 화면 초안 만들기",
+        "implementation": [
+          {
+            "path": "apps/api/src/project.ts",
+            "anchor": "const spec = normalizeScreenSpec(result.screen, screenCatalog)",
+            "lines": 12,
+            "description": "디자인 시스템으로 시안과 정책 초안 생성"
+          },
+          {
+            "path": "public/app.js",
+            "anchor": "function renderScreenAuthoring(frameId)",
+            "lines": 27,
+            "description": "같은 AI 대화에 시안과 정책 원문 표시"
+          }
+        ],
+        "checks": [
+          {
+            "path": "test/gates.test.mjs",
+            "test": "AI screens require a project catalog and one exact confirmation for an editable HTML frame"
+          }
+        ],
+        "baseCommit": "bd0cf4c54b369befb137ed58d9f14efa6beceb80"
+      },
+      {
+        "policyFile": "policies/projects/ai-screen-registration.feature",
+        "policySha256": "d0348cd2a773a4db420034136ef169fa508dd7b17ef25e82b80d50be1c23a983",
+        "scenario": "검토한 새 화면과 정책 초안 등록",
+        "implementation": [
+          {
+            "path": "apps/api/src/project.ts",
+            "anchor": "const updated = { screenProposal: undefined, screenReceipt: receipt }",
+            "lines": 15,
+            "description": "화면과 정책 초안을 한 번에 저장"
+          },
+          {
+            "path": "public/app.js",
+            "anchor": "ui['register-authored-screen'].addEventListener",
+            "lines": 17,
+            "description": "등록한 화면의 대화 맥락과 링크 표시"
+          }
+        ],
+        "checks": [
+          {
+            "path": "test/gates.test.mjs",
+            "test": "AI screens require a project catalog and one exact confirmation for an editable HTML frame"
+          }
+        ],
+        "baseCommit": "bd0cf4c54b369befb137ed58d9f14efa6beceb80"
+      },
+      {
+        "policyFile": "policies/projects/canvas-projects.feature",
+        "policySha256": "cf3baff7af5fee5d8aca5799bd22cfefcdaebee5d775a0c748f331198c04518f",
+        "scenario": "실행 중인 캔버스에 프로젝트 추가",
+        "implementation": [
+          {
+            "path": "apps/api/src/server.ts",
+            "anchor": "const record = settings.prepareRegistration(body.name)",
+            "lines": 19,
+            "description": "현재 서버에 프로젝트 추가와 빌드 연결"
+          },
+          {
+            "path": "public/app.js",
+            "anchor": "ui['project-select'].addEventListener",
+            "lines": 4,
+            "description": "선택한 프로젝트의 캔버스 또는 대화 목록 열기"
+          }
+        ],
+        "checks": [
+          {
+            "path": "test/project-settings.test.mjs",
+            "test": "승인된 프로젝트 설정 정책을 두 프로젝트에서 검증한다"
+          },
+          {
+            "path": "test/gates.test.mjs",
+            "test": "AI conversations resume independently on the same screen and stay in their project"
+          }
+        ],
+        "baseCommit": "bd0cf4c54b369befb137ed58d9f14efa6beceb80"
+      },
+      {
+        "policyFile": "policies/projects/canvas-zoom.feature",
+        "policySha256": "6bb9c49966db90856d1ff94fe285ec668eebdf9972eb728077e56c2160fb5b21",
+        "scenario": "캔버스에서 플랫폼별 단축키로 확대하고 축소한다",
+        "implementation": [
+          {
+            "path": "public/canvas-bridge.js",
+            "anchor": "if (!(event.ctrlKey || event.metaKey) || !event.deltaY) return;",
+            "lines": 22,
+            "description": "키보드 보조 키와 커서 중심 확대 계산"
+          },
+          {
+            "path": "lib/frame.mjs",
+            "anchor": "if (!(event.ctrlKey || event.metaKey) || !event.deltaY || !innerWidth || !innerHeight) return;",
+            "lines": 15,
+            "description": "등록된 제품 화면 영역에서 확대 입력 전달"
+          }
+        ],
+        "checks": [],
+        "baseCommit": "bd0cf4c54b369befb137ed58d9f14efa6beceb80",
+        "cucumber": {
+          "support": [
+            "test/cucumber/canvas-product.steps.mjs"
+          ],
+          "inputs": [
+            "test/cucumber/canvas-fixture.mjs",
+            "lib/onboard-board.mjs"
+          ]
+        }
+      },
+      {
+        "policyFile": "policies/projects/ai-existing-state.feature",
+        "policySha256": "b3fa1bfe0f946dfa2d86ef0c2c36244d2e30ae663632ebedb46ef8949674659d",
+        "scenario": "기존 정책이 다루는 미등록 상태를 화면으로 추가",
+        "baseCommit": "bd0cf4c54b369befb137ed58d9f14efa6beceb80",
+        "implementation": [
+          {
+            "path": "apps/api/src/project.ts",
+            "anchor": "const approvedSource = origin",
+            "lines": 8,
+            "description": "시안에 원래 승인 정책 버전 고정"
+          },
+          {
+            "path": "apps/api/src/project.ts",
+            "anchor": "...(proposal.sourcePolicy ? { sourcePolicy: proposal.sourcePolicy }",
+            "lines": 3,
+            "description": "새 화면의 참고 정책 원문과 버전 저장"
+          },
+          {
+            "path": "public/app.js",
+            "anchor": "ui['origin-policy-card'].hidden",
+            "lines": 4,
+            "description": "새 화면 정책 탭에서 참고한 승인 정책 표시"
+          },
+          {
+            "path": "public/index.html",
+            "anchor": "id=\"origin-policy-card\"",
+            "lines": 5,
+            "description": "참고한 원문 열기"
+          }
+        ],
+        "checks": [],
+        "cucumber": {
+          "support": [
+            "test/cucumber/canvas-product.steps.mjs"
+          ],
+          "inputs": [
+            "test/cucumber/canvas-fixture.mjs"
+          ]
+        }
+      },
+      {
+        "policyFile": "policies/projects/canvas-instance.feature",
+        "policySha256": "f433586ee46bc4edc2cb905f7045208b9f3ddf9db85dc9b237466e4e9767c8c6",
+        "scenario": "점유된 포트 대신 새 포트에서 독립 실행",
+        "baseCommit": "bd0cf4c54b369befb137ed58d9f14efa6beceb80",
+        "implementation": [
+          {
+            "path": "scripts/policy-canvas.mjs",
+            "anchor": "const port = parsePort(options.port ?? config.port)",
+            "lines": 7,
+            "description": "요청한 포트로 새 프로젝트 실행"
+          },
+          {
+            "path": "apps/api/src/server.ts",
+            "anchor": "app.listen(port, '127.0.0.1', error",
+            "lines": 12,
+            "description": "포트 충돌 안내와 실행 주소 표시"
+          },
+          {
+            "path": "lib/agent-review-mcp.mjs",
+            "anchor": "link.searchParams.set('screen', screenId)",
+            "lines": 5,
+            "description": "선택한 인스턴스 기준 검토 링크"
+          }
+        ],
+        "checks": [],
+        "cucumber": {
+          "support": [
+            "test/cucumber/canvas-product.steps.mjs"
+          ],
+          "inputs": [
+            "test/cucumber/canvas-fixture.mjs"
+          ]
+        }
+      },
+      {
+        "policyFile": "policies/projects/policy-approval-detail.feature",
+        "policySha256": "a140c71e5eb2a551125dcfc9fe786100f5d47168a88b1f46a9a1ef8a63fcfeca",
+        "scenario": "승인된 정책의 버전과 승인 시각 확인",
+        "baseCommit": "bd0cf4c54b369befb137ed58d9f14efa6beceb80",
+        "implementation": [
+          {
+            "path": "public/app.js",
+            "anchor": "const decision = approvedPolicy &&",
+            "lines": 6,
+            "description": "승인본의 실제 버전과 승인 시각 표시"
+          },
+          {
+            "path": "public/index.html",
+            "anchor": "id=\"policy-approval-info\"",
+            "lines": 5,
+            "description": "정책 탭의 승인 정보"
+          },
+          {
+            "path": "apps/api/src/project.ts",
+            "anchor": "approved: { digest: work.draft.digest, at: new Date().toISOString()",
+            "lines": 3,
+            "description": "승인 시점에 버전과 시각 기록"
+          }
+        ],
+        "checks": [],
+        "cucumber": {
+          "support": [
+            "test/cucumber/canvas-product.steps.mjs"
+          ],
+          "inputs": [
+            "test/cucumber/canvas-fixture.mjs"
+          ]
+        }
+      }
+    ]
+  }
+}

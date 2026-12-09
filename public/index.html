@@ -10,31 +10,91 @@
 </head>
 <body>
   <header class="top">
-    <a class="identity" href="/" aria-label="정책 캔버스 홈"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>정책 캔버스</a>
-    <a class="project-index-link" href="/projects">프로젝트 목록</a>
-    <a class="tool" id="project-tools" href="/tools">도구·API</a>
-    <span class="project-label" id="project-subtitle">채팅 UI</span>
-    <div class="project-switcher" id="project-switcher" hidden>
-      <select aria-label="프로젝트" id="project-select"></select>
-      <a id="project-repository" class="tool" target="_blank" rel="noopener noreferrer">저장소</a>
-      <a id="project-settings" class="tool">설정</a>
+    <div class="top-bar">
+      <a class="identity" href="/" aria-label="정책 캔버스 홈"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><span class="identity-name">정책 캔버스</span></a>
+      <div class="top-project">
+        <span class="project-label" id="project-subtitle">채팅 UI</span>
+        <div class="project-switcher" id="project-switcher" hidden>
+          <select aria-label="현재 프로젝트" id="project-select"></select>
+        </div>
+      </div>
+      <a href="/conversations" class="tool top-link" id="conversation-library-link">AI 대화 목록</a>
+      <a href="/" class="tool top-link" id="conversation-library-canvas" hidden><span aria-hidden="true">←</span> 캔버스로 돌아가기</a>
+      <div class="top-actions">
+        <div class="top-menu canvas-create-actions" id="canvas-create-actions" hidden>
+          <button type="button" class="primary top-menu-toggle" id="create-menu-toggle" popovertarget="create-menu">새로 등록<span class="top-menu-caret" aria-hidden="true"></span></button>
+          <div class="top-menu-panel" id="create-menu" popover aria-label="새로 등록">
+            <button id="new-canvas-screen" type="button" class="top-menu-item" aria-haspopup="dialog" disabled><strong>새 화면 등록</strong><small>캔버스에 제품 화면 추가</small></button>
+            <button id="new-canvas-policy" type="button" class="top-menu-item" aria-haspopup="dialog" disabled><strong>새 정책 등록</strong><small>화면에 연결할 정책 작성</small></button>
+          </div>
+        </div>
+        <div class="top-menu">
+          <button type="button" class="secondary top-menu-toggle" id="project-menu-toggle" popovertarget="project-menu">프로젝트 관리<span class="top-menu-caret" aria-hidden="true"></span></button>
+          <div class="top-menu-panel" id="project-menu" popover aria-label="프로젝트 관리">
+            <p class="top-menu-heading" id="project-menu-move">이동</p>
+            <ul class="top-menu-list" aria-labelledby="project-menu-move">
+              <li><a class="project-index-link top-menu-item" href="/projects"><strong>프로젝트 목록</strong></a></li>
+              <li><a class="top-menu-item" id="project-tools" href="/tools"><strong>도구·API</strong><small>연동 도구와 API 안내</small></a></li>
+              <li><a id="project-repository" class="top-menu-item" target="_blank" rel="noopener noreferrer"><strong>저장소</strong><small>GitHub 새 탭에서 열기 <span aria-hidden="true">↗</span></small></a></li>
+              <li><a id="project-settings" class="top-menu-item" hidden><strong>프로젝트 설정</strong></a></li>
+            </ul>
+            <p class="top-menu-heading top-menu-canvas" id="project-menu-manage">작업 관리</p>
+            <ul class="top-menu-list" aria-labelledby="project-menu-manage">
+              <li><button class="top-menu-item" type="button" id="open-development-outbox" aria-haspopup="dialog"><strong>전송함</strong><small>개발 요청 전송 상태</small></button></li>
+              <li class="top-menu-canvas"><button id="open-deleted-screens" type="button" class="top-menu-item" aria-haspopup="dialog" disabled><strong>삭제한 화면<span class="deleted-screens-count" id="deleted-screens-count" aria-hidden="true" hidden></span></strong><small>캔버스에 다시 복구</small></button></li>
+              <li class="top-menu-canvas"><button id="open-unlinked-policies" type="button" class="top-menu-item" aria-haspopup="dialog" hidden>연결 대기 정책</button></li>
+            </ul>
+          </div>
+        </div>
+      </div>
     </div>
     <nav class="toolbar" aria-label="캔버스 도구">
-      <button id="open-development-outbox" type="button" class="tool" aria-haspopup="dialog">전송함</button>
-      <button id="screens-toggle" type="button" class="tool" aria-expanded="false">화면 목록</button>
-      <div class="zoom" role="group" aria-label="캔버스 배율">
-        <button id="zoom-out" type="button" class="tool" aria-label="축소">−</button>
-        <output id="zoom" aria-label="캔버스 배율">—</output>
-        <button id="zoom-in" type="button" class="tool" aria-label="확대">+</button>
+      <div class="toolbar-view" role="group" aria-label="캔버스 보기">
+        <button id="screens-toggle" type="button" class="tool" aria-expanded="false">화면 목록</button>
+        <span class="toolbar-sep" aria-hidden="true"></span>
+        <div class="zoom" role="group" aria-label="캔버스 배율">
+          <button id="zoom-out" type="button" class="tool" aria-label="축소">−</button>
+          <output id="zoom" aria-label="캔버스 배율">—</output>
+          <button id="zoom-in" type="button" class="tool" aria-label="확대">+</button>
+        </div>
+        <div class="fit">
+          <button id="fit-menu-toggle" type="button" class="tool top-menu-toggle" popovertarget="fit-menu">화면 맞춤<span class="top-menu-caret" aria-hidden="true"></span></button>
+          <div class="top-menu-panel fit-menu" id="fit-menu" popover aria-label="화면 맞춤">
+            <button id="fit-all" type="button" class="top-menu-item"><strong>전체 맞춤</strong><small>모든 화면이 보이도록 맞춤</small></button>
+            <button id="fit-screen" type="button" class="top-menu-item"><strong>선택 맞춤</strong><small>선택한 화면에 맞춤</small></button>
+          </div>
+        </div>
       </div>
-      <button id="fit-all" type="button" class="tool">전체 맞춤</button>
-      <button id="fit-screen" type="button" class="tool">선택 맞춤</button>
-      <button id="edit-screen" type="button" class="secondary" aria-pressed="false" hidden>AI로 화면 수정</button>
-      <button id="ai-toggle" type="button" class="tool" aria-controls="panel-ai" aria-expanded="false" disabled>AI 대화</button>
-      <button id="properties-toggle" type="button" class="primary" aria-controls="inspector" aria-expanded="false" disabled>화면 검토</button>
+      <div class="toolbar-work" role="group" aria-label="선택한 화면 작업">
+        <button id="edit-screen" type="button" class="secondary" aria-pressed="false" hidden>AI로 화면 수정</button>
+        <button id="ai-toggle" type="button" class="tool toolbar-ai" aria-controls="panel-ai" aria-expanded="false" disabled>AI 대화</button>
+        <button id="properties-toggle" type="button" class="primary" aria-controls="inspector" aria-expanded="false" disabled>화면 검토</button>
+      </div>
     </nav>
   </header>
   <main class="workspace">
+    <section class="conversation-library" id="conversation-library" aria-labelledby="conversation-library-title" hidden>
+      <div class="conversation-library-header">
+        <div>
+          <h1 id="conversation-library-title" tabindex="-1">AI 대화 목록</h1>
+          <p id="conversation-library-project" class="screen-notes"></p>
+        </div>
+        <button type="button" class="primary" id="conversation-library-new" disabled>새 대화</button>
+      </div>
+      <div class="conversation-library-search">
+        <label class="sr-only" for="conversation-library-filter">대화 검색</label>
+        <input type="search" id="conversation-library-filter" placeholder="제목, 화면, 메시지 검색" autocomplete="off" disabled>
+      </div>
+      <p class="conversation-library-status screen-notes" id="conversation-library-status" role="status">대화를 불러오는 중입니다.</p>
+      <button type="button" class="secondary" id="conversation-library-retry" hidden>다시 불러오기</button>
+      <ul class="conversation-library-items" id="conversation-library-items" aria-label="저장된 대화"></ul>
+    </section>
+    <section class="conversation-library-empty" id="conversation-library-empty" aria-labelledby="conversation-library-empty-title" hidden>
+      <div>
+        <h2 id="conversation-library-empty-title">대화를 선택하세요</h2>
+        <p id="conversation-library-empty-copy" class="screen-notes">진행 중인 정책, 화면, 프로토타입을 이어서 확인할 수 있습니다.</p>
+      </div>
+    </section>
     <section class="canvas" aria-label="제품 화면 캔버스">
       <iframe title="제품 화면 캔버스" id="board-frame" hidden></iframe>
       <div class="frame-empty" id="frame-empty">
@@ -60,6 +120,15 @@
     </div>
     <aside class="inspector" id="inspector" aria-labelledby="screen-title">
       <header class="inspector-header">
+        <div class="conversation-library-detail" id="conversation-library-detail" hidden>
+          <button type="button" class="tool" id="conversation-library-back">대화 목록</button>
+          <div class="conversation-library-detail-name">
+            <h2 id="conversation-library-detail-title" tabindex="-1"></h2>
+            <p id="conversation-library-detail-frame" class="screen-notes"></p>
+          </div>
+          <button type="button" class="tool" id="conversation-library-return-chat" hidden>대화로 돌아가기</button>
+          <a class="tool" id="conversation-library-open-canvas">캔버스에서 열기</a>
+        </div>
         <div class="selection"><p id="screen-type" class="eyebrow"></p><h1 id="screen-title">선택한 화면</h1></div>
         <button type="button" class="tool" id="properties-close" aria-label="화면 검토 닫기"><span>닫기</span></button>
         <nav class="tabs" aria-label="선택한 화면 검토">
@@ -100,9 +169,9 @@
                 </ol>
               </div>
               <details class="pm-source" id="pm-source-details">
-                <summary>Gherkin 원문 보기</summary>
+                <summary>정책 내용 보기</summary>
                 <p class="screen-notes">검토용 정책 초안 <span id="pm-policy-version"></span></p>
-                <pre id="pm-source" aria-label="검토용 Gherkin 원문"></pre>
+                <div id="pm-source" aria-label="검토용 정책 내용" class="policy-document-content"></div>
               </details>
             </section>
             <section class="pm-task pm-design" aria-labelledby="pm-compare-title">
@@ -137,7 +206,7 @@
           <details id="screen-details" class="screen-details">
             <summary>화면 정보</summary>
             <dl class="specs">
-              <div><dt>프레임 크기</dt><dd id="screen-size">—</dd></div>
+              <div><dt>화면 크기</dt><dd id="screen-size">—</dd></div>
               <div><dt>제품 버전</dt><dd id="screen-version">—</dd></div>
               <div><dt>디자인 시스템</dt><dd id="screen-design-system">—</dd></div>
             </dl>
@@ -146,10 +215,13 @@
               <dl class="specs" id="spec-components"></dl>
             </div>
             <div class="section" id="design-links" hidden>
-              <h2>연결된 디자인 프레임</h2>
+              <h2>연결된 디자인 화면</h2>
               <div class="linked-policies" id="design-link-list"></div>
             </div>
           </details>
+        </div>
+        <div class="panel-footer screen-management" id="screen-management" hidden>
+          <button type="button" class="tool screen-delete-button" id="delete-screen" aria-haspopup="dialog">화면 삭제</button>
         </div>
       </section>
       <section id="panel-prototype" class="panel" hidden>
@@ -206,7 +278,7 @@
         </div>
       </section>
       <section id="panel-policy" class="panel" hidden>
-        <div class="panel-scroll">
+        <div class="panel-scroll policy-scroll">
           <a id="workflow-policy-chat" class="workflow-return-link" hidden>제작 대화로 돌아가기</a>
           <section id="policy-request-context" class="section" aria-labelledby="policy-request-title" tabindex="-1" hidden>
             <h2 id="policy-request-title">화면 수정 요청</h2>
@@ -218,19 +290,54 @@
             <button type="button" id="policy-open-prototype" class="secondary">프로토타입 탭으로 이동</button>
           </div>
           <div id="linked-policies" class="linked-policies" aria-label="연결된 정책" hidden></div>
-          <div class="section" id="policy-read" hidden>
+          <section class="policy-card" id="policy-read" aria-labelledby="policy-doc-title" hidden>
+            <p class="policy-card-status" id="policy-doc-status"></p>
             <h2 id="policy-doc-title"></h2>
-            <details id="policy-raw" open><summary id="policy-raw-title">Gherkin 원문</summary><pre id="policy-doc" aria-label="Gherkin 정책 원문"></pre></details>
+            <p id="policy-scenario-summary" class="screen-notes" hidden></p>
             <p id="policy-doc-source" class="screen-notes" hidden></p>
+            <dl id="policy-approval-info" class="implementation-approval" aria-label="승인 정보" hidden>
+              <dt>승인 버전</dt><dd id="policy-approved-version"></dd>
+              <dt>승인 시각</dt><dd><time id="policy-approved-at"></time></dd>
+            </dl>
             <div id="policy-scenarios" class="policy-scenarios" hidden></div>
-            <button type="button" class="secondary" id="revise-policy">이 정책 수정안 작성</button>
-          </div>
-          <div class="section" id="proposals" hidden>
-            <h2>검토 초안</h2>
-            <p class="screen-notes">가져온 제안이며 승인된 정책이 아닙니다. 편집기로 옮긴 뒤 저장·검토·승인하세요.</p>
-            <div id="proposal-list" class="linked-policies"></div>
-          </div>
-          <details class="section policy-discovery" id="policy-discovery">
+            <div class="policy-card-actions">
+              <button type="button" id="open-linked-policy-document" class="secondary policy-document-button" aria-haspopup="dialog">정책 내용 보기</button>
+              <button type="button" id="open-linked-implementation" class="tool" aria-haspopup="dialog">구현 코드</button>
+              <button type="button" id="send-development-request" class="secondary" aria-haspopup="dialog" hidden>코딩 에이전트에 보내기</button>
+              <button type="button" class="tool" id="revise-policy">AI로 수정안 작성</button>
+            </div>
+          </section>
+          <section class="policy-card" id="origin-policy-card" aria-labelledby="origin-policy-title" hidden>
+            <h2 id="origin-policy-title">참고한 승인 정책</h2>
+            <p id="origin-policy-version" class="screen-notes"></p>
+            <button type="button" class="secondary" id="open-origin-policy" aria-haspopup="dialog">참고한 원문 보기</button>
+          </section>
+          <form id="policy-editor" class="policy-editor" hidden>
+            <h2>정책 초안 작성</h2>
+            <div class="form-actions">
+              <button id="cancel-policy-editor" class="secondary" type="button">닫기</button>
+              <button id="save-policy-draft" class="primary" type="submit">정책 초안 저장</button>
+            </div>
+          </form>
+          <section class="policy-card" id="draft-content" aria-labelledby="draft-policy-title" hidden>
+            <p class="policy-card-status" id="policy-status"></p>
+            <h2 id="draft-policy-title">작성한 정책</h2>
+            <div class="policy-card-actions">
+              <button type="button" id="read-draft" class="secondary policy-document-button" aria-haspopup="dialog">승인할 정책 보기</button>
+              <button type="button" id="open-draft-policy-document" class="secondary policy-document-button" aria-haspopup="dialog" hidden>정책 내용 보기</button>
+              <button type="button" id="open-draft-implementation" class="tool" aria-haspopup="dialog">구현 코드</button>
+            </div>
+            <p id="review-note"></p>
+          </section>
+          <section id="proposals" class="policy-proposals" aria-labelledby="proposals-title" hidden>
+            <header class="policy-section-heading">
+              <h2 id="proposals-title">검토 초안</h2>
+              <span id="proposal-count" class="policy-count"></span>
+            </header>
+            <p class="screen-notes" id="proposal-guidance"></p>
+            <ul id="proposal-list" class="proposal-list"></ul>
+          </section>
+          <details class="policy-utility policy-discovery" id="policy-discovery">
             <summary>기존 정책 찾아 연결하기</summary>
             <label class="sr-only" for="policy-search">정책 제목 검색</label>
             <input id="policy-search" type="search" placeholder="정책 이름이나 내용 검색">
@@ -239,37 +346,23 @@
             <div id="candidate-detail" class="section" hidden>
               <h2 id="candidate-title"></h2>
               <p id="candidate-intro" class="screen-notes"></p>
-              <details id="candidate-raw"><summary>기존 정책 원문</summary><pre id="candidate-source"></pre></details>
+              <details id="candidate-raw"><summary>기존 정책 내용</summary><div id="candidate-source" class="policy-document-content"></div></details>
               <button type="button" id="link-existing" class="primary">기존 정책 연결</button>
             </div>
           </details>
-          <form id="policy-editor" class="policy-editor" hidden>
-            <h2>정책 초안 작성</h2>
-            <label>정책 제목<textarea name="title" rows="2" maxlength="90" required></textarea></label>
-            <label>시나리오 이름<textarea name="scenario" rows="2" maxlength="100" required></textarea></label>
-            <label>조건<textarea name="given" rows="4" maxlength="280" required placeholder="어떤 화면이나 상태에서 시작합니까?"></textarea></label>
-            <label>만일<textarea name="when" rows="4" maxlength="280" required placeholder="사용자가 어떤 동작을 합니까?"></textarea></label>
-            <label>그러면<textarea name="then" rows="4" maxlength="280" required placeholder="어떤 결과가 표시됩니까?"></textarea></label>
-            <div class="form-actions">
-              <button id="cancel-policy-editor" class="secondary" type="button">닫기</button>
-              <button id="save-policy-draft" class="primary" type="submit">Gherkin 초안 저장</button>
+          <details class="policy-utility" id="policy-records" hidden>
+            <summary>정책 기록 및 개발 요청</summary>
+            <details id="previous" hidden><summary>이전 정책 내용</summary><div id="previous-source" class="policy-document-content"></div></details>
+            <div class="policy-card-actions">
+              <a id="review-history" hidden>승인 기록 보기</a>
+              <button type="button" id="download-request" class="secondary" hidden>개발 요청 내려받기</button>
+              <button type="button" id="handoff-request" class="secondary" hidden>개발 요청 보내기</button>
             </div>
-          </form>
-          <div class="section" id="draft-content" hidden>
-            <div class="subhead"><h2>작성한 정책</h2><span class="badge" id="policy-status"></span></div>
-            <button type="button" id="read-draft" class="secondary">Gherkin 원문 확인</button>
-            <pre id="source" aria-label="Gherkin 원문" hidden></pre>
-            <details id="previous" hidden><summary>이전 원문</summary><pre id="previous-source"></pre></details>
-            <p id="review-note"></p>
-            <a id="review-history" hidden>승인 기록 보기</a>
-            <button type="button" id="download-request" class="secondary" hidden>개발 요청 내려받기</button>
-            <button type="button" id="send-development-request" class="secondary" aria-haspopup="dialog" hidden>코딩 에이전트에 보내기</button>
-            <button type="button" id="handoff-request" class="secondary" hidden>개발 요청 보내기</button>
-          </div>
+          </details>
         </div>
         <div class="panel-footer">
           <button type="button" id="edit-policy-draft" class="secondary" hidden>초안 수정</button>
-          <button type="button" id="approve" class="primary" hidden>Gherkin 승인</button>
+          <button type="button" id="approve" class="primary" hidden>정책 승인</button>
           <button type="button" id="write-with-ai" class="secondary" disabled>AI와 정책 작성</button>
           <button type="button" id="write-manually">직접 초안 작성</button>
         </div>
@@ -283,6 +376,7 @@
             <section id="conversation-list" class="conversation-list" popover role="dialog" aria-labelledby="conversation-list-title">
               <header><h2 id="conversation-list-title">AI 대화 목록</h2>
                 <button type="button" class="tool" popovertarget="conversation-list" popovertargetaction="hide">닫기</button></header>
+              <a id="conversation-library-full" class="conversation-library-full" href="/conversations">전체 목록 열기</a>
               <p id="conversation-list-empty" class="screen-notes">이 프로젝트에 저장된 대화가 없습니다.</p>
               <div id="conversation-list-items"></div>
             </section>
@@ -305,13 +399,12 @@
                 <button type="button" id="workflow-preview-early" class="secondary" hidden>동작 시안 만들기</button>
                 <a id="workflow-screen-link" hidden>등록한 화면 보기</a>
               </div>
-              <details id="workflow-policy-details" hidden>
-                <summary>Gherkin 원문</summary>
-                <pre id="workflow-policy-source" aria-label="제작 정책 Gherkin 원문"></pre>
-                <button type="button" id="edit-workflow-policy" class="secondary">원문 수정</button>
-              </details>
+              <div class="workflow-actions" id="workflow-policy-actions" hidden>
+                <button type="button" id="open-workflow-policy-document" class="secondary" aria-haspopup="dialog">정책 내용 보기</button>
+                <button type="button" id="edit-workflow-policy" class="secondary">원문 직접 편집</button>
+              </div>
               <form id="workflow-policy-editor" hidden>
-                <label for="workflow-policy-input">Gherkin 원문 수정</label>
+                <label for="workflow-policy-input">정책 원문 직접 편집</label>
                 <textarea id="workflow-policy-input" rows="8" required spellcheck="false"></textarea>
                 <div class="workflow-actions">
                   <button type="submit" id="save-workflow-policy" class="primary">원문 저장</button>
@@ -325,10 +418,10 @@
             </section>
             <section id="screen-authoring-card" class="screen-authoring-card" aria-labelledby="authored-screen-title" hidden>
               <h2 id="authored-screen-title" tabindex="-1"></h2>
-              <iframe id="authored-screen-preview" sandbox title="등록 전 HTML 시안"></iframe>
+              <iframe id="authored-screen-preview" sandbox title="등록 전 화면 시안"></iframe>
               <details id="authored-screen-policy">
-                <summary>함께 등록할 Gherkin 초안</summary>
-                <pre id="authored-screen-source"></pre>
+                <summary>함께 등록할 정책 초안</summary>
+                <div id="authored-screen-source" class="policy-document-content"></div>
               </details>
               <button type="button" class="primary" id="register-authored-screen">캔버스에 등록</button>
             </section>
@@ -336,10 +429,10 @@
             <span id="message-copy-status" class="sr-only" role="status"></span>
             <p id="ai-progress" class="ai-progress" role="status" hidden></p>
             <div id="ai-recommendation" class="policy-recommendation" hidden>
-              <div><p class="screen-notes">Codex가 찾은 기존 정책</p><strong id="ai-recommendation-title"></strong></div>
+              <div><p class="screen-notes">AI가 찾은 관련 정책</p><strong id="ai-recommendation-title"></strong></div>
               <button type="button" id="ai-view-candidate" class="secondary">기존 정책 검토</button>
             </div>
-            <button type="button" id="talk-propose" class="secondary" hidden>Gherkin 초안 작성</button>
+            <button type="button" id="talk-propose" class="secondary" hidden>정책 초안 작성</button>
           </div>
           <button type="button" id="latest-response" class="secondary" hidden>최신 메시지</button>
         </div>
@@ -353,24 +446,24 @@
               </div>
             </div>
             <div class="ai-draft-nav">
-              <button type="button" id="ai-source-expand" class="secondary" aria-controls="ai-draft-body" aria-expanded="false" hidden>원문 확대</button>
+              <button type="button" id="ai-source-expand" class="secondary" aria-haspopup="dialog" hidden>정책 크게 보기</button>
               <button type="button" id="close-ai-draft" class="tool">대화로 돌아가기</button>
             </div>
           </header>
           <div class="policy-review-modes" role="group" aria-label="초안 검토 보기">
-            <button type="button" id="ai-show-changes" aria-pressed="true">변경점</button>
-            <button type="button" id="ai-show-source" aria-pressed="false">Gherkin 원문</button>
+            <button type="button" id="ai-show-changes" aria-pressed="true">변경 내용</button>
+            <button type="button" id="ai-show-source" aria-pressed="false">정책 내용</button>
             <button type="button" id="ai-show-preview" aria-pressed="false">화면 미리보기</button>
           </div>
           <div id="ai-draft-body" class="ai-draft-body" tabindex="0" role="region" aria-label="초안 검토 내용">
             <div id="ai-draft-changes">
-              <details id="ai-draft-base"><summary id="ai-draft-base-title">기존 승인 원문</summary><pre id="ai-draft-base-source"></pre></details>
-              <pre id="ai-draft-diff" aria-label="검토할 변경 내용"></pre>
+              <details id="ai-draft-base"><summary id="ai-draft-base-title">이전 승인 정책</summary><div id="ai-draft-base-source" class="policy-document-content"></div></details>
+              <div id="ai-draft-diff" aria-label="달라진 정책 내용"></div>
             </div>
-            <pre id="ai-draft-source" aria-label="대화에서 작성한 Gherkin 원문" hidden></pre>
+            <div id="ai-draft-source" aria-label="대화에서 작성한 정책 내용" hidden class="policy-document-content"></div>
             <div id="ai-source-feedback" class="ai-source-feedback" hidden>
               <p id="ai-source-message" class="screen-notes" role="status"></p>
-              <button type="button" id="retry-ai-source" class="secondary">원문 다시 불러오기</button>
+              <button type="button" id="retry-ai-source" class="secondary">정책 다시 불러오기</button>
             </div>
             <div id="ai-preview-actions" class="policy-actions" hidden>
               <p class="screen-notes">등록된 기존 시나리오에서 제품 동작을 확인합니다.</p>
@@ -379,7 +472,7 @@
             </div>
           </div>
           <footer class="ai-draft-footer">
-            <p class="screen-notes" id="ai-approval-hint">승인하려면 Gherkin 원문을 먼저 여세요.</p>
+            <p class="screen-notes" id="ai-approval-hint">승인하려면 정책 내용을 먼저 여세요.</p>
             <div class="ai-draft-actions">
               <button type="button" id="ai-revise" class="secondary">수정 요청</button>
               <button type="button" id="ai-approve" class="primary" aria-describedby="ai-approval-hint" disabled>이 버전 승인</button>
@@ -436,6 +529,160 @@
       </section>
     </aside>
   </main>
+  <dialog id="conversation-library-new-dialog" class="conversation-library-new-dialog" aria-labelledby="conversation-library-new-title">
+    <form id="conversation-library-new-form">
+      <h2 id="conversation-library-new-title">새 대화</h2>
+      <label for="conversation-library-new-frame">작업할 화면</label>
+      <select id="conversation-library-new-frame" required></select>
+      <p class="screen-notes" id="conversation-library-new-error" role="status" hidden></p>
+      <div class="policy-actions">
+        <button type="submit" class="primary" id="conversation-library-create">대화 시작</button>
+        <button type="button" class="secondary" id="conversation-library-cancel">취소</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="implementation-dialog" class="canvas-create-dialog implementation-dialog" aria-labelledby="implementation-title">
+    <header>
+      <h2 id="implementation-title">구현 코드</h2>
+      <button type="button" id="close-implementation" class="tool" autofocus>닫기</button>
+    </header>
+    <div class="canvas-create-fields implementation-body">
+      <p id="implementation-status" class="screen-notes" role="status"></p>
+      <div id="implementation-evidence"></div>
+    </div>
+  </dialog>
+  <dialog id="screen-change-dialog" class="canvas-create-dialog screen-change-dialog" aria-labelledby="screen-change-title">
+    <header><h2 id="screen-change-title">화면과 정책 검토</h2></header>
+    <form id="screen-change-form" class="canvas-create-form">
+      <div class="canvas-create-fields screen-change-body">
+        <div class="screen-change-target">
+          <strong id="screen-change-name"></strong>
+          <p class="screen-notes" id="screen-change-description"></p>
+        </div>
+        <div id="screen-change-scope"></div>
+        <p class="screen-notes">확인한 범위가 개발 요청 초안으로 전송함에 저장됩니다.</p>
+        <p class="screen-notes canvas-create-error" id="screen-change-error" role="alert" hidden></p>
+      </div>
+      <footer class="canvas-create-footer">
+        <button type="button" class="secondary" id="cancel-screen-change" autofocus>취소</button>
+        <button type="submit" class="primary" id="confirm-screen-change">확인하고 저장</button>
+      </footer>
+    </form>
+  </dialog>
+  <dialog id="deleted-screens-dialog" class="canvas-create-dialog deleted-screens-dialog" aria-labelledby="deleted-screens-title" aria-describedby="deleted-screens-intro">
+    <header class="deleted-screens-header">
+      <div class="deleted-screens-heading">
+        <h2 id="deleted-screens-title">삭제한 화면</h2>
+        <p class="deleted-screens-summary" id="deleted-screens-summary" hidden></p>
+      </div>
+      <button type="button" id="close-deleted-screens" class="tool" autofocus>닫기</button>
+    </header>
+    <div class="canvas-create-fields deleted-screens-body">
+      <p class="screen-notes deleted-screens-intro" id="deleted-screens-intro">복구를 누르면 해당 화면이 캔버스에서 열립니다.</p>
+      <div class="deleted-screens-empty" id="deleted-screens-empty" hidden>
+        <span class="deleted-screens-glyph" aria-hidden="true"></span>
+        <p class="deleted-screens-empty-title">삭제한 화면이 없습니다</p>
+        <p class="screen-notes">삭제한 화면은 여기에서 확인하고 복구할 수 있습니다.</p>
+      </div>
+      <ul class="deleted-screens-list" id="deleted-screens-list" aria-label="삭제한 화면, 최근 삭제 순"></ul>
+      <p class="screen-notes canvas-create-error deleted-screens-error" id="restore-screen-error" role="alert" hidden></p>
+    </div>
+  </dialog>
+  <dialog id="new-canvas-screen-dialog" class="canvas-create-dialog" aria-labelledby="new-canvas-screen-title">
+    <header>
+      <h2 id="new-canvas-screen-title">새 화면 등록</h2>
+      <button type="button" class="tool" id="close-new-canvas-screen">닫기</button>
+    </header>
+    <div class="canvas-create-unavailable" id="screen-creation-unavailable" hidden>
+      <p>화면을 만들려면 화면 제작을 지원하는 디자인 시스템을 연결해 주세요.</p>
+      <a id="screen-creation-settings">프로젝트 설정 열기</a>
+    </div>
+    <form id="create-canvas-screen" class="canvas-create-form">
+      <div class="canvas-create-fields">
+        <p class="screen-notes" id="screen-creation-design"></p>
+        <label class="canvas-create-field">화면 이름<input name="title" required maxlength="90" autofocus></label>
+        <label class="canvas-create-field">화면 설명<textarea name="summary" rows="2" required maxlength="220"></textarea></label>
+        <div id="screen-creation-sections" class="screen-creation-sections"></div>
+        <button type="button" id="add-screen-creation-section" class="secondary">섹션 추가</button>
+        <label class="canvas-create-field" id="screen-creation-policy-label" hidden>연결할 정책 (선택)<select id="screen-creation-policy"></select></label>
+        <p id="screen-creation-error" class="screen-notes canvas-create-error" role="alert" hidden></p>
+      </div>
+      <footer class="canvas-create-footer">
+        <button type="button" id="create-screen-with-ai" class="secondary" hidden>AI와 만들기</button>
+        <button type="submit" id="save-new-canvas-screen" class="primary">화면 등록</button>
+      </footer>
+    </form>
+  </dialog>
+  <template id="screen-creation-section-template">
+    <fieldset class="screen-creation-section">
+      <legend></legend>
+      <label class="canvas-create-field">섹션 제목<input name="section-title" required maxlength="90"></label>
+      <label class="canvas-create-field">섹션 내용<textarea name="section-content" rows="2" required maxlength="220"></textarea></label>
+      <button type="button" class="tool remove-screen-creation-section">섹션 삭제</button>
+    </fieldset>
+  </template>
+  <dialog id="new-canvas-policy-dialog" class="canvas-create-dialog" aria-labelledby="new-canvas-policy-title">
+    <header>
+      <h2 id="new-canvas-policy-title">새 정책 등록</h2>
+      <button type="button" class="tool" id="close-new-canvas-policy">닫기</button>
+    </header>
+    <form id="choose-new-policy-screen" class="canvas-create-form">
+      <div class="canvas-create-fields">
+        <p id="new-policy-ai-intro" class="screen-notes">AI와 정책을 정리한 뒤, 같은 대화에서 화면 시안과 실행 프로토타입을 만들 수 있습니다.</p>
+        <div id="new-policy-target" class="canvas-create-field" hidden>
+          <label for="new-policy-screen">정책을 적용할 화면</label>
+          <select id="new-policy-screen"></select>
+          <p id="new-policy-screen-status" class="screen-notes" role="status"></p>
+        </div>
+        <fieldset id="unlinked-policy-fields" class="unlinked-policy-fields" hidden disabled></fieldset>
+        <p id="policy-creation-error" class="screen-notes canvas-create-error" role="alert" hidden></p>
+      </div>
+      <footer class="canvas-create-footer">
+        <button type="button" id="write-new-canvas-policy-manually" class="secondary">직접 작성</button>
+        <button type="submit" id="begin-new-canvas-policy" class="primary" autofocus>AI와 정책 만들기</button>
+      </footer>
+    </form>
+  </dialog>
+  <template id="policy-fields-template">
+    <label>정책 제목<textarea name="title" rows="2" maxlength="90" required></textarea></label>
+    <label>시나리오 이름<textarea name="scenario" rows="2" maxlength="100" required></textarea></label>
+    <label>조건<textarea name="given" rows="3" maxlength="280" required placeholder="어떤 상태에서 시작합니까?"></textarea></label>
+    <label>사용자 행동<textarea name="when" rows="3" maxlength="280" required placeholder="사용자가 어떤 동작을 합니까?"></textarea></label>
+    <label>기대 결과<textarea name="then" rows="3" maxlength="280" required placeholder="어떤 결과가 나타납니까?"></textarea></label>
+  </template>
+  <dialog id="unlinked-policies-dialog" class="canvas-create-dialog" aria-labelledby="unlinked-policies-title">
+    <header>
+      <h2 id="unlinked-policies-title">연결 대기 정책</h2>
+      <button type="button" class="tool" id="close-unlinked-policies">닫기</button>
+    </header>
+    <form id="attach-unlinked-policy" class="canvas-create-form">
+      <div class="canvas-create-fields">
+        <label class="canvas-create-field">정책 초안<select id="unlinked-policy-select" required autofocus></select></label>
+        <button type="button" class="secondary" id="view-unlinked-policy" aria-haspopup="dialog">정책 내용 보기</button>
+        <label class="canvas-create-field" id="unlinked-policy-frame-label">연결할 기존 화면<select id="unlinked-policy-frame" required></select></label>
+        <p id="unlinked-policy-no-frames" class="screen-notes" hidden>새 화면을 등록할 때 이 정책을 연결할 수 있습니다.</p>
+        <p id="unlinked-policy-error" class="screen-notes canvas-create-error" role="alert" hidden></p>
+      </div>
+      <footer class="canvas-create-footer">
+        <button type="button" id="screen-from-unlinked-policy" class="secondary">새 화면 등록</button>
+        <button type="submit" id="attach-unlinked-policy-submit" class="primary">화면에 연결</button>
+      </footer>
+    </form>
+  </dialog>
+  <dialog id="gherkin-document" class="gherkin-document" aria-labelledby="gherkin-document-title">
+    <header class="gherkin-document-header">
+      <div>
+        <p class="screen-notes">정책 내용</p>
+        <h2 id="gherkin-document-title" tabindex="-1" autofocus></h2>
+      </div>
+      <div class="gherkin-document-actions">
+        <button type="button" id="copy-gherkin-source" class="secondary">원문 복사</button>
+        <button type="button" id="close-gherkin-document" class="tool">닫기</button>
+      </div>
+    </header>
+    <p class="screen-notes gherkin-copy-status" id="gherkin-copy-status" role="status"></p>
+    <article id="gherkin-document-scroll" class="policy-document-content" tabindex="0" aria-label="시나리오별 정책 내용"></article>
+  </dialog>
   <dialog id="workflow-prototype-dialog" class="workflow-dialog" aria-labelledby="workflow-dialog-title">
     <div class="workflow-dialog-layout">
       <header class="workflow-dialog-header">
@@ -536,14 +783,14 @@
       <dl class="specs" id="handoff-facts" hidden>
         <div><dt>대상 저장소</dt><dd id="handoff-repository"></dd></div>
         <div><dt>화면</dt><dd id="handoff-screen"></dd></div>
-        <div><dt>빌드</dt><dd id="handoff-build"></dd></div>
+        <div><dt>화면 버전</dt><dd id="handoff-build"></dd></div>
         <div><dt>디자인</dt><dd id="handoff-design"></dd></div>
         <div><dt>검수</dt><dd id="handoff-review-note"></dd></div>
       </dl>
       <section id="handoff-policy" hidden>
         <h3>정책</h3>
         <p id="handoff-policy-title" class="handoff-policy-title"></p>
-        <pre id="handoff-gherkin" aria-label="개발 요청 Gherkin 정책"></pre>
+        <div id="handoff-gherkin" aria-label="개발 요청에 포함된 정책" class="policy-document-content"></div>
       </section>
       <section id="handoff-files-section" hidden>
         <h3>파일 <span id="handoff-file-count"></span></h3>
@@ -565,11 +812,11 @@
     <div class="handoff-body">
       <p id="handoff-review-status" class="screen-notes" role="status" hidden></p>
       <details open>
-        <summary>승인 Gherkin 원문</summary>
-        <pre id="handoff-review-gherkin" aria-label="승인 Gherkin 원문"></pre>
+        <summary>승인 정책 내용</summary>
+        <div id="handoff-review-gherkin" aria-label="승인 정책 내용" class="policy-document-content"></div>
       </details>
-      <iframe id="handoff-review-frame" title="프로토타입 검수 프레임" sandbox="allow-scripts allow-forms" hidden></iframe>
-      <label class="handoff-observed-label" for="handoff-review-observed">검수 관찰 (1~400자)</label>
+      <iframe id="handoff-review-frame" title="검수할 프로토타입" sandbox="allow-scripts allow-forms" hidden></iframe>
+      <label class="handoff-observed-label" for="handoff-review-observed">확인한 동작과 결과 (1~400자)</label>
       <textarea id="handoff-review-observed" rows="3" minlength="1" maxlength="400"
         placeholder="프로토타입에서 확인한 동작과 결과를 적어 주세요."></textarea>
     </div>

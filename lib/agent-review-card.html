@@ -14,7 +14,16 @@
     #project { font-size: 12px; overflow-wrap: anywhere; }
     #status { margin: 6px 0 12px; }
     summary { cursor: pointer; }
-    pre { max-height: 18rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px; background: color-mix(in srgb, CanvasText 7%, transparent); border-radius: 6px; }
+    .policy-document-content { max-height: 20rem; overflow: auto; overflow-wrap: anywhere; padding-top: 8px; }
+    .policy-document-content p, .policy-document-content blockquote { white-space: pre-wrap; }
+    .policy-document-content :is(h2,h3,h4) { margin: 0 0 6px; font-size: 1.05em; }
+    .policy-document-section + .policy-document-section { border-top: 1px solid color-mix(in srgb, CanvasText 20%, transparent); padding-top: 9px; margin-top: 9px; }
+    .policy-document-steps { display: grid; gap: 5px; margin: 0 0 8px; }
+    .policy-document-steps > div { display: grid; grid-template-columns: 3em minmax(0, 1fr); gap: 6px; }
+    .policy-document-steps dt { font-weight: 650; }
+    .policy-document-steps dd { margin: 0; }
+    .policy-document-table { overflow: auto; }
+    .policy-document-table :is(th,td) { padding: 3px 6px; text-align: start; }
     a { display: inline-block; color: LinkText; margin-top: 12px; text-underline-offset: 3px; }
     #link-fallback { display: block; margin-top: 6px; overflow-wrap: anywhere; }
   </style>
@@ -25,8 +34,8 @@
     <h1 id="screen">정책 검수</h1>
     <p id="status" role="status">검수 정보를 불러오는 중</p>
     <details id="source" open hidden>
-      <summary>Gherkin 원문</summary>
-      <pre id="gherkin"></pre>
+      <summary>정책 내용</summary>
+      <div id="policy-contents" class="policy-document-content" tabindex="0" aria-label="시나리오별 정책 내용"></div>
     </details>
     <a id="canvas-link" hidden>캔버스에서 열기</a>
     <code id="link-fallback" hidden></code>

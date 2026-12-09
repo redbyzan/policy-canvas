@@ -6,6 +6,18 @@
   if (!world || !layout) return;
   const projectPath = location.pathname.slice(0, -'/canvas-board'.length);
   const catalog = JSON.parse(byId('policy-canvas-data').textContent);
+  const deleted = new Set(JSON.parse(byId('policy-canvas-deleted-screens')?.textContent ?? '[]'));
+  const sourceFrames = catalog.frames;
+  catalog.frames = sourceFrames.filter(frame => !deleted.has(frame.id));
+  for (const node of world.querySelectorAll('.canvas-artboard')) {
+    if (!deleted.has(node.dataset.frameId)) continue;
+    const pair = node.closest('.screen-pair');
+    node.remove();
+    if (pair && !pair.querySelector('.canvas-artboard')) pair.remove();
+  }
+  for (const row of byId('canvas-screens')?.querySelectorAll('[data-choice-key]') ?? []) {
+    if (deleted.has(row.dataset.choiceKey)) row.remove();
+  }
   const created = JSON.parse(byId('policy-canvas-created-screens')?.textContent ?? '[]');
   for (const item of created) {
     const pair = document.createElement('div');
@@ -29,7 +41,7 @@
   const nodes = new Map([...world.querySelectorAll('.canvas-artboard')].map(node => [node.dataset.frameId, node]));
   const pairFor = node => node.parentElement;
   const scope = projectPath === '/p/unad-agent' ? '' : projectPath;
-  const arrangementKey = 'policy-canvas.arrangement.' + (scope ? scope + '.' : '') + [...frames.keys()].filter(id => !frames.get(id).capture).join('.');
+  const arrangementKey = 'policy-canvas.arrangement.' + (scope ? scope + '.' : '') + sourceFrames.filter(frame => !frame.capture).map(frame => frame.id).join('.');
   for (const item of created) frames.set(item.id, { ...item, gap: '등록된 HTML 화면' });
   let positions = {};
   try {
@@ -166,6 +178,25 @@
   function wheel(values) {
     viewport.dispatchEvent(new WheelEvent('wheel', { cancelable: true, ...values }));
   }
+
+  function zoomFromPointer(deltaY, clientX, clientY) {
+    focusRequest++;
+    wheel({ ctrlKey: true, deltaY, clientX, clientY });
+  }
+
+  // Imported boards already accept Ctrl-wheel. Normalize the shortcut before
+  // their camera handles it so existing build artifacts need no change.
+  viewport.addEventListener('wheel', event => {
+    if (!(event.ctrlKey || event.metaKey) || !event.deltaY) return;
+    if (event.ctrlKey && !event.metaKey && event.deltaMode === 0) {
+      if (event.isTrusted) focusRequest++;
+      return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewport.clientHeight : 1;
+    zoomFromPointer(event.deltaY * unit, event.clientX, event.clientY);
+  }, { capture: true, passive: false });
 
   function boundsOf(targets) {
     const boxes = targets.map(target => target.getBoundingClientRect());
@@ -520,6 +551,16 @@
   });
 
   addEventListener('message', event => {
+    if (event.data?.type === 'policy-canvas:zoom-wheel') {
+      const embedded = event.origin === 'null' ? preview?.frame :
+        event.origin === location.origin ? nodes.get(activeExample)?.querySelector('iframe.inline-frame') : undefined;
+      if (!embedded || event.source !== embedded.contentWindow) return;
+      const { deltaY, x, y } = event.data;
+      if (!Number.isFinite(deltaY) || !deltaY || ![x, y].every(value => Number.isFinite(value) && value >= 0 && value <= 1)) return;
+      const bounds = embedded.getBoundingClientRect();
+      if (bounds.width && bounds.height) zoomFromPointer(deltaY, bounds.left + x * bounds.width, bounds.top + y * bounds.height);
+      return;
+    }
     if (preview && event.source === preview.frame.contentWindow && event.origin === 'null') {
       if (event.data?.type === 'policy-canvas:area') {
         if (preview.pmMode !== 'inspect' && !preview.htmlMode && !preview.editing &&

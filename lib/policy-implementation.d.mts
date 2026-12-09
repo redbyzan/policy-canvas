@@ -1,0 +1,23 @@
+export interface CucumberEvidence {
+  status: 'passed' | 'failed';
+  cases: number;
+  outcomes: Record<string, number>;
+  checkedAt: string;
+}
+export interface ImplementationEvidence {
+  scenario: string;
+  policyFile: string;
+  implementation: { path: string; line: number; excerpt: string; sha256: string; description: string;
+    change?: { kind: 'added' | 'modified'; diff: string; truncated: boolean } }[];
+  checks: { path: string; test: string; sha256: string }[];
+  status: 'unavailable' | 'unverified' | 'passed' | 'failed';
+  checkedAt?: string;
+  revision?: string | null;
+  cucumber: { runnable: boolean; blocked: boolean; completedAt?: string; result: CucumberEvidence | null } | null;
+}
+export function policyImplementation(root: string | undefined, project: string, source: string | undefined,
+  enabled?: boolean, screenId?: string): Promise<ImplementationEvidence[]>;
+export function runPolicyCucumber(root: string | undefined, project: string, source: string, scenario: unknown,
+  screenId?: string): Promise<CucumberEvidence>;
+export function completePolicyImplementation(root: string, project: string, policyFile: string, screenId: string): number;
+export function verifyPolicyImplementation(root: string, project: string): boolean;

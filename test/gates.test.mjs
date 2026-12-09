@@ -11,11 +11,21 @@ import { AstBuilder, GherkinClassicTokenMatcher, Parser, compile } from '@cucumb
 import { IdGenerator } from '@cucumber/messages';
 import { contract, hash } from '../lib/policy.mjs';
 import { reviewPrototypeUrl } from '../lib/review-prototype.mjs';
+import { reviewScreenChange } from '../apps/api/dist/screen-change.js';
 
 const editRule = { frameId: 'layout', component: contract.component, domId: 'composer', label: '메시지 입력창',
   property: 'margin-block-end', baseline: '--space-5', spacing: { '--space-2': 8, '--space-5': 20 } };
 const headerRule = { frameId: 'layout', component: 'chat_header', selector: 'header.app-bar', label: '대화 헤더',
   property: 'padding-inline', baseline: '--space-5' };
+
+async function confirmScreenChange(send, route, payload) {
+  const preview = await send('screen-change-preview', { ...payload, operation: '/api/' + route });
+  assert.equal(preview.status, 200, await preview.clone().text());
+  const { version, change } = await preview.json();
+  assert.match(version, /^[a-f0-9]{64}$/);
+  assert.ok(change.scope.length);
+  return send(route, { ...payload, reviewVersion: version });
+}
 
 async function withServer(run, { multiple = false, editable = false, handoff = false, reviewPrototypes, configure = async () => {} } = {}) {
   const state = await mkdtemp(join(tmpdir(), 'policy-canvas-test-'));
@@ -27,7 +37,7 @@ async function withServer(run, { multiple = false, editable = false, handoff = f
     { id: 'target', title: '모바일 AI FDE', surface: 'AI FDE', capture: true, policyIds: [] },
     { id: 'reference', title: '일반 챗봇', surface: '일반 챗봇', policyIds: ['chat-scroll'] },
   ], policies: [
-    { id: 'chat-scroll', title: '채팅 읽기 위치', markdown: '읽던 위치를 유지한다.', scenarios: [] },
+    { id: 'chat-scroll', title: '채팅 읽기 위치', markdown: '읽던 위치를 유지한다.', source: 'policies/chat-scroll.feature', scenarios: [] },
   ] };
   if (editable) catalog.frames.push({ id: 'layout', title: '공용 대화 레이아웃', surface: '일반 챗봇',
     component: contract.component, policyIds: ['chat-scroll'] });
@@ -91,6 +101,53 @@ async function withServer(run, { multiple = false, editable = false, handoff = f
     await rm(state, { recursive: true, force: true });
   }
 }
+
+test('화면 삭제는 검토한 정책과 소스 경로를 개발 요청에 보존한다', { timeout: 10000 }, async () => {
+  await withServer(async ({ send, origin, getWorkspace }) => {
+    const frameId = 'reference';
+    const inbox = () => fetch(origin + '/api/development-requests').then(response => response.json());
+    const outbox = () => fetch(origin + '/api/development-outbox').then(response => response.json());
+    assert.equal((await send('delete-screen', { frameId })).status, 409);
+    const { version, change } = await (await send('screen-change-preview', { frameId, operation: '/api/delete-screen' })).json();
+    assert.equal(change.action, 'delete');
+    assert.equal(change.findings[0].kind, 'conflict');
+    assert.equal(change.findings[0].sourcePath, 'policies/chat-scroll.feature');
+    assert.match(change.scope[0], /화면과 진입 경로를 제거/);
+    assert.equal((await getWorkspace()).state.deletedScreens, undefined);
+    assert.equal((await outbox()).requests.length, 0);
+    assert.equal((await send('delete-screen', { frameId: 'target', reviewVersion: version })).status, 409);
+    const removed = await send('delete-screen', { frameId, reviewVersion: version });
+    assert.equal(removed.status, 200);
+    const { request } = await removed.json();
+    const [entry] = (await outbox()).requests;
+    assert.equal(entry.id, request.id);
+    assert.equal(entry.status, 'draft');
+    assert.deepEqual(entry.change.findings, change.findings);
+    assert.equal((await inbox()).requests.length, 0);
+    assert.equal((await send('screen-change-request-send', { requestId: entry.id, version })).status, 409);
+    assert.equal((await send('screen-change-request-send', { requestId: entry.id, version: entry.version })).status, 200);
+    assert.equal((await inbox()).requests[0].id, entry.id);
+    const detail = await fetch(origin + '/api/development-requests?id=' + entry.id);
+    assert.equal(detail.status, 200);
+    assert.deepEqual((await detail.json()).brief.change.findings, change.findings);
+    const revision = (await getWorkspace()).state.revision;
+    assert.equal((await confirmScreenChange(send, 'restore-screen', { frameId, revision })).status, 200);
+    assert.equal((await inbox()).requests.length, 0, '복구 후 이미 전송한 삭제 지시서를 다시 열 수 없다');
+  });
+});
+
+test('새 화면 정책에서 동일한 조건의 결과가 달라지면 충돌 후보를 기록한다', () => {
+  const base = 'Feature: Access\n  Scenario: Role check\n    Given a user is signed in\n    When the user opens the policy\n';
+  const policy = { id: 'read', title: 'Read access', digest: 'a'.repeat(64), state: '등록 정책',
+    source: '```gherkin\n' + base + '    Then the user reads the policy\n```\n', linked: false };
+  const review = reviewScreenChange('add', 'New screen', 'Create a screen', [policy],
+    { title: 'New policy', source: base + '    Then access is denied\n' });
+  assert.equal(review.findings[0].kind, 'conflict');
+  assert.equal(review.findings[0].scenario, 'Role check');
+  const sameOutcome = reviewScreenChange('add', 'New screen', 'Create a screen', [policy],
+    { title: 'New policy', source: base + '    Then the user reads the policy\n' });
+  assert.equal(sameOutcome.findings[0].kind, 'review');
+});
 
 test('handoff requires opening and reviewing the exact approved offline prototype', { timeout: 10000 }, async () => {
   await withServer(async ({ send, origin, workspace }) => {
@@ -187,6 +244,10 @@ test('기존 원문을 재사용하고 확인한 초안만 승인하며, 수정 
     assert.deepEqual(await readPilot(), emptyPilot);
     const revision = snapshot.revision;
     const digest = draft.digest;
+    const { document } = await valid('policy-document', { source: draft.source });
+    assert.equal(document.sections[0].title, input.scenario);
+    assert.equal(document.sections[0].steps[2].text, input.then);
+    assert.equal((await getWorkspace()).state.revision, revision);
     assert.equal((await send('approve', { revision, digest })).status, 409);
     const inspection = await valid('inspect-draft', { revision, digest });
     assert.equal(inspection.source, draft.source);
@@ -285,7 +346,9 @@ test('선택한 입력창만 토큰으로 편집하고 시안과 승인 정책�
     assert.match(await designPreview.text(), /const viewSpacing = "--space-2"/);
 
     const change = async action => {
-      const response = await send('screen-edit', { frameId: 'layout', artifact, designRevision, revision: snapshot.revision, action });
+      const response = await confirmScreenChange(send, 'screen-edit', {
+        frameId: 'layout', artifact, designRevision, revision: snapshot.revision, action,
+      });
       assert.equal(response.status, 200);
       snapshot = await response.json();
     };
@@ -293,7 +356,13 @@ test('선택한 입력창만 토큰으로 편집하고 시안과 승인 정책�
     assert.equal(snapshot.screens.layout.screenEdit.applied, '--space-2');
     assert.equal(snapshot.screens.layout.screenEdit.preview, undefined);
     assert.equal((await fetch(designUrl)).status, 200);
+    const outbox = async () => (await (await fetch(origin + '/api/development-outbox')).json()).requests;
+    const [appliedRequest] = await outbox();
     await change('reset');
+    const requests = await outbox();
+    assert.equal(requests.length, 1);
+    assert.notEqual(requests[0].id, appliedRequest.id);
+    assert.equal(requests[0].status, 'draft');
     assert.equal((await fetch(designUrl)).status, 404);
     assert.equal((await getWorkspace()).state.screens.layout.screenEdit.applied, undefined);
     assert.equal(snapshot.screens.layout.approved, undefined);
@@ -553,7 +622,7 @@ test('AI screens require a project catalog and one exact confirmation for an edi
     assert.doesNotMatch(html, /<태그>/);
     assert.equal((await send('register-screen', { frameId: 'reference', revision, proposalId: proposal.id })).status, 409);
     assert.equal((await send('register-screen', { revision, proposalId: proposal.id }, 'https://example.test')).status, 403);
-    const registered = await send('register-screen', { revision, proposalId: proposal.id });
+    const registered = await confirmScreenChange(send, 'register-screen', { revision, proposalId: proposal.id });
     assert.equal(registered.status, 201);
     const { state: saved, receipt } = await registered.json();
     assert.deepEqual(receipt, { id: proposal.id, title: screen.title });
@@ -573,6 +642,30 @@ test('AI screens require a project catalog and one exact confirmation for an edi
     assert.match(await live.text(), /data-policy-canvas-pick/);
     assert.equal((await getWorkspace()).frameEditors.find(editor => editor.frameId === proposal.id).selector, '#section-1');
     assert.equal((await fetch(origin + '/frame?screen=target&proposal=' + proposal.id)).status, 409);
+
+    const policyDraftId = 'draft-' + 'f'.repeat(32);
+    const independent = await send('create-unlinked-policy', { frameId: null, revision: saved.revision, policyDraftId, input: draft });
+    assert.equal(independent.status, 201);
+    const firstPolicy = (await independent.json()).state;
+    assert.equal(firstPolicy.unlinkedPolicyDrafts[policyDraftId].source, proposal.policySource);
+    assert.deepEqual(firstPolicy.screens, saved.screens);
+    assert.equal((await send('attach-policy-draft', { revision: firstPolicy.revision, frameId: proposal.id, policyDraftId })).status, 409);
+    const screenId = 'manual-' + 'e'.repeat(32);
+    const manual = { revision: firstPolicy.revision, screenId, policyDraftId,
+      input: { title: '직접 등록한 화면', summary: '프로젝트의 디자인 시스템이 적용된다', sections: [{ title: '설정', content: '저장한다' }] } };
+    const created = await confirmScreenChange(send, 'create-screen', manual);
+    assert.equal(created.status, 201);
+    const manualReceipt = await created.json();
+    const after = await getWorkspace();
+    assert.equal(after.state.screens[screenId].draft.source, proposal.policySource);
+    assert.equal(after.state.screens[screenId].draft.digest, manualReceipt.policyDigest);
+    assert.equal(after.state.screens[screenId].approved, undefined);
+    assert.equal(after.state.unlinkedPolicyDrafts[policyDraftId], undefined);
+    assert.equal(after.frameEditors.find(editor => editor.frameId === screenId).selector, '#section-1');
+    const replay = await send('create-screen', manual);
+    assert.equal(replay.status, 200);
+    assert.deepEqual(await replay.json(), manualReceipt);
+    assert.equal((await getWorkspace()).state.revision, after.state.revision);
   }, { async configure(state, env) {
     await configureCodexFixture(state, env, screen);
     const colors = { canvas: '--canvas', surface: '--surface', border: '--border', ink: '--ink', muted: '--muted', accent: '--accent' };
@@ -619,7 +712,14 @@ test('AI conversations resume independently on the same screen and stay in their
     assert.equal((await send('attachment-preview', { previewId, conversationId: first })).status, 200);
     assert.equal((await send('attachment-preview', { previewId, conversationId: second })).status, 404);
     assert.equal((await send('dialogue', { conversationId: first, frameId: 'reference', revision: saved.revision }, origin)).status, 404);
-    const other = await (await fetch(origin + '/p/policy-canvas/api/workspace')).json();
+    const listPage = await fetch(origin + '/p/policy-canvas/conversations');
+    assert.equal(listPage.status, 200);
+    assert.match(await listPage.text(), /id="conversation-library"/);
+    const listView = await (await fetch(origin + '/p/unad-agent/api/workspace?view=conversations')).json();
+    assert.deepEqual(listView.conversationFrames.map(frame => frame.title), ['모바일 AI FDE', '일반 챗봇']);
+    assert.deepEqual(userMessages(listView.state.conversations[first]), ['첫 대화', '첫 대화를 이어서 말합니다']);
+    const other = await (await fetch(origin + '/p/policy-canvas/api/workspace?view=conversations')).json();
+    assert.deepEqual(other.conversationFrames.map(frame => frame.title), ['캔버스 작업 화면']);
     assert.equal(other.state.conversations, undefined);
     assert.equal(other.state.screens.target.history[0].text, '합성 캔버스 대화');
     const crossProject = await fetch(origin + '/p/policy-canvas/api/dialogue', {
@@ -768,19 +868,25 @@ test('등록한 시안은 현재 초안의 정확한 지문과 화면이 같을 
   }, { reviewPrototypes: 'not-a-list' });
 });
 
-test('conversation workflow binds policy, screen, prototype and verification to exact versions', { timeout: 20000 }, async () => {
+test('project policy conversations can start without a screen and bind the screen, prototype and verification to exact versions', { timeout: 20000 }, async () => {
   await withServer(async ({ send, origin, getWorkspace }) => {
     const post = async (path, body, status = 200) => {
       const response = await send(path, { revision: (await getWorkspace()).state.revision, ...body });
       assert.equal(response.status, status, path + ' ' + JSON.stringify(body) + await response.clone().text());
       return response.json();
     };
-    const { conversationId } = await post('conversations', {}, 201);
+    const frameId = (await getWorkspace()).projectPolicyContext.id;
+    const { conversationId } = await post('conversations', { start: 'project-policy' }, 201);
     const other = (await post('conversations', {}, 201)).conversationId;
-    const base = { frameId: 'target', conversationId, model: 'fixture-model' };
+    const base = { frameId, conversationId, model: 'fixture-model' };
     const flow = (action, extra = {}) => post('conversation-workflow', { ...base, action, ...extra });
     const conversation = state => state.state.conversations[conversationId];
     const quiet = (await getWorkspace()).state.screens;
+    const listed = await (await fetch(origin + '/api/agent-review')).json();
+    assert.ok(listed.screens.every(screen => screen.id !== frameId));
+    const consulted = await post('dialogue', { ...base, intent: 'chat', text: '빈 이름이면 오류를 안내하고 값이 있으면 완료를 표시합니다.' });
+    assert.equal(consulted.conversations[conversationId].history.at(-1).role, 'assistant');
+    assert.deepEqual(consulted.screens, quiet);
 
     const drafted = conversation(await flow('draft-policy', { text: '이름 필수 규칙으로 정책을 작성해 주세요.' })).workflowPolicy;
     assert.equal((drafted.source.match(/시나리오:/g) ?? []).length, 2);
@@ -792,13 +898,13 @@ test('conversation workflow binds policy, screen, prototype and verification to 
 
     let proposal = conversation(await flow('prepare-screen')).screenProposal;
     assert.equal(proposal.policyDigest, saved.digest);
-    const preview = await fetch(origin + '/frame?screen=target&proposal=' + proposal.id + '&conversation=' + conversationId);
+    const preview = await fetch(origin + '/frame?' + new URLSearchParams({ screen: frameId, proposal: proposal.id, conversation: conversationId }));
     assert.match(await preview.text(), /id="section-1"[\s\S]*<input id="applicant-name"[\s\S]*<button type="submit"/);
     const newer = conversation(await flow('save-policy', { source: saved.source + '# 수정\n' })).workflowPolicy;
     await post('register-screen', { ...base, proposalId: proposal.id, policyDigest: saved.digest }, 409);
     proposal = conversation(await flow('prepare-screen')).screenProposal;
     await post('register-screen', { ...base, proposalId: proposal.id }, 409);
-    const registered = await (await send('register-screen', { revision: (await getWorkspace()).state.revision, ...base,
+    const registered = await (await confirmScreenChange(send, 'register-screen', { revision: (await getWorkspace()).state.revision, ...base,
       proposalId: proposal.id, policyDigest: newer.digest })).json();
     const screenId = registered.receipt.id;
     assert.equal(registered.state.screens[screenId].draft.source, newer.source);
@@ -838,6 +944,26 @@ test('conversation workflow binds policy, screen, prototype and verification to 
     let verified = conversation(await flow('run-verification', { prototypeId: prototype.id, observations: observed }));
     assert.equal(verified.prototypeVerification.passed, true);
     assert.equal(verified.prototypeCurrent, true);
+
+    assert.equal((await confirmScreenChange(send, 'delete-screen', {
+      revision: (await getWorkspace()).state.revision, frameId: screenId,
+    })).status, 200);
+    const inTrash = await getWorkspace();
+    assert.equal(inTrash.state.deletedScreens[screenId].restorable, true);
+    assert.ok(inTrash.state.deletedScreens[screenId].deletedAt);
+    assert.equal(inTrash.state.deletedScreens[screenId].created, undefined);
+    assert.equal((await fetch(url)).status, 404);
+    assert.equal((await confirmScreenChange(send, 'restore-screen', {
+      revision: (await getWorkspace()).state.revision, frameId: screenId,
+    })).status, 200);
+    const restored = await getWorkspace();
+    assert.equal(restored.state.deletedScreens[screenId], undefined);
+    assert.equal(restored.state.screens[screenId].draft.digest, work.draft.digest);
+    assert.equal(conversation(restored).screenReceipt.id, screenId);
+    assert.equal(conversation(restored).prototypeVerification.passed, true);
+    assert.equal((await fetch(url)).status, 200);
+    assert.match(await (await fetch(origin + '/frame?html=' + screenId)).text(), /data-policy-canvas-pick/);
+
     verified = conversation(await flow('run-verification', { prototypeId: prototype.id,
       observations: observed.map(item => item.id === 'valid' ? { ...item, complete: false } : item) }));
     assert.equal(verified.prototypeVerification.passed, false);
@@ -858,8 +984,34 @@ test('conversation workflow binds policy, screen, prototype and verification to 
       action: 'run-verification', prototypeId: prototype.id, observations: observed })).status, 409);
     assert.equal((await send('conversation-workflow', { revision: (await getWorkspace()).state.revision, ...base,
       conversationId: other, action: 'run-verification', prototypeId: prototype.id, observations: observed })).status, 404);
+
+    const deletionRevision = (await getWorkspace()).state.revision;
+    assert.equal((await send('delete-screen', { revision: deletionRevision - 1, frameId: screenId })).status, 409);
+    assert.equal((await confirmScreenChange(send, 'delete-screen', {
+      revision: (await getWorkspace()).state.revision, frameId: screenId,
+    })).status, 200);
+    const afterDeletion = await getWorkspace();
+    assert.ok(afterDeletion.state.deletedScreens[screenId]);
+    assert.equal(afterDeletion.state.screens[screenId].active.approved.digest, work.draft.digest);
+    assert.equal(conversation(afterDeletion).screenReceipt, undefined);
+    assert.ok(conversation(afterDeletion).workflowPolicy.source.includes('기존 승인 이후 변경'));
+    assert.equal((await fetch(origin + '/frame?html=' + screenId)).status, 404);
+    assert.equal((await fetch(url)).status, 404);
+    assert.equal((await fetch(origin + '/api/agent-review?screen=' + screenId)).status, 404);
+    assert.equal((await send('delete-screen', { revision: deletionRevision, frameId: screenId })).status, 200);
+    assert.equal((await getWorkspace()).state.revision, afterDeletion.state.revision);
+    const updatedProjectPolicy = await flow('save-policy', { source: newer.source + '# 다른 화면 제작을 준비한다\n' });
+    assert.equal((await confirmScreenChange(send, 'restore-screen', {
+      revision: (await getWorkspace()).state.revision, frameId: screenId,
+    })).status, 200);
+    const restoredAfterEditing = await getWorkspace();
+    assert.equal(conversation(restoredAfterEditing).workflowPolicy.digest, conversation(updatedProjectPolicy).workflowPolicy.digest);
+    assert.equal(conversation(restoredAfterEditing).screenReceipt, undefined);
+    assert.equal((await fetch(origin + '/frame?html=' + screenId)).status, 200);
+    assert.equal((await fetch(url)).status, 404);
   }, { async configure(state, env) {
     await configureCodexFixture(state, env, null);
+    await writeFile(join(state, 'codex-started'), 'ready');
     const colors = { canvas: '--canvas', surface: '--surface', border: '--border', ink: '--ink', muted: '--muted', accent: '--accent' };
     await writeFile(join(state, 'theme.css'), ':root{' + Object.values(colors).map(token => token + ':#123').join(';') + '}');
     await writeFile(join(state, 'catalog.json'), JSON.stringify({ version: 1, layouts: ['stack'], colors,
