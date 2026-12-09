@@ -49,6 +49,21 @@ npm 설치에서 설정을 선택하면 Codex 프로젝트 MCP에 `policy_canvas
 
 사용자가 검토한 버전의 승인을 요청하면 에이전트는 프로젝트 ID, 화면 ID, Gherkin 지문으로 `policy_canvas_approve`를 호출합니다. MCP 클라이언트에서 원문과 지문을 확인하고 승인하면 캔버스에 기록됩니다. 클라이언트가 확인 창을 지원하지 않으면 검수 링크에서 승인합니다. 에이전트는 같은 지문의 승인 여부를 조회한 뒤 구현을 이어갑니다. [검수 절차](skills/policy-canvas/references/agent-review.md)
 
+#### 터미널에서 검토하고 승인
+
+사람이 터미널에서 특정 초안을 직접 보고 그 버전만 승인할 수 있습니다. 프로젝트의 `policy-canvas dev` 인스턴스가 실행 중이어야 합니다. `--url`은 `http://127.0.0.1:<포트>`만 허용하며 생략하면 프로젝트 설정의 포트를 씁니다. 프로젝트나 화면이 하나뿐이면 `--project`, `--screen`을 생략할 수 있습니다.
+
+```sh
+npm exec -- policy-canvas review --project <프로젝트 ID> --screen <화면 ID>
+npm exec -- policy-canvas approve --project <프로젝트 ID> --screen <화면 ID> --digest <지문> --revision <리비전>
+npm exec -- policy-canvas review-status --project <프로젝트 ID> --screen <화면 ID> --digest <지문>
+```
+
+- `review`는 제목, Gherkin 원문, 지문, 승인 상태, 승인에 쓸 리비전을 표시합니다. 제어 문자와 방향 전환 문자는 `⟦U+XXXX⟧`로 표시하며 저장된 원문은 바꾸지 않습니다.
+- `approve`는 대화형 터미널에서만 동작합니다. 지문과 리비전이 현재 초안과 같은지 확인하고 원문을 보여 준 뒤 `approve <지문 앞 8자>`를 입력해야 기록합니다. 자동 승인 옵션은 없습니다. 비대화형 입력, 입력 취소(EOF/Ctrl-C), 다른 입력은 아무것도 기록하지 않고 종료 코드 1을 반환합니다. 확인 사이에 초안이나 작업 공간이 바뀌면 서버가 거절하며 `review`부터 다시 실행합니다. 같은 지문이 이미 승인되어 있으면 기록과 승인자를 바꾸지 않고 종료 코드 0으로 알립니다.
+- `review-status`는 그 지문이 현재 승인본일 때만 종료 코드 0이며, 아니면 `pending`·`changed`·`stale`·`missing` 진단을 출력합니다.
+- 권한은 로컬 운영자 계정에 있습니다. macOS·Linux에서 `dev`가 저장소에서 제외되는 `.policy-canvas/state/cli-approval.key`(0600)를 만들고 서버가 파일 소유권과 요청 서명을 검증합니다. 서버가 승인자(`os:<계정>`), 채널(`cli`), 시각을 기록합니다. 다른 환경에서는 캔버스 또는 MCP에서 승인하세요. 프로젝트 설정의 승인 이력과 MCP가 같은 승인 기록을 읽습니다.
+
 실행 중인 로컬 시안은 제품 빌드의 `project.json`에 `reviewPrototypes`로 등록합니다. 화면 ID, MCP 검수 응답의 `review.digest`, 시안 이름과 브라우저가 접속할 로컬 URL을 지정합니다. 등록한 지문이 현재 버전과 일치하면 검수 링크의 **프로토타입** 탭에서 시안을 엽니다.
 
 ### 코딩 에이전트에 개발지시서 보내기
