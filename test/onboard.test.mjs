@@ -10,6 +10,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { buildOnboarding } from '../lib/onboard.mjs';
 
 const cli = resolve(fileURLToPath(new URL('..', import.meta.url)), 'scripts/policy-canvas.mjs');
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -110,6 +111,90 @@ test('onboard builds a deterministic board, preserves exact bytes, and rejects i
     mutate(bad);
     write(root, bad);
     assert.notEqual(run(root, ['onboard', '--manifest', 'manifest.json']).status, 0, name);
+  }
+});
+
+test('onboard registers isolated HTML-only screens with explicit and automatic section editing', { timeout: 15_000 }, async t => {
+  const { root, manifest } = fixture();
+  t.after(clean(root));
+  manifest.frames = ['login', 'preferences'].map((id, index) => {
+    const html = '<!doctype html><html><head><style>:root{--space-3:12px;--space-4:16px}' +
+      '#content{padding-block:var(--space-4)}</style></head><body><main id="content">Screen ' + index + '</main></body></html>';
+    const file = 'src/' + id + '.html';
+    writeFileSync(join(root, file), html);
+    const spacing = { '--space-3': 12, '--space-4': 16 };
+    const edit = index ? { spacing } : { regions: [{ component: 'content', selector: '#content', label: 'Content',
+      property: 'padding-block', baseline: '--space-4', spacing }] };
+    return { id, title: id, kind: 'product', notes: id, sources: [file], policies: index ? [] : ['login-policy'],
+      html: { file, sha256: sha(html), ...edit } };
+  });
+  for (const mutate of [
+    row => { row.sha256 = '0'.repeat(64); },
+    row => { row.regions[0].spacing['--space-4'] = 18; },
+    row => { row.regions.push({ ...row.regions[0], component: 'duplicate' }); },
+  ]) {
+    const bad = structuredClone(manifest);
+    mutate(bad.frames[0].html);
+    write(root, bad);
+    assert.throws(() => buildOnboarding(root, 'manifest.json'));
+  }
+  write(root, manifest);
+  const onboarded = run(root, ['onboard', '--manifest', 'manifest.json']);
+  assert.equal(onboarded.status, 0, onboarded.stderr);
+  assert.match(onboarded.stdout, /편집 가능한 HTML 화면 2개/);
+  const configFile = join(root, '.policy-canvas/config.json');
+  const config = JSON.parse(readFileSync(configFile, 'utf8'));
+  for (const frame of manifest.frames) {
+    const installed = readFileSync(join(root, config.projectBuild, 'screen-' + frame.id + '.html'));
+    assert.equal(sha(installed), frame.html.sha256);
+  }
+  const probe = createServer();
+  await once(probe.listen(0, '127.0.0.1'), 'listening');
+  config.port = probe.address().port;
+  await new Promise(resolveClose => probe.close(resolveClose));
+  writeFileSync(configFile, JSON.stringify(config));
+  const dev = spawn(process.execPath, [cli, 'dev'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
+  const exit = once(dev, 'exit');
+  try {
+    await Promise.race([once(dev.stdout, 'data'), exit.then(() => { throw new Error('dev exited'); })]);
+    const origin = 'http://127.0.0.1:' + config.port;
+    const { frameEditors, requestKey, state } = await (await fetch(origin + '/api/workspace')).json();
+    assert.equal(frameEditors.length, 1);
+    assert.equal(frameEditors[0].artifact, manifest.frames[0].html.sha256);
+    const frame = await fetch(origin + '/frame?html=preferences&inspect=1');
+    assert.equal(frame.status, 200);
+    assert.match(frame.headers.get('content-security-policy'), /default-src 'none'.*sandbox allow-scripts allow-forms/);
+    const source = await frame.text();
+    assert.match(source, /data-policy-canvas-pick/);
+    assert.match(source, /const inspect = true/);
+    assert.match(source, /Screen 1/);
+    assert.doesNotMatch(source, /Screen 0/);
+    const ordinary = await (await fetch(origin + '/frame?html=preferences')).text();
+    assert.match(ordinary, /const inspect = false/);
+    assert.match(ordinary, /event\.target\.closest\(sections\)/);
+    assert.equal((await fetch(origin + '/frame?html=missing')).status, 404);
+    const screenSelection = { artifact: manifest.frames[1].html.sha256, label: '본문',
+      anchor: { cssPath: '#content', stableId: 'content', tagName: 'main' }, section: { kind: 'section', title: '본문' } };
+    const bindArea = (property, selection = screenSelection) => fetch(origin + '/api/screen-edit/area', {
+      method: 'POST', headers: { Origin: origin, 'X-Policy-Session': requestKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ frameId: 'preferences', revision: state.revision,
+        screenSelection: selection, automaticEdit: { property, baselinePx: 16 } }),
+    });
+    assert.equal((await bindArea('padding-block', { ...screenSelection, artifact: manifest.frames[0].html.sha256 })).status, 409);
+    assert.equal((await bindArea('color')).status, 422);
+    const binding = await bindArea('padding-block');
+    assert.equal(binding.status, 201);
+    const { editor } = await binding.json();
+    assert.equal(editor.automatic, true);
+    assert.equal(editor.selector, '#content');
+    assert.equal(editor.baselinePx, 16);
+    assert.deepEqual(editor.spacing, { '--space-3': 12, '--space-4': 16 });
+    assert.notEqual(frameEditors[0].designRevision, editor.designRevision);
+    assert.equal((await fetch(origin + '/frame?edit=preferences&design=' + frameEditors[0].designRevision)).status, 409);
+    assert.equal((await fetch(origin + '/frame?edit=preferences&design=' + editor.designRevision)).status, 200);
+  } finally {
+    dev.kill();
+    await exit;
   }
 });
 

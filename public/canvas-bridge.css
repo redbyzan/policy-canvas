@@ -17,6 +17,9 @@ body.policy-canvas {
   --shadow: rgb(var(--pc-shadow-rgb) / 12%);
   display: block;
 }
+.canvas-artboard[data-created] .artboard-gap { min-width: 360px; min-height: 160px; padding: 16px; color: var(--pc-muted); border: 1px solid var(--pc-line); }
+.canvas-artboard[data-created] .inline-frame { display: block; border: 0; }
+.canvas-artboard[data-created] [hidden] { display: none; }
 .policy-canvas .canvas-header,
 .policy-canvas .stage-heading,
 .policy-canvas .policy-sheet,

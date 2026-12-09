@@ -338,6 +338,37 @@ test('선택 영역과 디자인 규칙이 일치할 때만 시안을 저장하�
   }, { editable: true, configure: configureCodexFixture });
 });
 
+test('화면 수정에서 정책이 필요한 답변에 원래 화면, 요청과 선택 영역을 저장한다', { timeout: 15000 }, async () => {
+  await withServer(async ({ send, workspace, getWorkspace }) => {
+    const { artifact, component, designRevision, frameId } = workspace.frameEditor;
+    const screenSelection = { artifact, label: '메시지 입력창', anchor: { stableId: 'composer', cssPath: 'form#composer',
+      textQuote: { exact: '메시지를 입력하세요' } }, section: { kind: 'section', identifier: 'composer' } };
+    const dialogue = (text, revision = 0) => send('dialogue', { intent: 'design', dialogueId: 'a'.repeat(32),
+      model: 'fixture-model', frameId, artifact, component, designRevision, screenSelection, text, revision });
+    const text = '여기서 미리보기가 제공되어야 합니다.';
+    const changed = await dialogue(text);
+    assert.equal(changed.status, 200);
+    const updated = await changed.json();
+    const { screenEdit, draft } = updated.screens[frameId];
+    assert.equal(draft, undefined);
+    assert.equal(screenEdit.preview, undefined);
+    const request = screenEdit.history.at(-1).policyRequest;
+    assert.equal(request.frameId, frameId);
+    assert.equal(request.text, text);
+    assert.equal(request.area.label, screenSelection.label);
+    assert.equal(request.area.artifact, artifact);
+    assert.equal(request.area.anchor.cssPath, screenSelection.anchor.cssPath);
+    assert.equal(request.area.anchor.textQuote, '메시지를 입력하세요');
+    assert.deepEqual((await getWorkspace()).state.screens[frameId].screenEdit.history.at(-1).policyRequest, request);
+
+    const reply = await dialogue('뜻을 확인해 주세요.', updated.revision);
+    assert.equal(reply.status, 200);
+    const { screenEdit: clarified } = (await reply.json()).screens[frameId];
+    assert.equal(clarified.history.at(-1).policyRequest, undefined);
+    assert.equal(clarified.preview, undefined);
+  }, { editable: true, configure: configureCodexFixture });
+});
+
 test('프로젝트 디자인 시스템별 토큰을 강제하고 디자인 버전이 바뀌면 이전 시안을 격리한다', { timeout: 15000 }, async () => {
   await withServer(async ({ origin }) => {
     const model = 'fixture-model';
@@ -440,7 +471,7 @@ test('진행 중인 대화만 중지하고, 전송을 완료한 첨부는 대화
   }, { configure: configureCodexFixture });
 });
 
-async function configureCodexFixture(state, env) {
+async function configureCodexFixture(state, env, screen) {
   await writeFile(join(state, 'codex'), `#!${process.execPath}
 const { existsSync, writeFileSync } = require('node:fs');
 const { createInterface } = require('node:readline');
@@ -461,13 +492,32 @@ if (process.argv[2] === '--version') {
     write({ id, result: results[method] });
     if (method !== 'turn/start') return;
     const design = params.outputSchema.properties.spacing;
-    if (!design && !existsSync(started)) {
+    const properties = params.outputSchema.properties;
+    if (properties.scenarios || properties.form) {
+      const form = { title: '워크숍 참가 신청', summary: '이름을 입력해 신청합니다.', label: '이름', placeholder: '합성 이름 입력',
+        submit: '신청', error: '이름을 입력해 주세요.', success: '신청이 완료되었습니다.' };
+      const policy = { title: '워크숍 참가 신청', scenarios: [
+        { name: '이름을 비우고 신청한다', given: '신청 화면이 초기 상태다', when: '이름 없이 신청을 누른다', then: '이름 필수 오류를 표시한다' },
+        { name: '유효한 이름으로 신청한다', given: '신청 화면이 초기 상태다', when: '테스트참가자01로 신청을 누른다', then: '신청 완료를 표시한다' }] };
+      const body = properties.scenarios ? policy : { form };
+      write({ method: 'turn/completed', params: { threadId: 'fixture-thread', turn: { status: 'completed',
+        items: [{ type: 'agentMessage', text: JSON.stringify({ reply: '준비했습니다.', ...body }) }] } } });
+      return;
+    }
+    if (!design && !params.outputSchema.properties.screen && !existsSync(started)) {
       writeFileSync(started, 'started');
       return;
     }
-    const answer = design ? { reply: '아래 여백을 8px로 표시합니다.',
-      spacing: params.input[0].text.includes('허용되지 않은 CSS') ? '0px;display:none' :
-        params.input[0].text.includes('대체 토큰') ? '--other-gap' : '--space-2' } : { reply: '검수 응답' };
+    const screen = ${JSON.stringify(screen ?? null)};
+    if (screen && params.input[0].text.includes('등록되지 않은 토큰')) screen.sections[0].spacing = '--missing-token';
+    const prompt = params.input[0].text;
+    const answer = design ? (prompt.includes('"request":"여기서 미리보기가') ?
+      { reply: '미리보기 정책을 검토해 주세요.', outcome: 'policy', spacing: null } :
+      prompt.includes('"request":"뜻을 확인해') ? { reply: '어떤 영역을 말씀하시나요?', outcome: 'clarify', spacing: null } :
+      { reply: '아래 여백을 8px로 표시합니다.', outcome: 'design',
+        spacing: prompt.includes('허용되지 않은 CSS') ? '0px;display:none' :
+          prompt.includes('대체 토큰') ? '--other-gap' : '--space-2' }) :
+      params.outputSchema.properties.screen ? { reply: '화면 시안을 준비했습니다.', screen } : { reply: '검수 응답' };
     write({ method: 'turn/completed', params: { threadId: 'fixture-thread', turn: { status: 'completed',
       items: [{ type: 'agentMessage', text: JSON.stringify(answer) }] } } });
   });
@@ -475,6 +525,114 @@ if (process.argv[2] === '--version') {
 `, { mode: 0o700 });
   env.PATH = [state, env.PATH].join(delimiter);
 }
+
+test('AI screens require a project catalog and one exact confirmation for an editable HTML frame', { timeout: 15000 }, async () => {
+  const draft = { title: '승인 상세', scenario: '승인 상세를 본다', given: '승인된 정책이 있다',
+    when: '승인 상세 화면을 연다', then: '승인 버전과 시각을 표시한다' };
+  const screen = { title: '승인 상세', summary: '승인된 정책을 확인한다', layout: 'stack', policy: draft,
+    sections: [{ componentId: 'properties', title: '승인 정보', text: null,
+      items: [{ label: '버전', value: '<태그>' }], spacing: '--space-4' }] };
+  await withServer(async ({ send, origin, workspace, getWorkspace }) => {
+    assert.equal(workspace.screenAuthoring, true);
+    const listing = async () => (await (await fetch(origin + '/api/agent-review')).json()).screens;
+    const before = await listing();
+    const request = { intent: 'chat', model: 'fixture-model', text: '새 화면 만들기' };
+    const invalid = await send('dialogue', { ...request, text: '등록되지 않은 토큰을 써 주세요.' });
+    assert.equal(invalid.status, 422);
+    assert.deepEqual((await getWorkspace()).state, workspace.state);
+    const reply = await send('dialogue', request);
+    assert.equal(reply.status, 200);
+    const { revision, screens } = await reply.json();
+    const proposal = screens.target.screenProposal;
+    assert.ok(proposal.policySource.includes(draft.then));
+    assert.deepEqual(await listing(), before);
+    const preview = await fetch(origin + '/frame?screen=target&proposal=' + proposal.id);
+    assert.equal(preview.status, 200);
+    const html = await preview.text();
+    assert.match(html, /&lt;태그&gt;/);
+    assert.doesNotMatch(html, /<태그>/);
+    assert.equal((await send('register-screen', { frameId: 'reference', revision, proposalId: proposal.id })).status, 409);
+    assert.equal((await send('register-screen', { revision, proposalId: proposal.id }, 'https://example.test')).status, 403);
+    const registered = await send('register-screen', { revision, proposalId: proposal.id });
+    assert.equal(registered.status, 201);
+    const { state: saved, receipt } = await registered.json();
+    assert.deepEqual(receipt, { id: proposal.id, title: screen.title });
+    assert.equal(saved.screens[proposal.id].draft.manifest.artifact, hash(html));
+    assert.equal(saved.screens[proposal.id].draft.source, proposal.policySource);
+    assert.equal(saved.screens[proposal.id].approved, undefined);
+    assert.equal(saved.createdScreens, undefined);
+    assert.equal(saved.screens.target.screenReceipt.id, proposal.id);
+    assert.equal(saved.screens.target.screenProposal, undefined);
+    assert.deepEqual(await listing(), [...before, { id: proposal.id, title: screen.title }]);
+    const retry = await send('register-screen', { revision, proposalId: proposal.id });
+    assert.equal(retry.status, 200);
+    assert.deepEqual((await retry.json()).receipt, receipt);
+    assert.equal((await getWorkspace()).state.revision, saved.revision);
+    const live = await fetch(origin + '/frame?html=' + proposal.id + '&inspect=1');
+    assert.equal(live.status, 200);
+    assert.match(await live.text(), /data-policy-canvas-pick/);
+    assert.equal((await getWorkspace()).frameEditors.find(editor => editor.frameId === proposal.id).selector, '#section-1');
+    assert.equal((await fetch(origin + '/frame?screen=target&proposal=' + proposal.id)).status, 409);
+  }, { async configure(state, env) {
+    await configureCodexFixture(state, env, screen);
+    const colors = { canvas: '--canvas', surface: '--surface', border: '--border', ink: '--ink', muted: '--muted', accent: '--accent' };
+    await writeFile(join(state, 'theme.css'), ':root{' + Object.values(colors).map(token => token + ':#123').join(';') + '}');
+    await writeFile(join(state, 'catalog.json'), JSON.stringify({ version: 1, layouts: ['stack'], colors,
+      spacing: { '--space-3': 12, '--space-4': 16 }, components: [{ id: 'properties', label: '속성 목록', kind: 'properties' }] }));
+    env.POLICY_CANVAS_SOURCES = join(state, 'sources.json');
+    await writeFile(env.POLICY_CANVAS_SOURCES, JSON.stringify({ designSystems: [
+      { id: 'theme', label: '테마', version: '1', source: '로컬', file: 'theme.css', screenCatalog: 'catalog.json', defaultFor: 'unad-agent' },
+    ] }));
+  } });
+});
+
+test('AI conversations resume independently on the same screen and stay in their project', { timeout: 15000 }, async () => {
+  await withServer(async ({ send, origin, workspace, getWorkspace }) => {
+    await send('dialogue', { intent: 'chat', model: 'fixture-model', text: '기존 화면 대화' });
+    const legacy = (await getWorkspace()).state.screens.target.history;
+    assert.equal(legacy[0].text, '기존 화면 대화');
+    const create = async () => {
+      const next = await getWorkspace();
+      const response = await send('conversations', { revision: next.state.revision });
+      assert.equal(response.status, 201);
+      return (await response.json()).conversationId;
+    };
+    const first = await create();
+    const second = await create();
+    assert.notEqual(first, second);
+    const speak = async (conversationId, text, attachments) => {
+      const next = await getWorkspace();
+      const response = await send('dialogue', {
+        intent: 'chat', model: 'fixture-model', revision: next.state.revision, conversationId, text, attachments,
+      });
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+    await speak(first, '첫 대화', [{ name: 'notes.txt', data: Buffer.from('새 대화의 첨부').toString('base64') }]);
+    await speak(second, '두 번째 대화');
+    const saved = await speak(first, '첫 대화를 이어서 말합니다');
+    const userMessages = chat => chat.history.filter(message => message.role === 'user').map(message => message.text);
+    assert.deepEqual(userMessages(saved.conversations[first]), ['첫 대화', '첫 대화를 이어서 말합니다']);
+    assert.deepEqual(userMessages(saved.conversations[second]), ['두 번째 대화']);
+    assert.deepEqual(saved.screens.target.history, legacy);
+    const previewId = saved.conversations[first].history[0].attachments[0].previewId;
+    assert.equal((await send('attachment-preview', { previewId, conversationId: first })).status, 200);
+    assert.equal((await send('attachment-preview', { previewId, conversationId: second })).status, 404);
+    assert.equal((await send('dialogue', { conversationId: first, frameId: 'reference', revision: saved.revision }, origin)).status, 404);
+    const other = await (await fetch(origin + '/p/policy-canvas/api/workspace')).json();
+    assert.equal(other.state.conversations, undefined);
+    assert.equal(other.state.screens.target.history[0].text, '합성 캔버스 대화');
+    const crossProject = await fetch(origin + '/p/policy-canvas/api/dialogue', {
+      method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', 'X-Policy-Session': other.requestKey },
+      body: JSON.stringify({ frameId: 'target', revision: other.state.revision, conversationId: first, intent: 'chat', model: 'fixture-model', text: '이어가기' }),
+    });
+    assert.equal(crossProject.status, 404);
+    assert.notEqual(workspace.requestKey, other.requestKey);
+  }, { multiple: true, async configure(state, env) {
+    await configureCodexFixture(state, env);
+    await writeFile(join(state, 'codex-started'), 'ready');
+  } });
+});
 
 test('승인된 다중 프로젝트 정책의 저장과 승인 기록 분리', { timeout: 10000 }, async t => {
   const path = new URL('../policies/projects/connection.feature', import.meta.url);
@@ -608,4 +766,132 @@ test('등록한 시안은 현재 초안의 정확한 지문과 화면이 같을 
     assert.ok(workspace.project);
     assert.deepEqual(workspace.reviewPrototypes, []);
   }, { reviewPrototypes: 'not-a-list' });
+});
+
+test('conversation workflow binds policy, screen, prototype and verification to exact versions', { timeout: 20000 }, async () => {
+  await withServer(async ({ send, origin, getWorkspace }) => {
+    const post = async (path, body, status = 200) => {
+      const response = await send(path, { revision: (await getWorkspace()).state.revision, ...body });
+      assert.equal(response.status, status, path + ' ' + JSON.stringify(body) + await response.clone().text());
+      return response.json();
+    };
+    const { conversationId } = await post('conversations', {}, 201);
+    const other = (await post('conversations', {}, 201)).conversationId;
+    const base = { frameId: 'target', conversationId, model: 'fixture-model' };
+    const flow = (action, extra = {}) => post('conversation-workflow', { ...base, action, ...extra });
+    const conversation = state => state.state.conversations[conversationId];
+    const quiet = (await getWorkspace()).state.screens;
+
+    const drafted = conversation(await flow('draft-policy', { text: '이름 필수 규칙으로 정책을 작성해 주세요.' })).workflowPolicy;
+    assert.equal((drafted.source.match(/시나리오:/g) ?? []).length, 2);
+    assert.equal(drafted.digest, hash(drafted.source));
+    assert.deepEqual((await getWorkspace()).state.screens, quiet);
+    await post('conversation-workflow', { ...base, action: 'save-policy', source: '기능: 하나' }, 422);
+    const saved = conversation(await flow('save-policy', { source: drafted.source + '\n' })).workflowPolicy;
+    assert.notEqual(saved.digest, drafted.digest);
+
+    let proposal = conversation(await flow('prepare-screen')).screenProposal;
+    assert.equal(proposal.policyDigest, saved.digest);
+    const preview = await fetch(origin + '/frame?screen=target&proposal=' + proposal.id + '&conversation=' + conversationId);
+    assert.match(await preview.text(), /id="section-1"[\s\S]*<input id="applicant-name"[\s\S]*<button type="submit"/);
+    const newer = conversation(await flow('save-policy', { source: saved.source + '# 수정\n' })).workflowPolicy;
+    await post('register-screen', { ...base, proposalId: proposal.id, policyDigest: saved.digest }, 409);
+    proposal = conversation(await flow('prepare-screen')).screenProposal;
+    await post('register-screen', { ...base, proposalId: proposal.id }, 409);
+    const registered = await (await send('register-screen', { revision: (await getWorkspace()).state.revision, ...base,
+      proposalId: proposal.id, policyDigest: newer.digest })).json();
+    const screenId = registered.receipt.id;
+    assert.equal(registered.state.screens[screenId].draft.source, newer.source);
+    assert.equal(registered.state.screens[screenId].approved, undefined);
+    const again = await send('register-screen', { revision: 0, ...base, proposalId: proposal.id, policyDigest: newer.digest });
+    assert.deepEqual((await again.json()).receipt, registered.receipt);
+
+    const prototype = conversation(await flow('prepare-prototype')).prototypeProposal;
+    const url = origin + '/frame?workflow=' + conversationId + '&prototype=' + prototype.id;
+    const runtime = await fetch(url);
+    assert.equal(runtime.status, 200);
+    const runtimeHtml = await runtime.text();
+    assert.match(runtimeHtml, /policy-canvas:verify-prototype/);
+    const channel = 'a'.repeat(32);
+    const liveRuntime = await fetch(url + '&channel=' + channel);
+    assert.equal(liveRuntime.status, 200);
+    assert.equal(hash(await liveRuntime.text()), prototype.artifact);
+    assert.equal(hash(runtimeHtml), prototype.artifact);
+    assert.equal((await fetch(url + '&channel=bad')).status, 422);
+    assert.equal((await fetch(origin + '/frame?workflow=' + other + '&prototype=' + prototype.id)).status, 404);
+    assert.equal((await send('conversation-workflow', { revision: (await getWorkspace()).state.revision, ...base,
+      action: 'register-prototype', prototypeId: prototype.id })).status, 409);
+
+    const work = (await getWorkspace()).state.screens[screenId];
+    const { inspection } = await (await send('inspect-draft', { revision: (await getWorkspace()).state.revision, frameId: screenId,
+      digest: work.draft.digest })).json();
+    await post('approve', { frameId: screenId, digest: work.draft.digest, inspection });
+    const receipt = conversation(await flow('register-prototype', { prototypeId: prototype.id })).prototypeReceipt;
+    assert.deepEqual(receipt, { id: prototype.id, title: prototype.title, frameId: screenId });
+    const repeat = await send('conversation-workflow', { revision: 0, ...base, action: 'register-prototype', prototypeId: prototype.id });
+    assert.equal(repeat.status, 200);
+
+    const observed = [['empty', true, false], ['whitespace', true, false], ['valid', false, true], ['retry', false, true]]
+      .map(([id, error, complete]) => ({ id, error, complete }));
+    assert.equal((await send('conversation-workflow', { revision: (await getWorkspace()).state.revision, ...base,
+      action: 'run-verification', prototypeId: prototype.id, observations: observed.slice(1) })).status, 422);
+    let verified = conversation(await flow('run-verification', { prototypeId: prototype.id, observations: observed }));
+    assert.equal(verified.prototypeVerification.passed, true);
+    assert.equal(verified.prototypeCurrent, true);
+    verified = conversation(await flow('run-verification', { prototypeId: prototype.id,
+      observations: observed.map(item => item.id === 'valid' ? { ...item, complete: false } : item) }));
+    assert.equal(verified.prototypeVerification.passed, false);
+    assert.equal(verified.prototypeVerification.cases.length, 4);
+    const changedPolicy = await flow('save-policy', { source: newer.source + '# 기존 승인 이후 변경\n' });
+    assert.equal(changedPolicy.state.screens[screenId].approved, null);
+    assert.equal(changedPolicy.state.screens[screenId].draft.source, newer.source + '# 기존 승인 이후 변경\n');
+    assert.equal(changedPolicy.state.screens[screenId].active.approved.digest, work.draft.digest);
+    assert.equal(conversation(changedPolicy).prototypeCurrent, false);
+    assert.equal((await fetch(url)).status, 409);
+
+    const input = { title: '변경', scenario: '다른 정책', given: '화면이 열렸다', when: '이름을 비운다', then: '오류를 표시한다' };
+    await post('draft', { frameId: screenId, input });
+    const stale = conversation(await getWorkspace());
+    assert.equal(stale.prototypeCurrent, false);
+    assert.equal(stale.prototypeVerification.prototypeId, prototype.id);
+    assert.equal((await send('conversation-workflow', { revision: (await getWorkspace()).state.revision, ...base,
+      action: 'run-verification', prototypeId: prototype.id, observations: observed })).status, 409);
+    assert.equal((await send('conversation-workflow', { revision: (await getWorkspace()).state.revision, ...base,
+      conversationId: other, action: 'run-verification', prototypeId: prototype.id, observations: observed })).status, 404);
+  }, { async configure(state, env) {
+    await configureCodexFixture(state, env, null);
+    const colors = { canvas: '--canvas', surface: '--surface', border: '--border', ink: '--ink', muted: '--muted', accent: '--accent' };
+    await writeFile(join(state, 'theme.css'), ':root{' + Object.values(colors).map(token => token + ':#123').join(';') + '}');
+    await writeFile(join(state, 'catalog.json'), JSON.stringify({ version: 1, layouts: ['stack'], colors,
+      spacing: { '--space-3': 12, '--space-4': 16 }, components: [{ id: 'properties', label: '속성 목록', kind: 'properties' }] }));
+    env.POLICY_CANVAS_SOURCES = join(state, 'sources.json');
+    await writeFile(env.POLICY_CANVAS_SOURCES, JSON.stringify({ designSystems: [
+      { id: 'theme', label: '테마', version: '1', source: '로컬', file: 'theme.css', screenCatalog: 'catalog.json', defaultFor: 'unad-agent' },
+    ] }));
+  } });
+});
+
+test('workflow machine: legacy artifact, live contract and explicit bindings only', async () => {
+  const machine = await import('../lib/workflow-machine.mjs');
+  const { renderWorkflowForm, workflowBindings } = await import('../lib/conversation-workflow.mjs');
+  const form = { title: 't', summary: 's', label: 'l', placeholder: 'p', submit: 'b', error: 'e', success: 'c' };
+  const catalog = { palette: { canvas: '#fff', ink: '#000', muted: '#666', surface: '#fff', border: '#ccc', accent: '#00f' }, spacing: { '--space-1': 8 } };
+  const legacy = renderWorkflowForm(form, catalog, true, true);
+  const live = renderWorkflowForm(form, catalog, true);
+  assert.notEqual(legacy.sha256, live.sha256);
+  assert.ok(!legacy.html.includes('policy-canvas:workflow-state') && live.html.includes('policy-canvas:workflow-state'));
+  assert.equal(legacy.sha256, '32094016d9c42c5b32646067d600e0a50dfeb603f6b0ebe3afbf4cdc11226e1a');
+  assert.equal(machine.workflowTransitions.length, 9);
+  assert.deepEqual(machine.verificationCases.map(item => item.path.at(-1)), ['error', 'error', 'complete', 'complete']);
+  const channel = 'a'.repeat(32);
+  const event = { type: machine.stateEvent, channel, seq: 1, inputClass: 'valid', from: 'input', to: 'complete' };
+  assert.ok(machine.parseStateEvent(event, channel));
+  for (const bad of [{ ...event, channel: 'b'.repeat(32) }, { ...event, to: 'error' }, { ...event, inputClass: 'name' }, { ...event, from: 'x' }, { ...event, seq: 1.5 }, { ...event, seq: 0 }]) {
+    assert.equal(machine.parseStateEvent(bad, channel), undefined);
+  }
+  const source = '# language: ko\n@workflow-valid\n기능: 신청\n\n  @workflow-empty\n  시나리오: 빈 이름\n    조건 a\n    만일 b\n    그러면 c\n\n  시나리오: workflow-valid 이름\n    조건 a\n    만일 b\n    그러면 c\n';
+  const bindings = workflowBindings(source);
+  assert.deepEqual(bindings.empty, ['빈 이름']);
+  assert.deepEqual([bindings.valid, bindings.whitespace, bindings.retry], [[], [], []]);
+  assert.deepEqual(workflowBindings('not gherkin').empty, []);
 });

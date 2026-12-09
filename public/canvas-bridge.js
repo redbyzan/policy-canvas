@@ -6,6 +6,23 @@
   if (!world || !layout) return;
   const projectPath = location.pathname.slice(0, -'/canvas-board'.length);
   const catalog = JSON.parse(byId('policy-canvas-data').textContent);
+  const created = JSON.parse(byId('policy-canvas-created-screens')?.textContent ?? '[]');
+  for (const item of created) {
+    const pair = document.createElement('div');
+    pair.className = 'screen-pair';
+    pair.innerHTML = '<article class="canvas-artboard" data-created><div class="artboard-text">' +
+      '<strong class="canvas-frame-title"></strong><span>제품 화면 · 등록된 HTML</span><div class="inline-controls"></div></div>' +
+      '<div class="artboard-preview"><div class="artboard-gap">등록된 HTML 화면</div><button type="button" class="frame-hit"></button></div></article>';
+    pair.firstElementChild.dataset.frameId = item.id;
+    pair.querySelector('.canvas-frame-title').textContent = item.title;
+    pair.querySelector('.frame-hit').setAttribute('aria-label', item.title + ' 선택');
+    world.append(pair);
+    const row = document.createElement('div');
+    row.dataset.choiceKey = item.id;
+    row.innerHTML = '<button type="button" class="choice-list-button"><strong></strong><span>제품 화면</span></button>';
+    row.querySelector('strong').textContent = item.title;
+    byId('canvas-screens').append(row);
+  }
   const policies = new Map(catalog.policies.map(policy => [policy.id, policy]));
   const imageUrls = new Map(catalog.frames.map(frame => [frame.id, frame.imageUrl?.startsWith('/agent-screens/') ? projectPath + frame.imageUrl : frame.imageUrl]));
   const frames = new Map(catalog.frames.map(({ image, imageUrl, ...screen }) => [screen.id, screen]));
@@ -13,6 +30,7 @@
   const pairFor = node => node.parentElement;
   const scope = projectPath === '/p/unad-agent' ? '' : projectPath;
   const arrangementKey = 'policy-canvas.arrangement.' + (scope ? scope + '.' : '') + [...frames.keys()].filter(id => !frames.get(id).capture).join('.');
+  for (const item of created) frames.set(item.id, { ...item, gap: '등록된 HTML 화면' });
   let positions = {};
   try {
     const saved = JSON.parse(localStorage.getItem(arrangementKey) || '{}');
@@ -239,7 +257,7 @@
 
   function select(id, fit = false) {
     if (!frames.has(id)) return;
-    if ((preview?.editing || preview?.designView || preview?.pmMode) && preview.frameId !== id) closePreview();
+    if ((preview?.editing || preview?.designView || preview?.pmMode || preview?.htmlMode) && preview.frameId !== id) closePreview({ switchingScreen: true });
     if (layout.hasAttribute('data-screens-open')) setNavigation(false);
     selected = id;
     overview = false;
@@ -253,28 +271,31 @@
     if (!preview) return;
     if (preview.areaPoint) notify('board:area-closed', { frameId: preview.frameId });
     preview.frame.remove();
-    preview.image.hidden = false;
+    if (preview.image) preview.image.hidden = false;
     preview.hit.hidden = false;
     preview.controls.replaceChildren();
     delete preview.node.dataset.live;
     preview = undefined;
   }
 
-  function closePreview() {
+  function closePreview({ switchingScreen = false } = {}) {
     if (!preview) return;
-    const { designView, editing, pmMode, token, frameId, designRevision } = preview;
+    const { designView, editing, pmMode, htmlMode, token, frameId, designRevision } = preview;
     endPreview();
-    if (editing) notify('board:edit-closed', { frameId, designRevision });
+    if (editing) notify('board:edit-closed', { frameId, designRevision, switchingScreen });
     else if (designView) notify('board:design');
     else if (pmMode) notify('board:pm-close', { frameId, mode: pmMode });
-    else notify('board:closed-run', { token });
+    else if (!htmlMode) notify('board:closed-run', { token });
   }
 
   function closePreviewFromControl() {
     const returnToInspect = preview?.returnToInspect;
+    const returnToHtml = preview?.returnToHtml;
     const frameId = preview?.frameId;
     closePreview();
-    if (returnToInspect && frameId === selected) openPmPilot(frameId, 'inspect');
+    if (frameId !== selected) return;
+    if (returnToHtml) openHtmlScreen(frameId, returnToHtml === 'inspect');
+    else if (returnToInspect) openPmPilot(frameId, 'inspect');
   }
 
   function mountPreview(frameId, src, title, closeLabel, initialStatus) {
@@ -282,7 +303,7 @@
     closePreview();
     world.querySelector('.canvas-artboard[data-live] .inline-actions > button:last-child')?.click();
     const media = node.querySelector('.artboard-preview');
-    const image = media.querySelector('img');
+    const image = media.querySelector('img, .artboard-gap');
     const hit = media.querySelector('.frame-hit');
     const controls = node.querySelector('.inline-controls');
     const frame = document.createElement('iframe');
@@ -291,10 +312,15 @@
     status.textContent = initialStatus;
     controls.append(status, close);
     frame.className = 'inline-frame';
-    frame.title = frames.get(frameId).title + ' · ' + title;
+    const screen = frames.get(frameId);
+    frame.title = screen.title + ' · ' + title;
+    if (screen.html) {
+      frame.width = String(screen.width);
+      frame.height = String(screen.height);
+    }
     frame.setAttribute('sandbox', 'allow-scripts allow-forms');
     frame.src = src;
-    image.hidden = true;
+    if (image) image.hidden = true;
     hit.hidden = true;
     node.dataset.live = 'true';
     media.append(frame);
@@ -316,12 +342,25 @@
     const query = new URLSearchParams({ edit: frameId, design: designRevision });
     if (preselected) query.set('selected', preselected);
     const returnToInspect = preview?.pmMode === 'inspect' || preview?.returnToInspect;
+    const returnToHtml = preview?.htmlMode || preview?.returnToHtml || (frames.get(frameId)?.html ? 'view' : undefined);
     const result = mountPreview(frameId, projectPath + '/frame?' + query,
       '화면 수정 시안', '수정 닫기',
       '등록된 컴포넌트를 불러오는 중입니다.');
     result.editing = true;
     result.designRevision = designRevision;
     result.returnToInspect = returnToInspect;
+    result.returnToHtml = returnToHtml;
+  }
+
+  function openHtmlScreen(frameId, inspect) {
+    if (frameId !== selected || !nodes.has(frameId) || !frames.get(frameId)?.html) return;
+    const mode = inspect ? 'inspect' : 'view';
+    if (preview?.frameId === frameId && preview.htmlMode === mode) return;
+    const query = new URLSearchParams({ html: frameId });
+    if (inspect) query.set('inspect', '1');
+    const result = mountPreview(frameId, projectPath + '/frame?' + query, 'HTML 화면', 'HTML 닫기',
+      inspect ? '수정할 섹션을 선택하세요.' : '등록된 HTML 화면');
+    result.htmlMode = mode;
   }
 
   function showDesign(frameId, designRevision) {
@@ -444,6 +483,7 @@
     event.stopPropagation();
     if (suppressClick) return;
     select(id, compact.matches);
+    if (!preview && frames.get(id)?.html) openHtmlScreen(id, false);
   }, true);
   navigation.addEventListener('click', event => {
     const entry = event.target.closest('[data-choice-key]');
@@ -482,11 +522,12 @@
   addEventListener('message', event => {
     if (preview && event.source === preview.frame.contentWindow && event.origin === 'null') {
       if (event.data?.type === 'policy-canvas:area') {
-        if (preview.pmMode !== 'inspect' && !preview.editing) return;
-        const { anchor, section, label, point } = event.data;
+        if (preview.pmMode !== 'inspect' && !preview.htmlMode && !preview.editing &&
+            !(preview.designView && frames.get(preview.frameId)?.html)) return;
+        const { anchor, section, label, point, automaticEdit } = event.data;
         preview.areaPoint = [point?.x, point?.y].every(value => Number.isFinite(value) && value >= 0 && value <= 1)
           ? point : { x: .5, y: .5 };
-        notify('board:area', { frameId: preview.frameId, anchor, section, label, point: areaPosition() });
+        notify('board:area', { frameId: preview.frameId, anchor, section, label, automaticEdit, point: areaPosition() });
       } else if (preview.pmMode) {
         const { type, step, version } = event.data ?? {};
         const comparison = preview.pmMode === 'compare';
@@ -539,6 +580,7 @@
         if (preview?.designView && preview.frameId === action.id) closePreview();
         break;
       case 'workspace:pm-open': openPmPilot(action.id, action.mode); break;
+      case 'workspace:html-open': openHtmlScreen(action.id, action.inspect === true); break;
       case 'workspace:pm-close':
         if (preview?.pmMode) closePreview();
         break;

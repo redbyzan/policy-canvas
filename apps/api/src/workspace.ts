@@ -1,4 +1,6 @@
 import type { Draft, Frame, Message, Policy } from '../../../lib/policy.mjs';
+import type { DesignEditRule } from '../../../lib/composer-edit.mjs';
+import type { ScreenDesign, ScreenSpec, WorkflowForm } from '../../../lib/screen-authoring.mjs';
 interface ScreenEdit {
   artifact: string;
   designRevision?: string;
@@ -18,15 +20,69 @@ interface ApprovalRecord {
   review?: Decision | null;
 }
 
-export interface ScreenWork extends ApprovalRecord {
+export interface PrototypeVerification {
+  prototypeId: string;
+  passed: boolean;
+  cases: { id: string; label: string; expected: string; observed: string; passed: boolean }[];
+  at: string;
+  // The exact approved policy version and HTML a result belongs to; kept after invalidation.
+  version: { draftDigest: string; artifact: string };
+}
+
+export interface ConversationContent {
   history: Message[];
+  screenProposal?: { id: string; catalog: string; build: string; artifact: string; spec: ScreenSpec; policySource?: string; policyDigest?: string };
+  screenReceipt?: { id: string; title: string };
+  workflowPolicy?: { title: string; source: string; digest: string };
+  prototypeProposal?: { id: string; title: string; form: WorkflowForm; screenId: string; draftDigest: string; artifact: string };
+  prototypeReceipt?: { id: string; title: string; frameId: string };
+  prototypeVerification?: PrototypeVerification;
+  prototypeVerifications?: PrototypeVerification[];
+}
+
+export interface RegisteredPrototype {
+  id: string;
+  title: string;
+  conversationId: string;
+  frameId: string;
+  form: WorkflowForm;
+  draftDigest: string;
+  artifact: string;
+  registeredAt: string;
+}
+
+export interface Conversation extends ConversationContent {
+  id: string;
+  frameId: string;
+  frameTitle: string;
+  updatedAt: string;
+  references?: string[];
+  basePolicyId?: string;
+  /** Snapshot-only: the registered runtime belongs to the current approved screen. */
+  prototypeCurrent?: boolean;
+  prototypeProposalCurrent?: boolean;
+}
+
+export interface ScreenWork extends ApprovalRecord, ConversationContent {
   handoffReview?: { version: string; at: string; observed: string };
   screenEdit?: ScreenEdit;
   screenEditArchive?: ScreenEdit[];
+  areaRules?: (DesignEditRule & { artifact: string })[];
   active?: ApprovalRecord;
   approvalHistory?: ApprovalRecord[];
   previous?: string;
   links?: (Policy & { digest: string })[];
+}
+
+export interface CreatedScreen {
+  frame: Frame;
+  html: string;
+  regions: DesignEditRule[];
+  design: ScreenDesign;
+  sourceFrame: string;
+  sourceConversation?: string;
+  workflowForm?: WorkflowForm;
+  policyDigest?: string;
 }
 
 export interface OperationWork {
@@ -66,6 +122,9 @@ export interface Workspace {
   revision: number;
   screens: Record<string, ScreenWork>;
   operations?: Record<string, OperationWork>;
+  createdScreens?: Record<string, CreatedScreen>;
+  prototypes?: Record<string, RegisteredPrototype>;
+  conversations?: Record<string, Conversation>;
   developmentRequests?: Record<string, AgentDevelopmentRequest>;
   developmentRequestHistory?: Record<string, AgentDevelopmentRequest>;
 }

@@ -12,7 +12,7 @@ export interface ProjectEntry {
 export interface ProjectLocation extends ProjectEntry {
   projectRoot: string | null;
   stateDirectory: string;
-  design?: { id: string; label: string; source: string; version: string; file: string; editContract?: string };
+  design?: { id: string; label: string; source: string; version: string; file: string; editContract?: string; screenCatalog?: string };
 }
 
 export const idPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
