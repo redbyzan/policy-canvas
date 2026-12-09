@@ -247,6 +247,16 @@ test('restarting without Codex cannot replace a declined development request for
       body: JSON.stringify({ frameId: 'login', revision: state.revision, ...fields }),
     });
   }
+  async function setRepository(value) {
+    const settingsUrl = origin + '/api/projects/acme-web/settings';
+    const { requestKey, revision } = await (await fetch(settingsUrl)).json();
+    const response = await fetch(settingsUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: origin, 'X-Policy-Session': requestKey },
+      body: JSON.stringify({ revision, field: 'repository', value }),
+    });
+    assert.equal(response.status, 200);
+  }
   async function withDev(args, check) {
     const env = { ...process.env, PATH: root + ':' + process.env.PATH };
     const dev = spawn(process.execPath, [cli, 'dev', ...args], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -261,6 +271,7 @@ test('restarting without Codex cannot replace a declined development request for
   }
   let digest, requestId;
   await withDev(['--codex-thread', '01234567-0123-0123-0123-0123456789ab'], async () => {
+    await setRepository('team/original');
     const input = { title: '검수 시범', scenario: '검수 화면을 연다', given: '기존 프로젝트가 있다',
       when: '검수 링크를 연다', then: '프로젝트 설정 화면을 표시한다' };
     const draft = await (await post('draft', { input })).json();
@@ -283,5 +294,22 @@ test('restarting without Codex cannot replace a declined development request for
     assert.equal((await get('development-requests?id=' + requestId)).status, 409);
     const { requests } = await (await get('development-outbox')).json();
     assert.deepEqual(requests.map(item => [item.id, item.status]), [[requestId, 'declined']]);
+
+    await setRepository('team/alternate');
+    const alternate = await (await post('development-request-preview', { digest })).json();
+    const alternateSend = await post('development-request-send', { digest, version: alternate.version });
+    assert.equal(alternateSend.status, 201);
+    const alternateId = (await alternateSend.json()).request.id;
+    assert.notEqual(alternateId, requestId);
+    await setRepository('team/original');
+    const returnToOriginal = await (await post('development-request-preview', { digest })).json();
+    const restored = await post('development-request-send', { digest, version: returnToOriginal.version });
+    assert.equal(restored.status, 200);
+    assert.equal((await restored.json()).request.id, requestId);
+    assert.equal((await get('development-requests?id=' + requestId)).status, 409);
+    const restoredOutbox = (await (await get('development-outbox')).json()).requests;
+    assert.equal(restoredOutbox.length, 2);
+    assert.equal(restoredOutbox.find(item => item.id === requestId).status, 'declined');
+    assert.equal(restoredOutbox.find(item => item.id === alternateId).current, false);
   });
 });

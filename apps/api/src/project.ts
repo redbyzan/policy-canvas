@@ -922,11 +922,16 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       }
       if (body.version !== version) reject('개발지시서 내용 또는 대상 저장소가 바뀌었습니다. 다시 확인해 주세요.', 409);
       if (alreadySent) return respond(res, 200, { request: developmentRequestSummary(alreadySent), state: workspaceView() });
-      const request = { id: 'dev-' + randomBytes(16).toString('hex'), sentAt: new Date().toISOString(), version, brief, approvalRequired };
-      const history = previous ? { ...state.developmentRequestHistory, [previous.id]: previous } : state.developmentRequestHistory;
+      const history = { ...state.developmentRequestHistory };
+      const restored = Object.values(history).find(item => hash(JSON.stringify(item.brief)) === version);
+      const request = restored ?? {
+        id: 'dev-' + randomBytes(16).toString('hex'), sentAt: new Date().toISOString(), version, brief, approvalRequired,
+      };
+      if (restored) delete history[restored.id];
+      if (previous) history[previous.id] = previous;
       save({ ...state, revision: state.revision + 1, developmentRequestHistory: history,
         developmentRequests: { ...state.developmentRequests, [frameId]: request } });
-      return respond(res, 201, { request: developmentRequestSummary(request), state: workspaceView() });
+      return respond(res, restored ? 200 : 201, { request: developmentRequestSummary(request), state: workspaceView() });
     }
     sameRevision(body);
     const frameId = body.frameId ?? 'layout';

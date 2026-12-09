@@ -81,17 +81,20 @@ test('project MCP setup preserves an inline server table and its surrounding set
   const folder = join(root, '.codex');
   mkdirSync(folder);
   const config = join(folder, 'config.toml');
-  const original = '# Keep this\nmcp_servers = { other = { command = "node", args = ["}"] } } # Keep this too\nmodel = "custom"\n';
-  writeFileSync(config, original);
-  assert.equal(installCodexMcp(root), 'written');
-  const installed = readFileSync(config, 'utf8');
-  assert.ok(installed.startsWith('# Keep this\nmcp_servers = { other = { command = "node", args = ["}"] }'));
-  assert.ok(installed.endsWith('} # Keep this too\nmodel = "custom"\n'));
-  const parsed = parse(installed);
-  assert.equal(parsed.mcp_servers.other.command, 'node');
-  assert.equal(parsed.mcp_servers.policy_canvas.command, 'node');
-  assert.equal(installCodexMcp(root), 'existing');
-  assert.equal(readFileSync(config, 'utf8'), installed);
+  for (const key of ['mcp_servers', '"mcp\\u005fservers"', "'mcp_servers'"]) {
+    const prefix = '# Keep this\n' + key + ' = { other = { command = "node", args = ["}"] }';
+    const suffix = '} # Keep this too\nmodel = "custom"\n';
+    writeFileSync(config, prefix + ' ' + suffix);
+    assert.equal(installCodexMcp(root), 'written');
+    const installed = readFileSync(config, 'utf8');
+    assert.ok(installed.startsWith(prefix));
+    assert.ok(installed.endsWith(suffix));
+    const parsed = parse(installed);
+    assert.equal(parsed.mcp_servers.other.command, 'node');
+    assert.equal(parsed.mcp_servers.policy_canvas.command, 'node');
+    assert.equal(installCodexMcp(root), 'existing');
+    assert.equal(readFileSync(config, 'utf8'), installed);
+  }
 });
 
 test('Codex notifications select an executable that supports queue', t => {
