@@ -103,7 +103,10 @@
         <a href="/screens" id="frame-list">화면 목록으로 보기</a>
       </div>
       <form class="canvas-selection" id="canvas-selection" aria-labelledby="canvas-selection-name" hidden>
-        <p id="canvas-selection-name"></p>
+        <div class="canvas-selection-heading">
+          <p id="canvas-selection-name"></p>
+          <button type="button" class="tool" id="canvas-selection-parent" hidden>상위 영역 선택</button>
+        </div>
         <p id="canvas-selection-property" class="screen-notes" hidden></p>
         <textarea id="canvas-message" rows="2" maxlength="3500" aria-label="선택 영역에 대한 AI 메시지" placeholder="이 영역에 대해 AI에 요청하세요."></textarea>
         <div class="canvas-selection-actions">

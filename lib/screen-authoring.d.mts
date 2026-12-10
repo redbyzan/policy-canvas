@@ -18,6 +18,7 @@ export interface WorkflowForm {
 }
 export interface ScreenCatalog {
   palette: Record<string, string>;
+  colors: Record<string, string>;
   design: ScreenDesign;
   layouts: ScreenSpec['layout'][];
   digest: string;

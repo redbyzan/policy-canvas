@@ -1,12 +1,12 @@
 import type { Draft, Frame, Message, Policy } from '../../../lib/policy.mjs';
-import type { DesignEditRule } from '../../../lib/composer-edit.mjs';
+import type { DesignEditRule, ScreenEditValue } from '../../../lib/composer-edit.mjs';
 import type { ScreenDesign, ScreenSpec, WorkflowForm } from '../../../lib/screen-authoring.mjs';
 interface ScreenEdit {
   artifact: string;
   designRevision?: string;
   history: Message[];
-  applied?: string;
-  preview?: string;
+  applied?: ScreenEditValue;
+  preview?: ScreenEditValue;
 }
 
 interface Decision {
