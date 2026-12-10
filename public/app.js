@@ -1903,7 +1903,7 @@ function renderComposerSuggestion(suggestion) {
 }
 
 function setEditField(control, value) {
-  if (document.activeElement !== control) control.value = value;
+  if (document.activeElement !== control && control.value !== String(value)) control.value = value;
 }
 
 function areaPatch(edit = screenEditing) {
@@ -1922,14 +1922,15 @@ function canResizeArea(edit) {
   return Boolean(context && tag && !['html', 'body'].includes(tag) && !['contents', 'none'].includes(position?.display));
 }
 
-function renderAreaColor(name, applied, computed, tokens) {
+function renderAreaColor(name, applied, computed, tokens, originalTokens) {
   const color = ui['area-edit-' + name];
   const picker = ui['area-edit-' + name + '-token'];
-  const value = computed[picker.dataset.token];
+  const property = picker.dataset.token;
+  const value = /^#[0-9a-f]{6}$/i.test(applied) ? applied : computed[property];
   const rgb = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(value ?? '');
   const hex = rgb ? '#' + rgb.slice(1).map(channel => Number(channel).toString(16).padStart(2, '0')).join('') : value;
   if (/^#[0-9a-f]{6}$/i.test(hex)) setEditField(color, hex);
-  const token = /^var\((--[\w-]+)\)$/.exec(applied ?? '')?.[1];
+  const token = applied === undefined ? originalTokens?.[property] : /^var\(\s*(--[\w-]+)\s*(?:,|\))/.exec(applied)?.[1];
   const choices = Object.keys(tokens).filter(key => CSS.supports('color', tokens[key]) &&
     !/^(?:inherit|initial|unset|revert(?:-layer)?|currentcolor|var\()/i.test(tokens[key]));
   if (token && !choices.includes(token)) choices.unshift(token);
@@ -2006,8 +2007,10 @@ function renderManualEdit(current) {
   const distribution = (styles['justify-content'] ?? computed['justify-content'])?.replace(/^flex-/, '');
   setEditField(ui['area-edit-distribution'], ['start', 'center', 'end', 'space-between'].includes(distribution) ? distribution : 'normal');
   ui['area-edit-distribution-label'].textContent = flex && direction?.startsWith('column') ? '세로로 모으기' : '가로로 모으기';
-  renderAreaColor('background', styles['background-color'], computed, context.tokens ?? {});
-  renderAreaColor('foreground', styles.color, computed, context.tokens ?? {});
+  const originalTokens = edit.metrics?.colorTokens ?? context.colorTokens;
+  const background = Object.entries(styles).findLast(([name]) => name === 'background-color' || name === 'background')?.[1];
+  renderAreaColor('background', background, computed, context.tokens ?? {}, originalTokens);
+  renderAreaColor('foreground', styles.color, computed, context.tokens ?? {}, originalTokens);
   for (const name of ['gap', 'padding-inline', 'padding-block', 'border-radius']) {
     const value = computed[name];
     const px = /^\d+(\.\d+)?px$/.test(value) ? Math.round(parseFloat(value)) : value === 'normal' ? 0 : '';
@@ -2049,7 +2052,7 @@ function showAreaPatch(edit, patch) {
   renderScreenEdit();
 }
 
-function changeAreaPreview(styles, text) {
+function changeAreaPreview(styles, text, input) {
   const edit = screenEditing;
   if (busy || !edit?.selected || edit.original || !edit.selection?.htmlContext) return;
   const current = areaPatch(edit);
@@ -2059,8 +2062,8 @@ function changeAreaPreview(styles, text) {
   }, isHtmlAreaPatch(current) ? current : undefined, edit.selection.htmlContext.editableText);
   if (!patch) return notice('이 영역의 시안에서 수정할 수 있는 스타일 수를 넘었습니다.', true);
   if (sameAreaPatch(current, patch)) return;
-  if (text === undefined || !edit.typing) recordAreaStep(edit, current);
-  edit.typing = text !== undefined;
+  if (!input || edit.activeInput !== input) recordAreaStep(edit, current);
+  edit.activeInput = input;
   showAreaPatch(edit, patch);
 }
 
@@ -2079,21 +2082,38 @@ for (const [action, from, to] of [['undo', 'past', 'future'], ['redo', 'future',
     const edit = screenEditing;
     if (busy || edit?.original || !edit?.[from].length) return;
     edit[to].push(areaPatch(edit));
-    edit.typing = false;
+    edit.activeInput = undefined;
     showAreaPatch(edit, edit[from].pop());
   });
 }
-ui['area-edit-text'].addEventListener('blur', () => { if (screenEditing) screenEditing.typing = false; });
-ui['area-edit-text'].addEventListener('input', event => changeAreaPreview({}, event.target.value));
-
-function changeAreaSize(values) {
-  const edit = screenEditing;
-  const display = edit?.metrics?.computed.display ?? edit?.selection?.htmlContext?.computed.display;
-  changeAreaPreview(display === 'inline' ? { display: 'inline-block', ...values } : values);
+function finishAreaInput(field) {
+  if (screenEditing?.activeInput === field) screenEditing.activeInput = undefined;
 }
 
+function changeAreaSize(values, input) {
+  const edit = screenEditing;
+  const display = edit?.metrics?.computed.display ?? edit?.selection?.htmlContext?.computed.display;
+  changeAreaPreview(display === 'inline' ? { display: 'inline-block', ...values } : values, undefined, input);
+}
+
+function previewAreaInput(field) {
+  if (field === ui['area-edit-text']) return changeAreaPreview({}, field.value, field);
+  if (field.type === 'color') return changeAreaPreview({ [field.dataset.style]: field.value }, undefined, field);
+  const property = field.dataset.length ?? field.dataset.size;
+  if (!property || field.value === '' || !field.validity.valid) return;
+  const values = { [property]: editStyleValue(property, field.valueAsNumber) };
+  if (field.dataset.size) changeAreaSize(values, field);
+  else changeAreaPreview(values, undefined, field);
+}
+
+ui['area-edit-fields'].addEventListener('input', event => previewAreaInput(event.target));
+ui['area-edit-fields'].addEventListener('focusout', event => finishAreaInput(event.target));
 ui['area-edit-fields'].addEventListener('change', event => {
   const { target: field } = event;
+  if (field.matches('input[type="number"], input[type="color"], textarea')) {
+    finishAreaInput(field);
+    return;
+  }
   if (field === ui['area-edit-wrap']) return changeAreaPreview({ 'flex-wrap': field.checked ? 'wrap' : 'nowrap' });
   if (field.dataset.style && field.value) return changeAreaPreview({ [field.dataset.style]: field.value });
   if (field.dataset.token && field.value) return changeAreaPreview({ [field.dataset.token]: 'var(' + field.value + ')' });
@@ -2102,13 +2122,7 @@ ui['area-edit-fields'].addEventListener('change', event => {
     const px = ui['area-edit-' + property + '-px'].valueAsNumber || 1;
     const value = field.value === 'fixed' ? editStyleValue(property, px) : field.value;
     if (value) changeAreaSize({ [property]: value });
-    return;
   }
-  const property = field.dataset.length ?? field.dataset.size;
-  if (!property || field.value === '' || !field.validity.valid) return;
-  const values = { [property]: editStyleValue(property, field.valueAsNumber) };
-  if (field.dataset.size) changeAreaSize(values);
-  else changeAreaPreview(values);
 });
 ui['area-edit-direction'].addEventListener('click', event => {
   const button = event.target.closest('button[data-style]');
@@ -2178,7 +2192,7 @@ function startScreenEdit(area, editor = frameEditor, areaMode = 'ai') {
   if (area && screenEditing?.selected && screenEditing.editor.designRevision === editor.designRevision) {
     screenEditing.selection = area;
     screenEditing.areaMode = areaMode;
-    renderComposer();
+    openTab('ai');
     return;
   }
   if (conversationActive()) saveHistoryPosition();
@@ -2318,6 +2332,8 @@ function renderAreaContext() {
   ui['canvas-selection-property'].textContent = property ? designPropertyLabel(property) : '';
   ui['canvas-selection-parent'].hidden = !html?.hasParent;
   ui['canvas-selection-parent'].disabled = busy || Boolean(openingAreaRequest);
+  ui['canvas-selection-edit'].hidden = !html;
+  ui['canvas-selection-edit'].disabled = busy || Boolean(openingAreaRequest);
   ui['canvas-selection-send'].textContent = canEdit ? '시안 만들기' : '보내기';
   ui['canvas-selection-send'].disabled = ui['canvas-selection-question'].disabled =
     !visible || !ready || busy || Boolean(openingAreaRequest) || !areaMessage.value.trim();
@@ -2339,19 +2355,24 @@ async function bindAreaEditor(area) {
   return result.editor;
 }
 
-async function inspectHtmlArea(area, imported, draft) {
+async function inspectHtmlArea(area, { mode = screenEditing?.areaMode ?? 'manual', importedDraft, focusManual = false } = {}) {
   if (busy) return;
-  areaComposerOpen = false;
-  renderAreaContext();
+  if (!focusManual) {
+    areaComposerOpen = false;
+    renderAreaContext();
+  }
   let editor;
   await perform('', async () => {
     await stageDirectEdit();
     editor = await bindAreaEditor(area);
   });
   if (!editor || area !== selectedArea || selected !== area.frameId) return;
-  startScreenEdit(area, editor, imported ? 'ai' : screenEditing?.areaMode ?? 'manual');
-  if (imported && draft) {
-    const text = ui.message.value && ui.message.value !== draft ? ui.message.value + '\n\n' + draft : draft;
+  areaComposerOpen = false;
+  startScreenEdit(area, editor, mode);
+  if (focusManual) ui['area-edit-manual'].focus({ preventScroll: true });
+  if (importedDraft) {
+    const text = ui.message.value && ui.message.value !== importedDraft
+      ? ui.message.value + '\n\n' + importedDraft : importedDraft;
     if (text.length <= ui.message.maxLength) {
       ui.message.value = text;
       ui.message.dispatchEvent(new Event('input', { bubbles: true }));
@@ -2359,6 +2380,11 @@ async function inspectHtmlArea(area, imported, draft) {
     }
   }
 }
+
+ui['canvas-selection-edit'].addEventListener('click', () => {
+  if (selectedArea?.frameId !== selected || !selectedArea?.htmlContext || ui['canvas-selection-edit'].disabled) return;
+  void inspectHtmlArea(selectedArea, { mode: 'manual', focusManual: true });
+});
 
 areaComposer.addEventListener('submit', async event => {
   event.preventDefault();
@@ -4506,7 +4532,7 @@ addEventListener('message', event => {
       }
       areaMessage.value = draft;
       if (item.inspectHtml && selectedArea.htmlContext) {
-        void inspectHtmlArea(selectedArea, fromBridge, draft);
+        void inspectHtmlArea(selectedArea, fromBridge ? { mode: 'ai', importedDraft: draft } : undefined);
         break;
       }
       renderAreaContext();
