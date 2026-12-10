@@ -11,7 +11,7 @@
 Node.js 22.13 이상을 사용합니다. 기존 프로젝트를 처음 가져올 때는 프로젝트 루트에서 패키지와 통합 스킬을 설치합니다.
 
 ```sh
-npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.9.0
+npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.10.0
 ```
 
 1. Codex에서 `$policy-canvas`, Claude Code에서 `/policy-canvas`를 실행합니다. 에이전트에게 현재 프로젝트의 화면, 디자인 시스템, 토큰, 컴포넌트와 기존 Gherkin 정책을 조사해 `policy-canvas.manifest.json`을 작성하도록 요청합니다.
@@ -70,7 +70,8 @@ npm exec -- policy-canvas review-status --project <프로젝트 ID> --screen <�
 
 1. 화면의 정책을 승인하고 **코딩 에이전트에 보내기**를 누릅니다. 대상 프로젝트, 저장소, 화면 버전과 Gherkin 원문을 확인한 뒤 **수신함에 보내기**를 선택합니다.
 2. 전송 결과에서 **에이전트에 붙여넣을 문구 복사**를 눌러 제품 저장소에서 실행 중인 Codex 또는 Claude Code 세션에 붙여넣습니다. 개발자는 `policy_canvas_development_requests`로 프로젝트 수신함을 조회하고, `requestId`를 지정해 승인 원문과 화면 버전을 엽니다.
-3. 에이전트가 지시서를 불러오면 프로젝트와 기준 커밋을 확인한 뒤 구현을 요청합니다. 정책을 수정했다면 새 버전을 승인하고 다시 보냅니다.
+3. 에이전트가 지시서를 불러오면 프로젝트와 기준 커밋을 확인합니다. Codex 연결이 있으면 복사 문구와 자동 알림 모두 개발 승인 도구가 승인을 돌려줄 때까지 기다리고, 연결이 없으면 에이전트가 개발자에게 진행 지시를 물어본 뒤 구현합니다. 두 문구는 같은 스킬 안내(승인 범위, 행동 검증, 결과 보고, 정책 의미가 바뀌면 재검토)를 담습니다. 정책을 수정했다면 새 버전을 승인하고 다시 보냅니다.
+   요청이 승인된 정책이고 이 Canvas 서버의 제품 루트에서 정책 파일 원문과 시나리오 이름이 `policies/implementations.json` 등록과 정확히 일치하면, 조회 결과에 참고용 `verificationTargets`(정책 파일, 시나리오, 등록된 테스트 이름, `.policy-canvas/config.json`의 `scenarioBindings`에 연결된 npm 스크립트 이름)가 함께 표시됩니다. 일치하지 않거나 오래된 연결, 화면 변경 요청, 반려된 요청에는 표시하지 않으며 MCP는 명령을 실행하지 않습니다. 이 값은 승인된 지시서의 버전이나 지문에 포함되지 않습니다.
 
 보낸 지시서는 캔버스의 프로젝트 상태에 저장됩니다. 개발자의 MCP도 같은 캔버스 인스턴스에 연결합니다. 다른 컴퓨터에서 권한이 있는 캔버스에 접속할 때는 프라이빗 포트 포워딩을 사용하고 MCP 명령에 `mcp --url http://127.0.0.1:<로컬포트>`를 지정합니다. 같은 지시서를 다시 보내면 기존 ID가 표시됩니다.
 
@@ -99,7 +100,7 @@ Codex가 기본 확인창을 표시하지 않거나 창에서 응답을 제출�
 }
 ```
 
-CI는 비교 기준 브랜치를 가져온 뒤 `npm exec -- policy-canvas check --base origin/main`을 실행합니다. 검사는 변경된 정책을 구문 분석하고 연결한 npm 스크립트에 정책 파일 경로와 시나리오 이름을 전달합니다. 삭제한 정책은 `removalBindings`에 경로와 제거 확인 스크립트를 등록합니다. CI 실행에는 모델 연결이 필요하지 않습니다. Gherkin 단계의 실제 동작 확인은 프로젝트 테스트가 담당합니다.
+CI는 비교 기준 브랜치를 가져온 뒤 `npm exec -- policy-canvas check --base origin/main`을 실행합니다. 검사는 변경된 정책을 구문 분석하고 연결한 npm 스크립트에 정책 파일 경로와 시나리오 이름을 전달합니다. 삭제한 정책은 `removalBindings`에 경로와 제거 확인 스크립트를 등록합니다. CI 실행에는 모델 연결이 필요하지 않습니다. Gherkin 단계의 실제 동작 확인은 프로젝트 테스트가 담당합니다. 제품 코드만 바뀐 PR에서도 승인된 동작을 검증하도록 관련 테스트를 제품의 일반 CI에 포함하세요. 직접 HTML 요소 수정에서 생성한 요청은 검수 자료를 첨부하고 `policy_canvas_complete_development_request`로 완료를 기록할 수 있습니다.
 
 정책 탭의 **구현 코드**는 `policies/implementations.json`에 등록한 시나리오의 실제 제품 소스와 테스트를 보여줍니다. 프로젝트별로 정책 파일, 원문 SHA-256, 시나리오 이름, 제품 파일 경로와 코드 위치를 찾을 고유 문자열, 테스트 파일과 정확한 테스트 이름을 등록합니다. 예시는 이 저장소의 `policies/implementations.json`에서 확인할 수 있습니다.
 
@@ -116,7 +117,7 @@ CI는 비교 기준 브랜치를 가져온 뒤 `npm exec -- policy-canvas check 
 Policy Canvas lets a product team review screens, approve Gherkin policies and hand them off for implementation. Use Node.js 22.13 or later and run these commands from your product repository:
 
 ```sh
-npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.9.0
+npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.10.0
 ```
 
 In a terminal, use `npm install --foreground-scripts` and answer `y` to install the shared project skill and register the Policy Canvas MCP server in `.codex/config.toml`. Use `POLICY_CANVAS_SETUP=1` to opt in to both from automation, or `POLICY_CANVAS_INSTALL_SKILL=1` to install only the skill. If you skip setup, run `npm rebuild --foreground-scripts @redbyzan/policy-canvas`. Existing Policy Canvas MCP entries and locally edited skill files are preserved.
@@ -327,6 +328,10 @@ AI 정책 대화를 처음 열면 작업 화면 이름이 담긴 시작 문장�
 
 `apps/web`은 React 화면, `apps/api`는 Express·TypeScript 서버, `packages/contracts`는 서버와 브라우저의 읽기 응답 검증을 담당합니다. npm 워크스페이스와 루트 잠금 파일을 사용합니다. `npm start`와 `node server.mjs`는 빌드한 API를 실행합니다. API는 기존 포트에서 HTML과 API를 함께 제공하고 기기 게이트웨이는 기존 진입점으로 실행합니다.
 
+## Canvas AI의 정책 근거 조회
+
+Canvas AI는 작업 화면에 연결된 정책과 시나리오를 **답변 근거**로 조회할 수 있습니다. `policies/implementations.json`에 등록한 테스트와 구현 구간도 조회 목록에 포함됩니다. 읽기 전용 로컬 MCP(`policy_context_list`, `policy_context_read`)로 목록을 본 뒤 필요한 항목만 한 번에 읽습니다. 실제로 읽은 자료는 답변 아래에 이름과 버전으로 표시합니다. 테스트 연결과 해당 버전에서 실행한 결과를 각각 확인할 수 있습니다. 기존 정책의 수정 초안은 AI가 그 정책의 원문을 읽고 버전이 유효한 경우에 저장됩니다. Codex에서 조회 도구 연결을 확인할 수 없는 경우 Canvas가 연결 오류를 표시합니다.
+
 ## 반복 빌드 캐시
 
 개발 중 API와 검토 화면을 반복해서 빌드할 때 `npm run build:cached`를 사용합니다. Turborepo가 두 워크스페이스의 `dist`만 로컬 캐시에서 복원합니다. 공유 검토 계약이 바뀌면 두 빌드가 다시 실행되고, API 타입 선언과 웹의 Vite 환경 변경은 사용하는 빌드를 무효화합니다.
@@ -337,7 +342,7 @@ AI 정책 대화를 처음 열면 작업 화면 이름이 담긴 시작 문장�
 
 - 서버가 루프백 주소에 바인딩된 단일 사용자 시범입니다. 저장은 Mac의 `.local/state/`에서 이루어집니다. 분리 검수에는 `POLICY_CANVAS_STATE`와 `POLICY_CANVAS_PORT`를 지정합니다.
 - 정책 저장소와 모델 실행기는 이 Mac에 있습니다. 협업 계정, Windows 커넥터, Claude 연결과 다중 시나리오는 후속 구현 범위입니다.
-- 모델 호출은 Mac Codex App Server의 기존 로그인으로 실행합니다. 토큰이나 로그인 파일을 가져오지 않고 계정 종류만 확인합니다. 대화는 격리 권한 프로필과 MCP 비활성화 상태를 확인한 뒤 보내고, 프레임은 합성 계정을 사용합니다.
+- 모델 호출은 Mac Codex App Server의 기존 로그인으로 실행합니다. 토큰이나 로그인 파일을 가져오지 않고 계정 종류만 확인합니다. 대화는 격리 권한 프로필과 해당 요청에 허용된 MCP 도구를 확인한 뒤 보내고, 프레임은 합성 계정을 사용합니다.
 - 연결된 채팅 제품의 스타일, 폰트, A2UI 렌더러는 해당 프로젝트 빌드에서 가져옵니다. 이 웹 제품의 로컬 검수 결과는 네이티브 배포판의 사용자 인수 검수와 구분합니다.
 - 이음오피스 공개 소스의 [실행 파일 탐색](https://github.com/pblsketch/ieumoffice/blob/be72c3a344ab4f870dd7955a51890d77b517fbc7/packages/ai-provider/src/subscription/locate.ts#L725-L822)과 [Codex 연결](https://github.com/pblsketch/ieumoffice/blob/be72c3a344ab4f870dd7955a51890d77b517fbc7/packages/ai-provider/src/codex-app-server.ts)을 참고했습니다. 프로토콜은 [Codex App Server 문서](https://learn.chatgpt.com/docs/app-server)를 따릅니다.
 

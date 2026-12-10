@@ -6,12 +6,13 @@ import { createHash } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { buildOnboarding } from '../lib/onboard.mjs';
+import { hash } from '../lib/policy.mjs';
 
 const cli = resolve(fileURLToPath(new URL('..', import.meta.url)), 'scripts/policy-canvas.mjs');
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -45,6 +46,15 @@ function fixture() {
   };
   write(root, manifest);
   return { root, manifest };
+}
+// Registers one scenario of an approved draft so the server can derive request-scoped verification targets.
+function registerVerification(root, source, scenario) {
+  writeFileSync(join(root, 'policies/gate.feature'), source);
+  writeFileSync(join(root, 'gate.test.mjs'), "import test from 'node:test';\ntest('gate check', () => {});\n");
+  writeFileSync(join(root, 'policies/implementations.json'), JSON.stringify({ version: 1, projects: { 'acme-web': [{
+    policyFile: 'policies/gate.feature', policySha256: hash(source), scenario,
+    implementation: [{ path: 'src/login.tsx', anchor: 'export', lines: 1 }], checks: [{ path: 'gate.test.mjs', test: 'gate check' }] }] } }));
+  return [{ policyFile: 'policies/gate.feature', scenario, checks: [{ path: 'gate.test.mjs', test: 'gate check' }] }];
 }
 const write = (root, manifest) => writeFileSync(join(root, 'manifest.json'), JSON.stringify(manifest));
 const run = (root, args) => spawnSync(process.execPath, [cli, ...args], { cwd: root, encoding: 'utf8' });
@@ -339,6 +349,11 @@ test('onboard preserves a foreign config and the real server shows labelled fram
         const received = await openBrief();
         assert.deepEqual(received.structuredContent, { request: delivered, brief: preview.data.brief });
         assert.ok(received.content[0].text.includes(source));
+        const targets = registerVerification(root, source, input.scenario);
+        assert.deepEqual((await openBrief()).structuredContent.verificationTargets, targets);
+        const ordinaryRead = await (await fetch(scope + 'development-requests?id=' + delivered.id)).json();
+        assert.deepEqual(ordinaryRead.verificationTargets, targets);
+        assert.equal(ordinaryRead.brief.digest, digest, 'targets stay outside the hashed brief');
         assert.equal((await call('development_requests', { projectId: 'missing', requestId: delivered.id })).isError, true);
         assert.equal((await call('development_requests', { ...inbox, requestId: 'dev-' + '0'.repeat(32) })).isError, true);
 
@@ -430,7 +445,7 @@ test('restarting without Codex cannot replace a declined development request for
     assert.equal(response.status, 200);
   }
   async function withDev(args, check) {
-    const env = { ...process.env, PATH: root + ':' + process.env.PATH };
+    const env = { ...process.env, PATH: root + delimiter + process.env.PATH };
     const dev = spawn(process.execPath, [cli, 'dev', ...args], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
     const exit = once(dev, 'exit');
     try {
@@ -454,8 +469,14 @@ test('restarting without Codex cannot replace a declined development request for
     const { request } = await (await post('development-request-send', { digest, version })).json();
     requestId = request.id;
     const auth = 'Bearer ' + readFileSync(join(root, '.policy-canvas/state/codex-handoff.key'), 'utf8');
-    assert.equal((await post('development-request-decision', { requestId, action: 'open' }, auth)).status, 200);
-    assert.equal((await post('development-request-decision', { requestId, version, action: 'declined' }, auth)).status, 200);
+    registerVerification(root, draft.screens.login.draft.source, input.scenario);
+    const opened = await post('development-request-decision', { requestId, action: 'open' }, auth);
+    assert.equal(opened.status, 200);
+    assert.equal((await opened.json()).verificationTargets, undefined);
+    assert.equal((await get('development-requests?id=' + requestId)).status, 409);
+    const declined = await post('development-request-decision', { requestId, version, action: 'declined' }, auth);
+    assert.equal(declined.status, 200);
+    assert.equal((await declined.json()).verificationTargets, undefined);
   });
   await withDev([], async () => {
     const { version, request } = await (await post('development-request-preview', { digest })).json();
@@ -464,6 +485,9 @@ test('restarting without Codex cannot replace a declined development request for
     assert.equal(response.status, 200);
     assert.equal((await response.json()).request.id, requestId);
     assert.equal((await get('development-requests?id=' + requestId)).status, 409);
+    const served = await fetch(origin + '/development-request-message.mjs');
+    assert.equal(served.status, 200);
+    assert.match(await served.text(), /policy_canvas_confirm_development_request/);
     const { requests } = await (await get('development-outbox')).json();
     assert.deepEqual(requests.map(item => [item.id, item.status]), [[requestId, 'declined']]);
 
@@ -484,4 +508,56 @@ test('restarting without Codex cannot replace a declined development request for
     assert.equal(restoredOutbox.find(item => item.id === requestId).status, 'declined');
     assert.equal(restoredOutbox.find(item => item.id === alternateId).current, false);
   });
+});
+
+test('a connected request exposes verification targets only after the developer approves it', async t => {
+  const { root } = fixture();
+  t.after(clean(root));
+  const probe = createServer();
+  await once(probe.listen(0, '127.0.0.1'), 'listening');
+  const { port } = probe.address();
+  await new Promise(resolveClose => probe.close(resolveClose));
+  assert.equal(run(root, ['onboard', '--manifest', 'manifest.json']).status, 0);
+  const configPath = join(root, '.policy-canvas/config.json');
+  writeFileSync(configPath, JSON.stringify({ ...JSON.parse(readFileSync(configPath, 'utf8')), port }));
+  writeFileSync(join(root, 'codex'), '#!/bin/sh\ncase "$1" in\n --version) printf "codex-cli 999.0.0\\n" ;;\n queue) printf "%s\\n" "--thread --message" ;;\nesac\n', { mode: 0o700 });
+  const origin = 'http://127.0.0.1:' + port;
+  const api = origin + '/p/acme-web/api/';
+  const env = { ...process.env, PATH: root + delimiter + process.env.PATH };
+  const dev = spawn(process.execPath, [cli, 'dev', '--codex-thread', '01234567-0123-0123-0123-0123456789ab'],
+    { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const exit = once(dev, 'exit');
+  try {
+    await Promise.race([once(dev.stdout, 'data'), exit.then(() => { throw new Error('dev exited'); })]);
+    async function post(endpoint, fields, authorization) {
+      const { requestKey, state } = await (await fetch(api + 'workspace')).json();
+      return fetch(api + endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin,
+        'X-Policy-Session': requestKey, ...(authorization && { Authorization: authorization }) },
+      body: JSON.stringify({ frameId: 'login', revision: state.revision, ...fields }) });
+    }
+    const input = { title: '검수 시범', scenario: '검수 화면을 연다', given: '기존 프로젝트가 있다',
+      when: '검수 링크를 연다', then: '프로젝트 설정 화면을 표시한다' };
+    const { source, digest } = (await (await post('draft', { input })).json()).screens.login.draft;
+    const { inspection } = await (await post('inspect-draft', { digest })).json();
+    assert.equal((await post('approve', { digest, inspection })).status, 200);
+    const targets = registerVerification(root, source, input.scenario);
+    const { version } = await (await post('development-request-preview', { digest })).json();
+    const { request } = await (await post('development-request-send', { digest, version })).json();
+    const auth = 'Bearer ' + readFileSync(join(root, '.policy-canvas/state/codex-handoff.key'), 'utf8');
+    const exact = api + 'development-requests?id=' + request.id;
+    assert.equal((await fetch(exact)).status, 409);
+    const opened = await post('development-request-decision', { requestId: request.id, action: 'open' }, auth);
+    assert.equal(opened.status, 200);
+    assert.equal((await opened.json()).verificationTargets, undefined);
+    assert.equal((await fetch(exact)).status, 409);
+    const approved = await post('development-request-decision', { requestId: request.id, version, action: 'approved' }, auth);
+    assert.equal(approved.status, 200);
+    assert.deepEqual((await approved.json()).verificationTargets, targets);
+    const read = await (await fetch(exact)).json();
+    assert.deepEqual(read.verificationTargets, targets);
+    assert.equal(read.brief.digest, digest);
+  } finally {
+    dev.kill('SIGTERM');
+    await exit;
+  }
 });

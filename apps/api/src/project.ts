@@ -11,8 +11,10 @@ import { policyDocument, policyReadingView } from '../../../lib/policy-document.
 import { cliApprovalMessage, developmentCompletionMessage } from '../../../lib/policy-review-client.mjs';
 import { developmentCommit } from './development-completion.js';
 import { prepareEvidence, readEvidence, storeEvidence } from './development-evidence.js';
-import { policyImplementation, runPolicyCucumber } from '../../../lib/policy-implementation.mjs';
+import { policyImplementation, runPolicyCucumber, verificationTargets } from '../../../lib/policy-implementation.mjs';
 import { createCodexConnector } from '../../../lib/codex.mjs';
+import { contextCards, createContextScope, type ContextSource } from '../../../lib/policy-context.mjs';
+import { contextPath, createContextMcp } from '../../../lib/policy-context-mcp.mjs';
 import { autoSectionRule, cssDesignTokens, designBaselineValue, designEditRules, designPropertyLabel, htmlAreaProposalPatch, htmlAreaRule,
   isComposerSpacing, isHtmlAreaPatch, isScreenEditValue, matchesDesignArea, pixelTokens, usesDeclaredCssTokens,
   type DesignEditRule, type ScreenEditValue } from '../../../lib/composer-edit.mjs';
@@ -123,6 +125,7 @@ const staticFiles = new Map<string, [file: string, type: string, directory?: str
   ['/review-bridge-import.mjs', ['review-bridge-import.mjs', 'text/javascript', fileURLToPath(new URL('../../../lib/', import.meta.url))]],
   ['/workflow-machine.mjs', ['workflow-machine.mjs', 'text/javascript', fileURLToPath(new URL('../../../lib/', import.meta.url))]],
   ['/composer-edit.mjs', ['composer-edit.mjs', 'text/javascript', fileURLToPath(new URL('../../../lib/', import.meta.url))]],
+  ['/development-request-message.mjs', ['development-request-message.mjs', 'text/javascript']],
   ['/attachment-rules.mjs', ['attachment-rules.mjs', 'text/javascript', fileURLToPath(new URL('../../../lib/', import.meta.url))]],
   ['/projects', ['projects.html', 'text/html']],
   ['/settings', ['projects.html', 'text/html']],
@@ -260,6 +263,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
   // Tool/API operations come from the administrator's machine-local trusted
   // registry file. Nothing registered here can be influenced by requests.
   const operations = projectOperations(loadOperationRegistry(process.env.POLICY_CANVAS_OPERATION_REGISTRY), id);
+  const contextMcp = createContextMcp(origin, isCurrent);
   let busy = false;
   let activeDialogue: { id: unknown; frameId: string; conversationId?: string; controller: AbortController } | undefined;
   let reviewToken: { token: string; digest: string; frameId: string } | null = null;
@@ -812,6 +816,14 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       brief.digest === work.draft.digest && brief.approvedAt === work.approved.at;
   }
 
+  // Optional read-only hint outside the hashed brief. Screen-change proposals are not approved policies and a declined request gets no context.
+  function verificationContext(request: AgentDevelopmentRequest) {
+    if (request.brief.change || request.decision?.value === 'declined' ||
+        (requiresDevelopmentApproval(request) && request.decision?.value !== 'approved')) return {};
+    const targets = verificationTargets(process.env.POLICY_CANVAS_IMPLEMENTATION_ROOT, id, request.brief.gherkin);
+    return targets.length ? { verificationTargets: targets } : {};
+  }
+
   function developmentRequestSummary({ id, sentAt, brief }: AgentDevelopmentRequest) {
     const { digest, title, screen, repository } = brief;
     return { id, sentAt, digest, title, screen: { id: screen.id, title: screen.title }, repository };
@@ -1048,6 +1060,11 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     if (req.method === 'GET' && url.pathname === '/favicon.ico') {
       res.writeHead(204);
       return res.end();
+    }
+    // Internal context MCP: authenticated by its per-request bearer instead of the browser session headers.
+    if (url.pathname === contextPath) {
+      if (prefix !== '/p/' + id) return respond(res, 404, { error: '프로젝트 범위를 확인해 주세요.' });
+      return contextMcp.handle(req, res);
     }
     const staticFile = staticFiles.get(url.pathname);
     if (req.method === 'GET' && staticFile) {
@@ -1397,7 +1414,8 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         if (found.decision && found.decision.value !== body.action) reject('이미 개발 승인 여부가 기록되었습니다.', 409);
         if (!found.decision) current = updateDevelopmentRequest(found, { decision: { value: body.action, at } });
       }
-      return respond(res, 200, { request: outboxEntry(current, repository), version: current.version, brief: current.brief });
+      return respond(res, 200, { request: outboxEntry(current, repository), version: current.version, brief: current.brief,
+        ...verificationContext(current) });
     }
     if (req.method === 'GET' && url.pathname === '/api/development-requests') {
       const requestId = url.searchParams.get('id');
@@ -1409,7 +1427,8 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
           .sort((left, right) => right.sentAt.localeCompare(left.sentAt)).map(developmentRequestSummary) });
       }
       const request = receivedDevelopmentRequest(requestId, repository);
-      return respond(res, 200, { request: outboxEntry(request, repository), brief: request.brief, version: request.version });
+      return respond(res, 200, { request: outboxEntry(request, repository), brief: request.brief, version: request.version,
+        ...verificationContext(request) });
     }
     if (req.method === 'GET' && url.pathname === '/development-evidence') {
       const request = receivedDevelopmentRequest(url.searchParams.get('request'), developmentRepository());
@@ -1942,7 +1961,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
               conversation: edit.history.slice(-10).map(({ role, text }) => ({ role, text })) }),
           ].join('\n');
           proposal = await connector.editComposer(body.model, prompt, editor, controller.signal,
-            selection || editor.frameId !== 'layout' ? [] : editorImage);
+            selection || editor.frameId !== 'layout' ? [] : editorImage, body.effort);
           controller.signal.throwIfAborted();
         } catch (error) {
           if (controller.signal.aborted) return respond(res, 200, { cancelled: true });
@@ -2023,35 +2042,76 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         if (uploads.length) user.attachments = uploads.map(({ name, kind }) => ({ name, kind }));
         if (chat.history.length >= 80) reject('이 대화가 40회에 도달했습니다. 새 대화를 시작해 주세요.');
         const history = [...chat.history, user];
+        const designCatalog = projectDialogue || propose || conversation?.workflowPolicy || !board || !project ? undefined : screenCatalog;
+        // Context dialogue: policy text and registered sources are read through the scoped MCP, not pre-injected.
+        const currentBase = () => { try { return base && basePolicy(base.id, frame, screenWork(frame.id)); } catch { return undefined; } };
+        const contextRoot = process.env.POLICY_CANVAS_IMPLEMENTATION_ROOT;
+        const { scope, workspacePolicyIndexed } = await (async () => {
+          const sources = new Map<string, ContextSource>();
+          const approved = currentApproval(work, frame.id);
+          const workspacePolicyId = 'workspace:approved';
+          const ids = [base?.id, approved ? workspacePolicyId : undefined, ...frame.policyIds,
+            ...refs.flatMap(item => item.policyIds), ...(work.links?.map(link => link.id) ?? [])];
+          for (const policyId of ids) {
+            if (typeof policyId !== 'string' || sources.has(policyId)) continue;
+            const isWorkspacePolicy = policyId === workspacePolicyId;
+            const read = isWorkspacePolicy || policyId === base?.id
+              ? () => { try { const item = basePolicy(policyId, frame, screenWork(frame.id));
+                return item && { version: item.digest, text: item.markdown }; } catch { return undefined; } }
+              : () => { const item = policies.get(policyId); return item && { version: item.digest, text: item.markdown }; };
+            const linked = work.links?.find(policy => policy.id === policyId) ?? policies.get(policyId);
+            const title = isWorkspacePolicy ? (work.approved ? work.draft : work.active?.draft)?.title
+              : linked?.title ?? base?.title;
+            if (title && read()) sources.set(policyId, {
+              title, status: isWorkspacePolicy || linked?.status === '승인 정책' ? 'approved' : 'registered',
+              base: policyId === base?.id, prioritizePolicy: isWorkspacePolicy || policyId === base?.id, current: read,
+            });
+          }
+          const cards = await contextCards([...sources.values()], contextRoot, id);
+          return { scope: cards.length ? createContextScope(cards) : undefined,
+            workspacePolicyIndexed: Boolean(approved && sources.has(workspacePolicyId)) };
+        })();
         const catalog = catalogContext(frame, refs);
-        const context = { references: refs.map(frameContext), catalog, selectedArea: selection,
-          basePolicy: base ? { ...base, markdown: base.markdown.slice(0, 12000) } : null };
+        const context = scope
+          ? { references: refs.map(frameContext), catalog: catalog.map(({ excerpt: _excerpt, ...entry }) => entry), selectedArea: selection,
+            basePolicy: base ? { id: base.id, title: base.title, digest: base.digest } : null }
+          : { references: refs.map(frameContext), catalog, selectedArea: selection,
+            basePolicy: base ? { ...base, markdown: base.markdown.slice(0, 12000) } : null };
         const controller = new AbortController();
         activeDialogue = { id: body.dialogueId, frameId, controller, conversationId: conversation?.id };
+        const grant = scope && contextMcp.open('/p/' + id, scope, controller.signal);
         let collaboration;
         try {
-          const catalog = projectDialogue || propose || conversation?.workflowPolicy || !board || !project ? undefined : screenCatalog;
-          const prompt = buildPrompt(history, intent, work.draft, frame, documentOnly, catalog ? { ...context,
+          const catalog = designCatalog;
+          const prompt = buildPrompt(history, intent, workspacePolicyIndexed ? undefined : work.draft, frame, documentOnly, catalog ? { ...context,
             screenAuthoring: { ...screenAuthoringContext(catalog), guidance: designSource.slice(0, 8000) },
             currentScreenPreview: chat.screenProposal?.catalog === catalog.digest &&
               chat.screenProposal.build === project?.artifact
               ? chat.screenProposal.spec : null,
-          } : context) + (catalog ? '\n\n' + screenAuthoringInstructions : '');
-          collaboration = await connector.collaborate(body.model, prompt, documentOnly, controller.signal, uploads, catalog);
+          } : context, Boolean(scope)) + (catalog ? '\n\n' + screenAuthoringInstructions : '');
+          collaboration = await connector.collaborate(body.model, prompt, documentOnly, controller.signal, uploads, catalog, grant, body.effort);
           controller.signal.throwIfAborted();
         } catch (error) {
           if (controller.signal.aborted) return respond(res, 200, { cancelled: true });
           throw error;
-        } finally { activeDialogue = undefined; }
+        } finally {
+          activeDialogue = undefined;
+          grant?.close();
+        }
         const { result, documents } = collaboration;
-        const reply = typeof result?.reply === 'string' ? result.reply.trim() : '';
-        if ((!reply && !result?.proposal) || reply.length > 8000) reject('정책 답변 형식을 확인해 주세요.');
+        // A modification requires a read of the selected policy and its current version at save time.
+        const staleBase = Boolean(propose && base && result?.proposal && (!scope?.baseRead() || currentBase()?.digest !== base.digest));
+        const sources = staleBase ? [] : await scope?.citations(result?.evidenceIds) ?? [];
+        const proposal = staleBase ? null : result?.proposal;
+        const reply = staleBase ? '선택한 기존 정책의 현재 내용을 확인하지 못해 수정안을 저장하지 않았습니다. 정책을 다시 확인한 뒤 다시 요청해 주세요.'
+          : typeof result?.reply === 'string' ? result.reply.trim() : '';
+        if ((!reply && !proposal) || reply.length > 8000) reject('정책 답변 형식을 확인해 주세요.');
         const recommendation = result?.recommendedPolicyId;
-        const recommendedPolicyId = typeof recommendation === 'string' && policies.has(recommendation) ? recommendation : null;
-        const followUp = normalizeFollowUp(result?.followUp);
+        const recommendedPolicyId = !staleBase && typeof recommendation === 'string' && policies.has(recommendation) ? recommendation : null;
+        const followUp = staleBase ? undefined : normalizeFollowUp(result?.followUp);
         const updatedAt = new Date().toISOString();
-        const answer: Message = { ...(followUp ? { followUp } : {}), role: 'assistant', text: reply || '검토할 정책 초안을 작성했습니다.', model: body.model, recommendedPolicyId, createdAt: updatedAt,
-          draftReady: result?.readyToDraft === true && !(propose && result.proposal) };
+        const answer: Message = { ...(followUp ? { followUp } : {}), ...(sources.length ? { sources } : {}), role: 'assistant', text: reply || '검토할 정책 초안을 작성했습니다.', model: body.model, recommendedPolicyId, createdAt: updatedAt,
+          draftReady: !staleBase && result?.readyToDraft === true && !(propose && proposal) };
         const next: ConversationContent = { history: [...history, answer], screenProposal: chat.screenProposal, screenReceipt: chat.screenReceipt };
         if (!projectDialogue && !propose && board && project && screenCatalog && result?.screen != null) {
           try {
@@ -2068,8 +2128,8 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
           } catch { reject('프로젝트 디자인 시스템에 맞는 시안과 정책 초안을 다시 요청해 주세요.'); }
         }
         let screen = conversation ? work : { ...work, ...next };
-        if (propose && result?.proposal) {
-          const draft = documentOnly ? documentDraftFrom(result.proposal, project, frame, base) : draftFrom(result.proposal, project, frame);
+        if (propose && proposal) {
+          const draft = documentOnly ? documentDraftFrom(proposal, project, frame, base) : draftFrom(proposal, project, frame);
           screen = withDraft(screen, draft, frameId);
         }
         storeDialogue(user, uploads, documents, () => {
@@ -2188,7 +2248,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         const controller = new AbortController();
         activeDialogue = { id: body.dialogueId, frameId: conversation.frameId, controller, conversationId: conversation.id };
         try {
-          const result = await connector.workflow(body.model, workflowPrompt(kind, history, context), kind, controller.signal) as
+          const result = await connector.workflow(body.model, workflowPrompt(kind, history, context), kind, controller.signal, body.effort) as
             Record<string, unknown> | null;
           const reply = typeof result?.reply === 'string' ? result.reply.trim() : '';
           if (!result || !reply || reply.length > 8000) reject('Codex 답변 형식을 확인해 주세요.');

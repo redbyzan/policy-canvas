@@ -5,6 +5,7 @@ import { bridgeReviewLimit, bridgeReviewTarget, parseBridgeReview } from './revi
 import { areaTranslateParts, designBaselineValue, designPropertyLabel, htmlAreaProposalPatch, isAreaChildOrder, isHtmlAreaPatch, isScreenEditValue, matchesDesignArea } from './composer-edit.mjs';
 import { mountDevelopmentInbox } from './development-inbox.js';
 import { renderPolicyDocument } from './policy-document.js';
+import { developmentRequestMessage } from './development-request-message.mjs';
 import { parseStateEvent, verificationCases, workflowStates } from './workflow-machine.mjs';
 
 const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(element => [element.id, element]));
@@ -1253,6 +1254,20 @@ function renderHistory() {
       content.textContent = item.text;
       body.append(content);
     }
+    if (item.role === 'assistant' && item.sources?.length) {
+      const heading = document.createElement('small');
+      heading.className = 'message-sources-heading';
+      heading.textContent = '답변 근거';
+      const sources = document.createElement('ul');
+      sources.className = 'message-sources';
+      sources.setAttribute('aria-label', '답변에 사용한 근거');
+      sources.append(...item.sources.map(source => {
+        const entry = document.createElement('li');
+        entry.textContent = source.label + ' · 버전 ' + source.version;
+        return entry;
+      }));
+      body.append(heading, sources);
+    }
     if (item.role === 'assistant' && item.policyRequest) {
       const button = document.createElement('button');
       button.type = 'button';
@@ -1409,7 +1424,7 @@ function prepareWorkflow(entry, action) {
     'prepare-prototype': '동작을 확인할 프로토타입을 만들고 있습니다.',
   };
   void perform(noticeText[action], async () => {
-    await changeWorkflow(entry, action, { model: ui.model.value, text });
+    await changeWorkflow(entry, action, { model: ui.model.value, effort: ui['model-effort'].value || undefined, text });
     if (text && currentConversation()?.id === entry.id && ui.message.value.trim() === text) {
       ui.message.value = '';
       ui.message.dispatchEvent(new Event('input', { bubbles: true }));
@@ -3277,11 +3292,33 @@ async function perform(text, action) {
   }
 }
 
+let availableModels = [];
+const effortLabels = new Map(Object.entries({
+  none: '없음', minimal: '최소', low: '낮음', medium: '중간', high: '높음', xhigh: '매우 높음', max: '최대', ultra: '울트라',
+}));
+
+function modelEffortKey() { return 'policy-canvas.reasoning-effort.' + ui.model.value; }
+
+function renderModelLabel(label) {
+  const effort = ui['model-effort'].value;
+  const current = effort ? label + ' · ' + (effortLabels.get(effort) ?? effort) : label;
+  ui['model-label'].textContent = current;
+  ui.model.setAttribute('aria-label', '모델 선택 · ' + current);
+}
+
 function selectModel(option, fallback = '모델 연결 필요') {
-  const label = option?.textContent ?? fallback;
   ui.model.value = option?.value ?? '';
-  ui['model-label'].textContent = label;
-  ui.model.setAttribute('aria-label', '모델 선택 · ' + label);
+  const model = availableModels.find(item => item.id === ui.model.value);
+  const supported = model?.reasoningEfforts ?? [];
+  const defaultEffort = model?.defaultReasoningEffort;
+  const defaultLabel = defaultEffort ? '모델 기본값 · ' + (effortLabels.get(defaultEffort) ?? defaultEffort) : '모델 기본값';
+  const select = ui['model-effort'];
+  select.replaceChildren(new Option(defaultLabel, ''),
+    ...supported.map(effort => new Option(effortLabels.get(effort) ?? effort, effort)));
+  ui['model-effort-setting'].hidden = supported.length === 0;
+  const saved = supported.length ? localStorage.getItem(modelEffortKey()) : null;
+  select.value = supported.includes(saved) ? saved : '';
+  renderModelLabel(option?.textContent ?? fallback);
   for (const button of ui['model-options'].children) {
     button.setAttribute('aria-pressed', String(button === option));
     button.autofocus = button === option;
@@ -3297,15 +3334,16 @@ async function loadModels(refresh = false) {
       'unsupported-account': 'ChatGPT 구독 로그인 필요', empty: '사용할 AI 모델 없음', unavailable: 'AI 연결 확인 필요',
     };
     ready = data.status === 'ready' && data.models.length > 0;
+    availableModels = ready ? data.models : [];
     const prior = localStorage.getItem('policy-canvas.model');
-    const preferred = data.models.find(item => item.id === prior) || data.models.find(item => item.default) || data.models[0];
-    const options = ready ? data.models.map(model => {
+    const preferred = availableModels.find(item => item.id === prior) || availableModels.find(item => item.default) || availableModels[0];
+    const options = availableModels.map(model => {
       const button = document.createElement('button');
       button.type = 'button';
       button.value = model.id;
       button.textContent = model.label;
       return button;
-    }) : [];
+    });
     ui['model-options'].replaceChildren(...options);
     const status = statuses[data.status] || '모델 연결 필요';
     ui['model-status'].textContent = ready ? '' : status;
@@ -3316,11 +3354,23 @@ async function loadModels(refresh = false) {
 }
 
 ui.refresh.addEventListener('click', () => loadModels(true).catch(error => notice(error.message, true)));
+ui['model-effort'].addEventListener('change', () => {
+  const model = availableModels.find(item => item.id === ui.model.value);
+  if (!model) return;
+  const effort = ui['model-effort'].value;
+  if (effort) localStorage.setItem(modelEffortKey(), effort);
+  else localStorage.removeItem(modelEffortKey());
+  renderModelLabel(model.label);
+});
 ui['model-options'].addEventListener('click', event => {
   const option = event.target.closest('button');
   if (!option) return;
   selectModel(option);
   localStorage.setItem('policy-canvas.model', option.value);
+  if (!ui['model-effort-setting'].hidden) {
+    ui['model-effort'].focus({ preventScroll: true });
+    return;
+  }
   ui['model-picker'].hidePopover();
   ui.model.focus({ preventScroll: true });
 });
@@ -3651,6 +3701,7 @@ async function stopDialogue() {
 function sendDialogue(intent, areaRequest) {
   const frameId = dialogueTarget();
   const model = ui.model.value;
+  const effort = ui['model-effort'].value || undefined;
   const editing = intent === 'design';
   const editor = editing ? screenEditing?.editor : undefined;
   const composingMessage = intent !== 'propose';
@@ -3692,7 +3743,7 @@ function sendDialogue(intent, areaRequest) {
         const htmlContext = editing && screenSelection?.htmlContext
           ? { ...screenSelection.htmlContext, ...screenEditing?.metrics }
           : undefined;
-        result = await request('/api/dialogue', { dialogueId, text, intent, model, frameId, conversationId,
+        result = await request('/api/dialogue', { dialogueId, text, intent, model, effort, frameId, conversationId,
           screenSelection, htmlContext, ...context });
       }
       if (current()) saveHistoryPosition();
@@ -4193,9 +4244,8 @@ ui['development-request-send'].addEventListener('click', async () => {
 ui['development-request-copy'].addEventListener('click', async event => {
   const session = developmentRequestSession;
   if (!session?.receipt) return;
-  const prompt = 'Policy Canvas의 ' + session.projectId + ' 프로젝트에서 개발지시서 ' + session.receipt.id +
-    (session.codexEnabled ? '의 개발 승인을 policy_canvas_confirm_development_request 도구로 요청해 주세요.' :
-      '를 열고, 승인 정책과 화면 버전을 확인해 주세요.');
+  const prompt = developmentRequestMessage({ projectId: session.projectId, requestId: session.receipt.id,
+    connected: Boolean(session.codexEnabled) });
   try {
     await copyText(prompt, event.currentTarget);
     if (developmentRequestSession === session) developmentStatus('에이전트에 붙여넣을 문구를 복사했습니다.');

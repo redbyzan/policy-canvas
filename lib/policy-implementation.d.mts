@@ -21,3 +21,20 @@ export function runPolicyCucumber(root: string | undefined, project: string, sou
   screenId?: string): Promise<CucumberEvidence>;
 export function completePolicyImplementation(root: string, project: string, policyFile: string, screenId: string): number;
 export function verifyPolicyImplementation(root: string, project: string): boolean;
+export interface VerificationTarget {
+  policyFile: string;
+  scenario: string;
+  checks?: { path: string; test: string }[];
+  npmScript?: string;
+}
+export function verificationTargets(root: string | undefined, project: string, source: string | undefined): VerificationTarget[];
+
+export const policySource: (source: string) => string;
+export interface RegisteredContext {
+  scenario: string;
+  policyFile: string;
+  status: 'unverified' | 'registered' | 'passed' | 'failed';
+  checks: { path: string; test: string; sha256: string; text: string }[];
+  implementation: { path: string; line: number; excerpt: string; sha256: string; description: string }[];
+}
+export function registeredContext(root: string | undefined, project: string, source: string): RegisteredContext[];

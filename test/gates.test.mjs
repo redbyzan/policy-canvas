@@ -28,7 +28,7 @@ async function confirmScreenChange(send, route, payload) {
   return send(route, { ...payload, reviewVersion: version });
 }
 
-async function withServer(run, { multiple = false, editable = false, handoff = false, reviewPrototypes, htmlScreen,
+async function withServer(run, { multiple = false, editable = false, handoff = false, reviewPrototypes, htmlScreen, policyMarkdown,
   configure = async () => {} } = {}) {
   const state = await mkdtemp(join(tmpdir(), 'policy-canvas-test-'));
   const project = join(state, 'fixture');
@@ -39,7 +39,7 @@ async function withServer(run, { multiple = false, editable = false, handoff = f
     { id: 'target', title: '모바일 AI FDE', surface: 'AI FDE', capture: true, policyIds: [] },
     { id: 'reference', title: '일반 챗봇', surface: '일반 챗봇', policyIds: ['chat-scroll'] },
   ], policies: [
-    { id: 'chat-scroll', title: '채팅 읽기 위치', markdown: '읽던 위치를 유지한다.', source: 'policies/chat-scroll.feature', scenarios: [] },
+    { id: 'chat-scroll', title: '채팅 읽기 위치', markdown: policyMarkdown ?? '읽던 위치를 유지한다.', source: 'policies/chat-scroll.feature', scenarios: [] },
   ] };
   if (editable) catalog.frames.push({ id: 'layout', title: '공용 대화 레이아웃', surface: '일반 챗봇',
     component: contract.component, policyIds: ['chat-scroll'] });
@@ -563,19 +563,66 @@ if (process.argv[2] === '--version') {
   const write = response => console.log(JSON.stringify(response));
   const results = {
     initialize: {}, 'account/read': { account: { type: 'chatgpt' } },
-    'model/list': { data: [{ model: 'fixture-model' }] }, 'config/read': { config: {} },
+    'model/list': { data: [
+      { model: 'fixture-model', defaultReasoningEffort: 'low',
+        supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'high' }] },
+      { model: 'fixture-basic' },
+    ] }, 'config/read': { config: {} },
     'thread/start': { thread: { id: 'fixture-thread' }, activePermissionProfile: { id: 'policy-canvas' } },
     'mcpServerStatus/list': { data: [] }, 'turn/start': {},
   };
   let baseInstructions;
-  createInterface({ input: process.stdin }).on('line', line => {
+  let own;
+  const rpc = (headers, method, rpcParams, verb = 'POST') => fetch(own.url, { method: verb, headers: { ...headers,
+    'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+  body: verb === 'POST' ? JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: rpcParams }) : undefined });
+  const call = async (name, args) => JSON.parse((await (await rpc(own.http_headers, 'tools/call', { name, arguments: args })).json()).result.content[0].text);
+  createInterface({ input: process.stdin }).on('line', async line => {
     const { id, method, params } = JSON.parse(line);
     if (id === undefined) return;
+    if (method === 'thread/start') {
+      baseInstructions = params.baseInstructions;
+      own = Object.values(params.config.mcp_servers).find(server => server.url);
+      own && (own.name = Object.keys(params.config.mcp_servers).find(name => params.config.mcp_servers[name] === own));
+    }
+    if (method === 'mcpServerStatus/list' && own) {
+      const { tools } = (await (await rpc(own.http_headers, 'tools/list', {})).json()).result;
+      write({ id, result: { data: [{ name: own.name, tools: Object.fromEntries(tools.map(tool => [tool.name, tool])) }] } });
+      return;
+    }
     write({ id, result: results[method] });
-    if (method === 'thread/start') baseInstructions = params.baseInstructions;
     if (method !== 'turn/start') return;
     const prompt = params.input[0].text;
-    writeFileSync(lastTurn, JSON.stringify({ baseInstructions, prompt }));
+    writeFileSync(lastTurn, JSON.stringify({ baseInstructions, prompt, effort: params.effort }));
+    if (params.outputSchema.properties.evidenceIds) {
+      const record = { toolNames: [], unauthorized: (await rpc({}, 'tools/list', {})).status,
+        get: (await rpc(own.http_headers, '', {}, 'GET')).status };
+      const cards = (await call('policy_context_list', {}));
+      record.cards = cards.map(({ kind, label, selectedBase }) => ({ kind, label, selectedBase }));
+      const unreadBase = prompt.slice(prompt.lastIndexOf('"role":"user"')).includes('읽지 않고');
+      const read = unreadBase ? cards.filter(card => card.kind === 'code') : cards.slice(0, 5);
+      const ids = [];
+      if (read.length) {
+        write({ method: 'item/started', params: { threadId: 'fixture-thread', item: { type: 'mcpToolCall', server: own.name, tool: 'policy_context_read' } } });
+        const results = await call('policy_context_read', { ids: [...read.map(card => card.id), '0'.repeat(18)] });
+        for (const result of results) {
+          if (result.error) { record.unlisted = true; continue; }
+          const card = read.find(item => item.id === result.id);
+          ids.push(card.id);
+          record[card.kind] = result.text;
+        }
+      }
+      writeFileSync(lastTurn + '.context', JSON.stringify(record));
+      const proposal = prompt.includes('"intent":"propose"')
+        ? { title: '읽기 위치 수정', scenario: '읽던 위치를 유지한다', given: '대화가 열려 있다', when: '새 답변이 도착한다', then: '읽던 위치를 유지한다' } : null;
+      write({ method: 'turn/completed', params: { threadId: 'fixture-thread', turn: { status: 'completed', items: [{ type: 'agentMessage',
+        text: JSON.stringify({ reply: '근거를 확인했습니다.', followUp: unreadBase ? '수정안을 다시 이어갈까요?' : null,
+          readyToDraft: false, recommendedPolicyId: unreadBase ? 'chat-scroll' : null,
+          proposal, evidenceIds: [...ids, 'f'.repeat(18)] }) }] } } });
+      // After the dialogue ends the same bearer must no longer open the context.
+      setTimeout(async () => writeFileSync(lastTurn + '.after', String((await rpc(own.http_headers, 'tools/list', {})).status)), 120);
+      return;
+    }
     const design = params.outputSchema.properties.spacing;
     const properties = params.outputSchema.properties;
     if (properties.scenarios || properties.form) {
@@ -617,6 +664,97 @@ if (process.argv[2] === '--version') {
   env.PATH = [state, env.PATH].join(delimiter);
 }
 
+const featureSource = 'Feature: 읽기 위치\n  Scenario: 읽던 위치를 유지한다\n    Given 대화가 열려 있다\n    When 새 답변이 도착한다\n    Then 읽던 위치를 유지한다\n';
+const contextProduct = 'export const keepPosition = true;\n';
+async function configureContext(state, env) {
+  env.POLICY_CANVAS_IMPLEMENTATION_ROOT = state;
+  await mkdir(join(state, 'policies'), { recursive: true });
+  await writeFile(join(state, 'policies/chat-scroll.feature'), featureSource);
+  await writeFile(join(state, 'product.mjs'), contextProduct + "export const apiKey = 'sk-abcdefghijklmnopqrstuvwx';\n");
+  await writeFile(join(state, 'scroll.test.mjs'), "import { test } from 'node:test';\ntest('keeps position', () => {});\n");
+  await writeFile(join(state, 'policies/implementations.json'), JSON.stringify({ version: 1, projects: { 'unad-agent': [{
+    policyFile: 'policies/chat-scroll.feature', policySha256: hash(featureSource), scenario: '읽던 위치를 유지한다',
+    implementation: [{ path: 'product.mjs', anchor: 'keepPosition', lines: 2, description: '읽기 위치 유지' }],
+    checks: [{ path: 'scroll.test.mjs', test: 'keeps position' }] }] } }));
+  await configureCodexFixture(state, env);
+}
+
+test('policy dialogue reads scoped context through the MCP and cites only what was read', { timeout: 20000 }, async () => {
+  await withServer(async ({ send, state }) => {
+    const turn = join(state, 'codex-last-turn.json');
+    const first = await send('dialogue', { intent: 'chat', model: 'fixture-model', frameId: 'reference', text: '이 정책은 어떻게 구현돼 있나요?' });
+    assert.equal(first.status, 200, await first.clone().text());
+    const call = JSON.parse(await readFile(turn, 'utf8'));
+    const { baseInstructions, prompt } = call;
+    assert.equal(Object.hasOwn(call, 'effort'), false);
+    assert.match(baseInstructions, /policy_context_read/);
+    assert.ok(!prompt.includes('읽던 위치를 유지한다') && !prompt.includes('keepPosition'), 'context is metadata-only in the prompt');
+    assert.doesNotMatch(prompt, /Bearer|[a-f0-9]{64}/);
+    const record = JSON.parse(await readFile(turn + '.context', 'utf8'));
+    assert.equal(record.unauthorized, 401);
+    assert.equal(record.get, 405);
+    assert.equal(record.unlisted, true);
+    assert.deepEqual(record.cards.map(card => card.kind), ['policy', 'scenario', 'test', 'code']);
+    assert.match(record.scenario, /Scenario: 읽던 위치를 유지한다/);
+    assert.match(record.test, /keeps position/);
+    assert.match(record.code, /keepPosition/);
+    assert.doesNotMatch(record.code, /sk-abcdefghijklmnopqrstuvwx/);
+    const firstState = await first.json();
+    const message = firstState.screens.reference.history.findLast(item => item.role === 'assistant');
+    assert.deepEqual(message.sources.map(item => item.kind), ['policy', 'scenario', 'test', 'code'], 'invented evidence id is dropped');
+    assert.match(message.sources[0].version, /^[a-f0-9]{12}$/);
+    for (let attempt = 0; attempt < 20; attempt++) {
+      try { assert.equal(await readFile(turn + '.after', 'utf8'), '401'); break; }
+      catch (error) { if (attempt === 19) throw error; await new Promise(resolve => setTimeout(resolve, 100)); }
+    }
+    // A proposal that modifies the selected policy without reading it is not stored.
+    const unread = await send('dialogue', { intent: 'propose', model: 'fixture-model', frameId: 'reference', basePolicyId: 'chat-scroll', text: '읽지 않고 수정', revision: firstState.revision });
+    assert.equal(unread.status, 200, await unread.clone().text());
+    const unreadState = await unread.json();
+    assert.equal(unreadState.screens.reference.draft, undefined);
+    const notice = unreadState.screens.reference.history.at(-1);
+    assert.match(notice.text, /저장하지 않았습니다/);
+    assert.equal(notice.sources, undefined);
+    assert.equal(notice.followUp, undefined);
+    assert.equal(notice.recommendedPolicyId, null);
+    const read = await send('dialogue', { intent: 'propose', model: 'fixture-model', frameId: 'reference', basePolicyId: 'chat-scroll', text: '위치 유지 수정', revision: unreadState.revision });
+    assert.equal(read.status, 200, await read.clone().text());
+    const saved = await read.json();
+    assert.ok(saved.screens.reference.draft, JSON.stringify(saved.screens.reference.history.at(-1)));
+  }, { configure: configureContext, policyMarkdown: '```gherkin\n' + featureSource + '```' });
+});
+
+test('selected base and current approval remain discoverable when linked scenarios fill the context index', { timeout: 15000 }, async () => {
+  const policyMarkdown = 'Feature: 긴 연결 정책\n' + Array.from({ length: 45 }, (_, index) =>
+    '  Scenario: 참조 규칙 ' + index + '\n    Given 읽던 위치가 있다\n').join('');
+  await withServer(async ({ send, state }) => {
+    const frameId = 'reference';
+    const input = { title: '현재 화면 승인 정책', scenario: '마지막 읽기 위치를 유지한다', sample: '합성 질문',
+      given: '대화에서 이전 내용을 읽고 있다', when: '새 응답이 도착한다', then: '이전에 읽던 위치를 유지한다' };
+    const draft = await send('draft', { frameId, input });
+    assert.equal(draft.status, 200, await draft.clone().text());
+    const saved = await draft.json();
+    const digest = saved.screens[frameId].draft.digest;
+    const reviewed = await send('inspect-draft', { frameId, digest, revision: saved.revision });
+    assert.equal(reviewed.status, 200, await reviewed.clone().text());
+    const { inspection } = await reviewed.json();
+    const approval = await send('approve', { frameId, digest, inspection, revision: saved.revision });
+    assert.equal(approval.status, 200, await approval.clone().text());
+    const approved = await approval.json();
+    const dialogue = await send('dialogue', { frameId, revision: approved.revision, intent: 'chat',
+      model: 'fixture-model', basePolicyId: 'chat-scroll', text: '이 화면의 승인 정책을 알려 주세요.' });
+    assert.equal(dialogue.status, 200, await dialogue.clone().text());
+    const { cards } = JSON.parse(await readFile(join(state, 'codex-last-turn.json.context'), 'utf8'));
+    assert.equal(cards.length, 40);
+    assert.deepEqual(cards.slice(0, 2), [
+      { kind: 'policy', label: '채팅 읽기 위치', selectedBase: true },
+      { kind: 'policy', label: input.title },
+    ]);
+    const { screens } = await dialogue.json();
+    assert.ok(screens[frameId].history.at(-1).sources.some(source => source.kind === 'policy' && source.label === input.title));
+  }, { configure: configureCodexFixture, policyMarkdown: '```gherkin\n' + policyMarkdown + '```' });
+});
+
 test('registered HTML edits target exact elements without requiring spacing tokens', { timeout: 15000 }, async () => {
   const html = '<html><head><style>:root{--control-lg:48px}</style></head><body><section id="hero"><button>로그인</button><p>안내</p></section></body></html>';
   await withServer(async ({ send, origin, workspace, state: directory }) => {
@@ -642,7 +780,7 @@ test('registered HTML edits target exact elements without requiring spacing toke
     assert.equal(staged.status, 200, await staged.clone().text());
     const inProgress = await staged.json();
     assert.deepEqual(inProgress.screens.target.screenEdit.preview, { styles: { width: '120px' }, text: '회사 로그인' });
-    const fields = { ...editor, intent: 'design', dialogueId: 'b'.repeat(32), model: 'fixture-model',
+    const fields = { ...editor, intent: 'design', dialogueId: 'b'.repeat(32), model: 'fixture-model', effort: 'low',
       screenSelection: button, htmlContext: context, revision: inProgress.revision, text: '로그인 버튼 크기 더 크게 변경' };
     const wrongArea = await send('dialogue', { ...fields,
       screenSelection: { ...button, anchor: { ...button.anchor, cssPath: '#hero' } } });
@@ -655,7 +793,8 @@ test('registered HTML edits target exact elements without requiring spacing toke
     const preview = await send('dialogue', fields);
     assert.equal(preview.status, 200, await preview.clone().text());
     const first = await preview.json();
-    const { baseInstructions, prompt } = JSON.parse(await readFile(join(directory, 'codex-last-turn.json'), 'utf8'));
+    const { baseInstructions, prompt, effort } = JSON.parse(await readFile(join(directory, 'codex-last-turn.json'), 'utf8'));
+    assert.equal(effort, 'low');
     assert.ok(baseInstructions.includes(frontendSkill));
     const input = JSON.parse(prompt.split('\n').at(-1));
     assert.equal(input.screenTokens['--control-lg'], '48px');
@@ -718,13 +857,23 @@ test('AI screens require a project catalog and one exact confirmation for an edi
     assert.equal(workspace.screenAuthoring, true);
     const listing = async () => (await (await fetch(origin + '/api/agent-review')).json()).screens;
     const before = await listing();
-    const request = { intent: 'chat', model: 'fixture-model', text: '새 화면 만들기' };
+    const { models } = await (await fetch(origin + '/api/models')).json();
+    assert.deepEqual(models.map(({ id, reasoningEfforts, defaultReasoningEffort }) => ({ id, reasoningEfforts, defaultReasoningEffort })), [
+      { id: 'fixture-model', reasoningEfforts: ['low', 'high'], defaultReasoningEffort: 'low' },
+      { id: 'fixture-basic', reasoningEfforts: [], defaultReasoningEffort: null },
+    ]);
+    const request = { intent: 'chat', model: 'fixture-model', effort: 'high', text: '새 화면 만들기' };
+    const wrongModel = await send('dialogue', { ...request, model: 'fixture-basic' });
+    assert.equal(wrongModel.status, 400);
+    assert.match((await wrongModel.json()).error, /추론 강도/);
+    await assert.rejects(readFile(join(directory, 'codex-last-turn.json'), 'utf8'), { code: 'ENOENT' });
     const invalid = await send('dialogue', { ...request, text: '등록되지 않은 토큰을 써 주세요.' });
     assert.equal(invalid.status, 422);
     assert.deepEqual((await getWorkspace()).state, workspace.state);
     const reply = await send('dialogue', request);
     assert.equal(reply.status, 200);
-    const { baseInstructions, prompt } = JSON.parse(await readFile(join(directory, 'codex-last-turn.json'), 'utf8'));
+    const { baseInstructions, prompt, effort } = JSON.parse(await readFile(join(directory, 'codex-last-turn.json'), 'utf8'));
+    assert.equal(effort, 'high');
     assert.ok(baseInstructions.includes(frontendSkill));
     const { screenAuthoring } = JSON.parse(prompt.split('\n').find(line => line.startsWith('{')));
     assert.deepEqual(screenAuthoring.colors.accent, { token: '--accent', value: '#123' });
@@ -785,7 +934,28 @@ test('AI screens require a project catalog and one exact confirmation for an edi
     assert.equal(replay.status, 200);
     assert.deepEqual(await replay.json(), manualReceipt);
     assert.equal((await getWorkspace()).state.revision, after.state.revision);
+
+    // Even a matching local registration does not make this screen change's proposed policy approved.
+    const policyFile = 'policies/proposed.feature';
+    const checkPath = 'proposed.test.mjs';
+    await mkdir(join(directory, 'policies'));
+    await writeFile(join(directory, policyFile), proposal.policySource);
+    await writeFile(join(directory, checkPath), 'export const fixtureCheck = true;');
+    await writeFile(join(directory, 'policies/implementations.json'), JSON.stringify({ version: 1,
+      projects: { [workspace.activeProject]: [{ policyFile, policySha256: hash(proposal.policySource), scenario: draft.scenario,
+        implementation: [{ path: checkPath, anchor: 'fixtureCheck', lines: 1 }],
+        checks: [{ path: checkPath, test: 'fixture check' }] }] } }));
+    const { requests } = await (await fetch(origin + '/api/development-outbox')).json();
+    const entry = requests.find(item => item.screen.id === proposal.id);
+    assert.equal((await send('screen-change-request-send', { requestId: entry.id, version: entry.version })).status, 200);
+    const detail = await fetch(origin + '/api/development-requests?id=' + entry.id);
+    assert.equal(detail.status, 200);
+    const { brief, verificationTargets } = await detail.json();
+    assert.equal(brief.gherkin, proposal.policySource);
+    assert.equal(brief.change.action, 'add');
+    assert.equal(verificationTargets, undefined);
   }, { async configure(state, env) {
+    env.POLICY_CANVAS_IMPLEMENTATION_ROOT = state;
     await configureCodexFixture(state, env, screen);
     const colors = { canvas: '--canvas', surface: '--surface', border: '--border', ink: '--ink', muted: '--muted', accent: '--accent' };
     await writeFile(join(state, 'theme.css'), ':root{' + Object.values(colors).map(token => token + ':#123').join(';') + '}');
@@ -988,7 +1158,7 @@ test('등록한 시안은 현재 초안의 정확한 지문과 화면이 같을 
 });
 
 test('project policy conversations can start without a screen and bind the screen, prototype and verification to exact versions', { timeout: 20000 }, async () => {
-  await withServer(async ({ send, origin, getWorkspace }) => {
+  await withServer(async ({ send, origin, getWorkspace, state: directory }) => {
     const post = async (path, body, status = 200) => {
       const response = await send(path, { revision: (await getWorkspace()).state.revision, ...body });
       assert.equal(response.status, status, path + ' ' + JSON.stringify(body) + await response.clone().text());
@@ -1007,7 +1177,8 @@ test('project policy conversations can start without a screen and bind the scree
     assert.equal(consulted.conversations[conversationId].history.at(-1).role, 'assistant');
     assert.deepEqual(consulted.screens, quiet);
 
-    const drafted = conversation(await flow('draft-policy', { text: '이름 필수 규칙으로 정책을 작성해 주세요.' })).workflowPolicy;
+    const drafted = conversation(await flow('draft-policy', { text: '이름 필수 규칙으로 정책을 작성해 주세요.', effort: 'high' })).workflowPolicy;
+    assert.equal(JSON.parse(await readFile(join(directory, 'codex-last-turn.json'), 'utf8')).effort, 'high');
     assert.equal((drafted.source.match(/시나리오:/g) ?? []).length, 2);
     assert.equal(drafted.digest, hash(drafted.source));
     assert.deepEqual((await getWorkspace()).state.screens, quiet);
