@@ -39,7 +39,7 @@ test('구현 검사 결과는 연결된 정책과 실제 소스 버전에만 적
   }
 });
 
-test('신규 화면은 개발 완료 후에만 현재 구현 버전의 Cucumber 테스트를 실행한다', { timeout: 30_000 }, async () => {
+test('101번째 구현 연결도 표시하고 개발 완료 후 현재 버전의 Cucumber 테스트를 실행한다', { timeout: 30_000 }, async () => {
   const [{ mkdir, writeFile, symlink }, { spawnSync }, { fileURLToPath }, { fixture, unusedPort, waitForServer, api }] = await Promise.all([
     import('node:fs/promises'), import('node:child_process'), import('node:url'), import('./cucumber/canvas-fixture.mjs'),
   ]);
@@ -90,17 +90,28 @@ Then('등록 완료를 표시한다', function () { assert.equal(this.result, '�
       implementation: [{ path: 'product.mjs', anchor: 'export function submit', lines: 1 }], checks: [],
       cucumber: { support: ['registration.steps.mjs'] },
     };
+    const precedingScenarios = Array.from({ length: 100 }, (_, index) => '기존 접수 ' + (index + 1));
+    const precedingPolicy = 'Feature: 기존 접수\n' + precedingScenarios.map(scenario =>
+      '  Scenario: ' + scenario + '\n    Given 접수 화면이 열려 있다\n').join('');
+    const precedingFile = 'policies/existing-registration.feature';
+    await writeFile(join(root, precedingFile), precedingPolicy);
+    const precedingDigest = hash(precedingPolicy);
+    const precedingEntries = precedingScenarios.map(scenario => ({
+      ...mapping, policyFile: precedingFile, policySha256: precedingDigest, scenario,
+    }));
     const writeMapping = entry => writeFile(join(root, 'policies/implementations.json'),
-      JSON.stringify({ version: 1, projects: { [product.id]: [entry] } }));
+      JSON.stringify({ version: 1, projects: { [product.id]: [...precedingEntries, entry] } }));
     await writeMapping(mapping);
     const run = () => api(server, '/api/policy-implementation/run', selector);
     view = await api(server, '/api/policy-implementation', selector);
+    assert.deepEqual(view.evidence.map(record => record.scenario), [input.scenario]);
     assert.equal(view.evidence[0].implementation[0].change.kind, 'added');
     assert.match(view.evidence[0].implementation[0].change.diff, /export function submit/);
     assert.equal(view.evidence[0].cucumber.runnable, false);
     await assert.rejects(run, /개발 완료가 기록된 뒤/);
 
-    const implementationFiles = ['policies/registration.feature', 'product.mjs', 'registration.steps.mjs', 'policies/implementations.json'];
+    const implementationFiles = ['policies/registration.feature', precedingFile, 'product.mjs',
+      'registration.steps.mjs', 'policies/implementations.json'];
     git(['add', '--', ...implementationFiles]);
     git(['-c', 'user.name=Canvas Test', '-c', 'user.email=canvas@example.test', '-c', 'commit.gpgsign=false',
       'commit', '--quiet', '-m', '신규 접수 화면의 정책, 구현과 테스트']);

@@ -1,6 +1,7 @@
 export interface CucumberEvidence {
   status: 'passed' | 'failed';
   cases: number;
+  runScope: string;
   outcomes: Record<string, number>;
   checkedAt: string;
 }
@@ -13,7 +14,7 @@ export interface ImplementationEvidence {
   status: 'unavailable' | 'unverified' | 'passed' | 'failed';
   checkedAt?: string;
   revision?: string | null;
-  cucumber: { runnable: boolean; blocked: boolean; completedAt?: string; result: CucumberEvidence | null } | null;
+  cucumber: { runnable: boolean; blocked: boolean; completedAt?: string; legacy?: boolean; result: CucumberEvidence | null } | null;
 }
 export function policyImplementation(root: string | undefined, project: string, source: string | undefined,
   enabled?: boolean, screenId?: string): Promise<ImplementationEvidence[]>;
