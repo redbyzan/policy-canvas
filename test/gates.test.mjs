@@ -17,6 +17,7 @@ const editRule = { frameId: 'layout', component: contract.component, domId: 'com
   property: 'margin-block-end', baseline: '--space-5', spacing: { '--space-2': 8, '--space-5': 20 } };
 const headerRule = { frameId: 'layout', component: 'chat_header', selector: 'header.app-bar', label: '대화 헤더',
   property: 'padding-inline', baseline: '--space-5' };
+const frontendSkill = (await readFile(new URL('../skills/frontend-design/SKILL.md', import.meta.url), 'utf8')).trim();
 
 async function confirmScreenChange(send, route, payload) {
   const preview = await send('screen-change-preview', { ...payload, operation: '/api/' + route });
@@ -27,7 +28,8 @@ async function confirmScreenChange(send, route, payload) {
   return send(route, { ...payload, reviewVersion: version });
 }
 
-async function withServer(run, { multiple = false, editable = false, handoff = false, reviewPrototypes, configure = async () => {} } = {}) {
+async function withServer(run, { multiple = false, editable = false, handoff = false, reviewPrototypes, htmlScreen,
+  configure = async () => {} } = {}) {
   const state = await mkdtemp(join(tmpdir(), 'policy-canvas-test-'));
   const project = join(state, 'fixture');
   const content = (editable ? '<style>:root{--space-2:8px;--space-5:20px;--other-gap:12px}</style>' +
@@ -41,16 +43,19 @@ async function withServer(run, { multiple = false, editable = false, handoff = f
   ] };
   if (editable) catalog.frames.push({ id: 'layout', title: '공용 대화 레이아웃', surface: '일반 챗봇',
     component: contract.component, policyIds: ['chat-scroll'] });
+  if (htmlScreen) Object.assign(catalog.frames[0], { html: true, artifact: hash(htmlScreen) });
   const writeProject = async (directory, data, withDemo = true) => {
     const canvas = '<script type="application/json" id="policy-canvas-data">' + JSON.stringify(data) + '</script>';
     await mkdir(directory);
     await Promise.all([
       writeFile(join(directory, 'project.json'), JSON.stringify({ commit: 'a'.repeat(40), artifact: hash(html), contract,
         reviewPrototypes,
+        htmlScreens: htmlScreen ? [{ frameId: 'target', sha256: hash(htmlScreen) }] : undefined,
         offlineHandoff: handoff ? { frameId: 'layout' } : undefined,
         designEdit: editable ? { ...editRule, regions: [headerRule] } : undefined,
         canvas: { board: hash(canvas), ...(withDemo ? { demo: hash(html) } : {}) } })),
       writeFile(join(directory, 'canvas.html'), canvas),
+      ...(htmlScreen ? [writeFile(join(directory, 'screen-target.html'), htmlScreen)] : []),
       ...(withDemo ? [writeFile(join(directory, 'chat.html'), html), writeFile(join(directory, 'chat-demo.html'), html)] : []),
     ]);
   };
@@ -545,6 +550,7 @@ async function configureCodexFixture(state, env, screen) {
 const { existsSync, writeFileSync } = require('node:fs');
 const { createInterface } = require('node:readline');
 const started = ${JSON.stringify(join(state, 'codex-started'))};
+const lastTurn = ${JSON.stringify(join(state, 'codex-last-turn.json'))};
 if (process.argv[2] === '--version') {
   console.log('codex-cli 9999.0.0');
 } else {
@@ -555,11 +561,15 @@ if (process.argv[2] === '--version') {
     'thread/start': { thread: { id: 'fixture-thread' }, activePermissionProfile: { id: 'policy-canvas' } },
     'mcpServerStatus/list': { data: [] }, 'turn/start': {},
   };
+  let baseInstructions;
   createInterface({ input: process.stdin }).on('line', line => {
     const { id, method, params } = JSON.parse(line);
     if (id === undefined) return;
     write({ id, result: results[method] });
+    if (method === 'thread/start') baseInstructions = params.baseInstructions;
     if (method !== 'turn/start') return;
+    const prompt = params.input[0].text;
+    writeFileSync(lastTurn, JSON.stringify({ baseInstructions, prompt }));
     const design = params.outputSchema.properties.spacing;
     const properties = params.outputSchema.properties;
     if (properties.scenarios || properties.form) {
@@ -573,14 +583,20 @@ if (process.argv[2] === '--version') {
         items: [{ type: 'agentMessage', text: JSON.stringify({ reply: '준비했습니다.', ...body }) }] } } });
       return;
     }
-    if (!design && !params.outputSchema.properties.screen && !existsSync(started)) {
+    if (!design && !properties.styles && !properties.screen && !existsSync(started)) {
       writeFileSync(started, 'started');
       return;
     }
     const screen = ${JSON.stringify(screen ?? null)};
     if (screen && params.input[0].text.includes('등록되지 않은 토큰')) screen.sections[0].spacing = '--missing-token';
-    const prompt = params.input[0].text;
-    const answer = design ? (prompt.includes('"request":"여기서 미리보기가') ?
+    const answer = properties.styles ? (
+      prompt.includes('허용되지 않은 CSS') ? { reply: '시안', outcome: 'design',
+        styles: [{ property: 'background', value: 'url(https://example.test/image.png)' }], text: null } :
+      prompt.includes('"request":"문구 변경') ? { reply: '시안', outcome: 'design', styles: [], text: '계속하기' } :
+      { reply: '시안', outcome: 'design', styles: [{ property: 'min-height',
+        value: prompt.includes('"request":"정의되지 않은 토큰') ? 'var(--missing-height)' : 'var(--control-lg)' },
+        { property: 'padding-inline', value: '20px' }], text: null }
+    ) : design ? (prompt.includes('"request":"여기서 미리보기가') ?
       { reply: '미리보기 정책을 검토해 주세요.', outcome: 'policy', spacing: null } :
       prompt.includes('"request":"뜻을 확인해') ? { reply: '어떤 영역을 말씀하시나요?', outcome: 'clarify', spacing: null } :
       { reply: '아래 여백을 8px로 표시합니다.', outcome: 'design',
@@ -595,13 +611,70 @@ if (process.argv[2] === '--version') {
   env.PATH = [state, env.PATH].join(delimiter);
 }
 
+test('registered HTML edits target exact elements without requiring spacing tokens', { timeout: 15000 }, async () => {
+  const html = '<html><head><style>:root{--control-lg:48px}</style></head><body><section id="hero"><button>로그인</button><p>안내</p></section></body></html>';
+  await withServer(async ({ send, origin, workspace, state: directory }) => {
+    const artifact = hash(html);
+    const button = { artifact, label: '로그인', section: { kind: 'section' },
+      anchor: { cssPath: '#hero > button:nth-of-type(1)', tagName: 'button' } };
+    const rejected = await send('screen-edit/area', { mode: 'html', screenSelection: {
+      ...button, anchor: { ...button.anchor, cssPath: '#hero button, p' },
+    } });
+    assert.equal(rejected.status, 422);
+    const bound = await send('screen-edit/area', { mode: 'html', screenSelection: button });
+    assert.equal(bound.status, 201, await bound.clone().text());
+    const { editor, state } = await bound.json();
+    assert.equal(editor.property, 'html-area');
+    assert.deepEqual(editor.spacing, {});
+    assert.equal(editor.selector, button.anchor.cssPath);
+    const fields = { ...editor, intent: 'design', dialogueId: 'b'.repeat(32), model: 'fixture-model',
+      screenSelection: button, htmlContext: { computed: { height: '32px' }, editableText: true,
+        component: { id: 'login-control', variant: 'primary', classes: ['button', 'button-primary'] } },
+      revision: state.revision, text: '로그인 버튼 크기 더 크게 변경' };
+    const wrongArea = await send('dialogue', { ...fields,
+      screenSelection: { ...button, anchor: { ...button.anchor, cssPath: '#hero' } } });
+    assert.equal(wrongArea.status, 409);
+    const unsafe = await send('dialogue', { ...fields, text: '허용되지 않은 CSS' });
+    assert.equal(unsafe.status, 422);
+    const unregistered = await send('dialogue', { ...fields, text: '정의되지 않은 토큰' });
+    assert.equal(unregistered.status, 422);
+    assert.match((await unregistered.json()).error, /정의된 디자인 토큰/);
+    const preview = await send('dialogue', fields);
+    assert.equal(preview.status, 200, await preview.clone().text());
+    const first = await preview.json();
+    const { baseInstructions, prompt } = JSON.parse(await readFile(join(directory, 'codex-last-turn.json'), 'utf8'));
+    assert.ok(baseInstructions.includes(frontendSkill));
+    const input = JSON.parse(prompt.split('\n').at(-1));
+    assert.equal(input.screenTokens['--control-lg'], '48px');
+    assert.deepEqual(input.htmlContext.component, fields.htmlContext.component);
+    const styles = { 'min-height': 'var(--control-lg)', 'padding-inline': '20px' };
+    assert.deepEqual(first.screens.target.screenEdit.preview, { styles });
+    const followUp = await send('dialogue', { ...fields, dialogueId: 'c'.repeat(32), text: '문구 변경', revision: first.revision });
+    assert.equal(followUp.status, 200);
+    const second = await followUp.json();
+    assert.deepEqual(second.screens.target.screenEdit.preview, { styles, text: '계속하기' });
+
+    const frameUrl = origin + '/frame?html=target';
+    assert.doesNotMatch(await (await fetch(frameUrl)).text(), /"min-height":"var\(--control-lg\)"/);
+    const result = await confirmScreenChange(send, 'screen-edit', { ...fields, action: 'apply', revision: second.revision });
+    assert.equal(result.status, 200, await result.clone().text());
+    const applied = await result.json();
+    assert.deepEqual(applied.screens.target.screenEdit.applied, { styles, text: '계속하기' });
+    assert.match(await (await fetch(frameUrl)).text(), /"min-height":"var\(--control-lg\)"/);
+    const reset = await confirmScreenChange(send, 'screen-edit', { ...fields, action: 'reset', revision: applied.revision });
+    assert.equal(reset.status, 200);
+    assert.doesNotMatch(await (await fetch(frameUrl)).text(), /"min-height":"var\(--control-lg\)"/);
+    assert.equal(workspace.project.artifact, (await (await fetch(origin + '/api/workspace')).json()).project.artifact);
+  }, { htmlScreen: html, configure: configureCodexFixture });
+});
+
 test('AI screens require a project catalog and one exact confirmation for an editable HTML frame', { timeout: 15000 }, async () => {
   const draft = { title: '승인 상세', scenario: '승인 상세를 본다', given: '승인된 정책이 있다',
     when: '승인 상세 화면을 연다', then: '승인 버전과 시각을 표시한다' };
   const screen = { title: '승인 상세', summary: '승인된 정책을 확인한다', layout: 'stack', policy: draft,
     sections: [{ componentId: 'properties', title: '승인 정보', text: null,
       items: [{ label: '버전', value: '<태그>' }], spacing: '--space-4' }] };
-  await withServer(async ({ send, origin, workspace, getWorkspace }) => {
+  await withServer(async ({ send, origin, workspace, getWorkspace, state: directory }) => {
     assert.equal(workspace.screenAuthoring, true);
     const listing = async () => (await (await fetch(origin + '/api/agent-review')).json()).screens;
     const before = await listing();
@@ -611,6 +684,12 @@ test('AI screens require a project catalog and one exact confirmation for an edi
     assert.deepEqual((await getWorkspace()).state, workspace.state);
     const reply = await send('dialogue', request);
     assert.equal(reply.status, 200);
+    const { baseInstructions, prompt } = JSON.parse(await readFile(join(directory, 'codex-last-turn.json'), 'utf8'));
+    assert.ok(baseInstructions.includes(frontendSkill));
+    const { screenAuthoring } = JSON.parse(prompt.split('\n').find(line => line.startsWith('{')));
+    assert.deepEqual(screenAuthoring.colors.accent, { token: '--accent', value: '#123' });
+    assert.deepEqual(screenAuthoring.components, [{ id: 'properties', label: '속성 목록', kind: 'properties' }]);
+    assert.equal(screenAuthoring.spacing['--space-4'], 16);
     const { revision, screens } = await reply.json();
     const proposal = screens.target.screenProposal;
     assert.ok(proposal.policySource.includes(draft.then));

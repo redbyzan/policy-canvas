@@ -501,7 +501,7 @@
     const query = new URLSearchParams({ html: frameId });
     if (inspect) query.set('inspect', '1');
     const result = mountPreview(frameId, projectPath + '/frame?' + query, 'HTML 화면', 'HTML 닫기',
-      inspect ? '수정할 섹션을 선택하세요.' : '등록된 HTML 화면');
+      inspect ? '수정할 요소를 선택하세요.' : '등록된 HTML 화면');
     result.htmlMode = mode;
   }
 
@@ -680,10 +680,10 @@
       if (event.data?.type === 'policy-canvas:area') {
         if (preview.pmMode !== 'inspect' && !preview.htmlMode && !preview.editing &&
             !(preview.designView && frames.get(preview.frameId)?.html)) return;
-        const { anchor, section, label, point, automaticEdit } = event.data;
+        const { anchor, section, label, point, htmlContext } = event.data;
         preview.areaPoint = [point?.x, point?.y].every(value => Number.isFinite(value) && value >= 0 && value <= 1)
           ? point : { x: .5, y: .5 };
-        notify('board:area', { frameId: preview.frameId, anchor, section, label, automaticEdit, point: areaPosition() });
+        notify('board:area', { frameId: preview.frameId, anchor, section, label, htmlContext, point: areaPosition() });
       } else if (preview.pmMode) {
         const { type, step, version } = event.data ?? {};
         const comparison = preview.pmMode === 'compare';
@@ -707,7 +707,7 @@
       } else if (preview.editing && event.data?.type === 'policy-canvas:edit-ready') {
         preview.status.textContent = '수정할 컴포넌트를 선택하세요.';
       } else if (preview.editing && event.data?.type === 'policy-canvas:edit-selected') {
-        preview.status.textContent = '등록 컴포넌트 선택됨';
+        preview.status.textContent = '수정할 영역 선택됨';
         notify('board:edit-selected', { frameId: preview.frameId, designRevision: preview.designRevision, component: event.data.component });
       } else if (preview.editing && event.data?.type === 'policy-canvas:edit-unavailable') {
         notify('board:edit-unavailable', { frameId: preview.frameId, designRevision: preview.designRevision });
@@ -747,6 +747,9 @@
         break;
       case 'workspace:run': startReview(action.run, action.sample); break;
       case 'workspace:edit-open': startEdit(action.frameId, action.designRevision, action.preselected); break;
+      case 'workspace:area-parent':
+        preview?.frame.contentWindow?.postMessage({ type: 'policy-canvas:area-parent' }, '*');
+        break;
       case 'workspace:area-clear':
         if (preview) preview.areaPoint = undefined;
         preview?.frame.contentWindow?.postMessage({ type: 'policy-canvas:area-clear' }, '*');
@@ -755,6 +758,11 @@
       case 'workspace:edit-spacing':
         if (preview?.editing && preview.frameId === action.frameId && preview.designRevision === action.designRevision) {
           preview.frame.contentWindow?.postMessage({ type: 'policy-canvas:edit-spacing', spacing: action.spacing }, '*');
+        }
+        break;
+      case 'workspace:edit-patch':
+        if (preview?.editing && preview.frameId === action.frameId && preview.designRevision === action.designRevision) {
+          preview.frame.contentWindow?.postMessage({ type: 'policy-canvas:edit-patch', patch: action.patch }, '*');
         }
         break;
       case 'workspace:state': draftTags = action.tags; refreshTags(); refreshSelection(); break;

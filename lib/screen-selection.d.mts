@@ -7,3 +7,6 @@ export interface ScreenSelection {
 }
 
 export function parseScreenSelection(value: unknown, artifact: string | undefined): ScreenSelection | undefined;
+export function parseHtmlAreaContext(value: unknown): { editableText: boolean; computed: Record<string, string>;
+  tokens: Record<string, string>;
+  component?: { id: string | null; variant: string | null; classes: string[] } } | undefined;

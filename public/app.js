@@ -1,7 +1,7 @@
 import { isSuggestionKey, isVirtualSpace, suggestedComposerText, supportsSpaceAcceptance } from './composer-suggestion.js';
 import { attachmentAccept, attachmentBytes, attachmentFormat, attachmentLimit } from './attachment-rules.mjs';
 import { reviewPrototypeUrl } from './review-prototype.mjs';
-import { designBaselineValue, designPropertyLabel, matchesDesignArea } from './composer-edit.mjs';
+import { designBaselineValue, designPropertyLabel, isScreenEditValue, matchesDesignArea } from './composer-edit.mjs';
 import { renderPolicyDocument } from './policy-document.js';
 import { parseStateEvent, verificationCases, workflowStates } from './workflow-machine.mjs';
 
@@ -269,7 +269,7 @@ function screenEditWork(editor = screenEditing?.editor) {
   const record = work(editor.frameId);
   return [record.screenEdit, ...(record.screenEditArchive ?? [])].find(edit =>
     edit?.artifact === editor.artifact && edit.designRevision === editor.designRevision &&
-    [edit.applied, edit.preview].every(value => value === undefined || Object.hasOwn(editor.spacing, value)));
+    [edit.applied, edit.preview].every(value => value === undefined || isScreenEditValue(editor, value)));
 }
 function conversationKey(id = dialogueTarget(), editing = Boolean(screenEditing)) {
   return editing ? 'screen-edit:' + (screenEditing?.editor.designRevision ?? id) : currentConversation(id)?.id ?? id;
@@ -1903,10 +1903,12 @@ function renderScreenEdit() {
   const edit = screenEditWork();
   const current = edit?.preview ?? edit?.applied;
   const displayed = screenEditing.original ? null : current ?? null;
-  const spacing = displayed ? editor.spacing[displayed] : designBaselineValue(editor);
+  const html = editor.property === 'html-area';
+  const spacing = typeof displayed === 'string' ? editor.spacing[displayed] : designBaselineValue(editor);
   ui['screen-edit-design'].textContent = editor.design.label + ' · ' + editor.design.version;
   ui['screen-edit-status'].textContent = screenEditing.selected
-    ? editor.label + ' · ' + designPropertyLabel(editor.property) + ' ' + spacing + 'px' : '캔버스에서 ' + editor.label + ' 영역을 선택하세요.';
+    ? (html ? editor.label : editor.label + ' · ' + designPropertyLabel(editor.property) + ' ' + spacing + 'px')
+    : '캔버스에서 ' + editor.label + ' 영역을 선택하세요.';
   ui['screen-edit-compare'].hidden = !current || !screenEditing.selected;
   ui['screen-edit-compare'].textContent = screenEditing.original ? '수정 시안 보기' : '원본 보기';
   ui['screen-edit-apply'].hidden = !edit?.preview || !screenEditing.selected;
@@ -1916,7 +1918,8 @@ function renderScreenEdit() {
   if (screenEditing.original) ui['screen-edit-apply'].disabled = true;
   if (screenEditing.selected && screenEditing.displayed !== displayed) {
     screenEditing.displayed = displayed;
-    boardAction('workspace:edit-spacing', { frameId: editor.frameId, designRevision: editor.designRevision, spacing: displayed });
+    boardAction(html ? 'workspace:edit-patch' : 'workspace:edit-spacing',
+      { frameId: editor.frameId, designRevision: editor.designRevision, [html ? 'patch' : 'spacing']: displayed });
   }
 }
 
@@ -1968,7 +1971,8 @@ function areaDraftKey(area) {
 }
 
 function areaEditor(area) {
-  return area && frameEditors.find(editor => editor.frameId === area.frameId && matchesDesignArea(editor, area.anchor));
+  return area && frameEditors.find(editor => editor.frameId === area.frameId &&
+    (editor.property === 'html-area') === Boolean(area.htmlContext) && matchesDesignArea(editor, area.anchor));
 }
 
 function positionAreaComposer() {
@@ -1989,14 +1993,18 @@ function renderAreaContext() {
   const attached = conversationActive() ? areaForDialogue(dialogueTarget()) : undefined;
   const visible = selectedArea?.frameId === selected ? selectedArea : undefined;
   const editor = areaEditor(visible);
-  const property = editor?.property ?? visible?.automaticEdit?.property;
+  const html = visible?.htmlContext;
+  const canEdit = Boolean(html || editor);
+  const property = html ? undefined : editor?.property;
   ui['canvas-selection-name'].textContent = visible?.label ?? '';
   ui['canvas-selection-property'].hidden = !property;
   ui['canvas-selection-property'].textContent = property ? designPropertyLabel(property) : '';
-  ui['canvas-selection-send'].textContent = property ? '시안 만들기' : '보내기';
+  ui['canvas-selection-parent'].hidden = !html?.hasParent;
+  ui['canvas-selection-parent'].disabled = busy || Boolean(openingAreaRequest);
+  ui['canvas-selection-send'].textContent = canEdit ? '시안 만들기' : '보내기';
   ui['canvas-selection-send'].disabled = ui['canvas-selection-question'].disabled =
     !visible || !ready || busy || Boolean(openingAreaRequest) || !areaMessage.value.trim();
-  ui['canvas-selection-question'].hidden = !property;
+  ui['canvas-selection-question'].hidden = !canEdit;
   positionAreaComposer();
   ui['ai-area-context'].hidden = !attached;
   ui['ai-area-name'].textContent = attached?.label ?? '';
@@ -2009,11 +2017,11 @@ areaComposer.addEventListener('submit', async event => {
   if (!area || area.frameId !== selected || ui['canvas-selection-send'].disabled) return;
   const areaRequest = { area, text: areaMessage.value };
   let editor = areaEditor(area);
-  if (event.submitter !== ui['canvas-selection-question'] && (editor || area.automaticEdit)) {
+  if (event.submitter !== ui['canvas-selection-question'] && (editor || area.htmlContext)) {
     if (!editor) {
       await perform('', async () => {
         const result = await request('/api/screen-edit/area', {
-          frameId: area.frameId, screenSelection: area, automaticEdit: area.automaticEdit,
+          frameId: area.frameId, screenSelection: area, mode: 'html',
         });
         state = result.state;
         editor = result.editor;
@@ -2046,6 +2054,7 @@ areaMessage.addEventListener('input', () => {
   }
   renderAreaContext();
 });
+ui['canvas-selection-parent'].addEventListener('click', () => boardAction('workspace:area-parent'));
 areaMessage.addEventListener('keydown', event => {
   if (event.isComposing || event.keyCode === 229) return;
   if (event.key === 'Escape') {
@@ -2656,8 +2665,8 @@ function renderPrototype() {
   });
   const designEditor = designChoices.find(editor => editor.designRevision === designPreviewRevision) ?? designChoices[0];
   const design = designEditor && screenEditWork(designEditor);
-  const designSpacing = design?.preview ?? design?.applied;
-  const hasDesign = Boolean(designSpacing);
+  const designValue = design?.preview ?? design?.applied;
+  const hasDesign = Boolean(designValue);
   const designOpen = hasDesign && activeDesign === designEditor.designRevision;
   const count = scenarios.length + designChoices.length;
   const registered = reviewPrototypeFor(selected);
@@ -2677,8 +2686,9 @@ function renderPrototype() {
   areaPicker.replaceChildren(...designChoices.map(editor => new Option(editor.label, editor.designRevision)));
   areaPicker.value = designEditor?.designRevision ?? '';
   ui['design-preview-status'].textContent = design?.preview ? '수정 시안' : '적용됨';
-  ui['design-preview-description'].textContent = hasDesign
-    ? designEditor.label + ' · ' + designPropertyLabel(designEditor.property) + ' ' + designEditor.spacing[designSpacing] + 'px' : '';
+  ui['design-preview-description'].textContent = typeof designValue === 'string'
+    ? designEditor.label + ' · ' + designPropertyLabel(designEditor.property) + ' ' + designEditor.spacing[designValue] + 'px'
+    : designEditor?.label ?? '';
   ui['view-design'].hidden = designOpen;
   ui['close-design'].hidden = !designOpen;
   ui['view-design'].disabled = busy;
@@ -2757,7 +2767,7 @@ function renderWork() {
   ui['open-policy'].textContent = policyCount ? '정책 보기' : selectedWork.draft ? '정책 초안 보기' : '정책 만들기';
   const html = frames.get(selected)?.html;
   ui['edit-screen'].hidden = !html && (!frameEditor || selected !== frameEditor.frameId);
-  ui['edit-screen'].textContent = html ? '섹션 수정' : 'AI로 화면 수정';
+  ui['edit-screen'].textContent = html ? '영역 수정' : 'AI로 화면 수정';
   ui['edit-screen'].disabled = busy;
   ui['edit-screen'].setAttribute('aria-pressed', String(Boolean(screenEditing)));
   ui['no-linked-policy'].hidden = Boolean(framePolicies(id).length || activePolicy(id) || record.sourcePolicy || editing);
@@ -3249,7 +3259,9 @@ function sendDialogue(intent, areaRequest) {
         pending.requestStarted = true;
         const context = editor ? { artifact: editor.artifact, component: editor.component, designRevision: editor.designRevision } :
           { attachments, references: chatReferences(frameId), basePolicyId: chatBase(frameId)?.id ?? null };
-        result = await request('/api/dialogue', { dialogueId, text, intent, model, frameId, conversationId, screenSelection, ...context });
+        const htmlContext = editing ? screenSelection?.htmlContext : undefined;
+        result = await request('/api/dialogue', { dialogueId, text, intent, model, frameId, conversationId,
+          screenSelection, htmlContext, ...context });
       }
       if (current()) saveHistoryPosition();
       if (result.cancelled) {
@@ -4005,7 +4017,8 @@ function recordReview() {
 
 function loadComposer() {
   ui.message.value = messageDrafts.get(conversationKey()) ?? '';
-  messageGuide = screenEditing ? designPropertyLabel(screenEditing.editor.property) + ' 변경을 설명해 주세요.' :
+  messageGuide = screenEditing ? (screenEditing.editor.property === 'html-area' ? '선택한 영역에서 바꿀 내용을 적어 주세요.'
+    : designPropertyLabel(screenEditing.editor.property) + ' 변경을 설명해 주세요.') :
     isProjectPolicyConversation(currentConversation()) ? '정할 정책이나 다음 작업을 AI에게 설명해 주세요.' : defaultMessageGuide;
 }
 
@@ -4110,9 +4123,8 @@ addEventListener('message', event => {
           openingAreaRequest) break;
       selectedArea = { frameId: item.frameId, label: item.label, anchor: item.anchor, section: item.section,
         artifact: frames.get(item.frameId)?.artifact ?? project?.artifact };
-      if (frames.get(item.frameId)?.html && ['padding-block', 'padding-block-start'].includes(item.automaticEdit?.property) &&
-          Number.isFinite(item.automaticEdit.baselinePx)) {
-        selectedArea.automaticEdit = item.automaticEdit;
+      if (frames.get(item.frameId)?.html && item.htmlContext) {
+        selectedArea.htmlContext = item.htmlContext;
       }
       areaPoint = item.point;
       areaComposerOpen = true;
@@ -4189,6 +4201,7 @@ addEventListener('message', event => {
       break;
     case 'board:edit-unavailable':
       if (item.designRevision && item.designRevision === screenEditing?.editor.designRevision) {
+        if (screenEditing.editor.property === 'html-area') exitScreenEdit(true);
         notice('선택 영역과 디자인 규칙이 현재 화면 버전에서 일치하지 않습니다.', true);
       }
       break;

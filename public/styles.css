@@ -71,6 +71,8 @@ body[data-conversation-library] .top-menu-canvas { display: none; }
   box-shadow: 0 4px 18px rgb(var(--pc-shadow-rgb) / 15%); color: var(--ink); background: var(--paper);
 }
 .canvas-selection p, .ai-area-context span { color: var(--accent); font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
+.canvas-selection-heading { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.canvas-selection-heading button { flex-shrink: 0; }
 .canvas-selection textarea { min-height: 0; max-height: 96px; resize: none; }
 .canvas-selection-actions { display: flex; justify-content: flex-end; gap: 4px; }
 .ai-area-context { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 29px; padding-inline: 7px 2px; border-radius: 6px; background: var(--tint); }

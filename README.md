@@ -11,7 +11,7 @@
 Node.js 22.13 이상을 사용합니다. 기존 프로젝트를 처음 가져올 때는 프로젝트 루트에서 패키지와 통합 스킬을 설치합니다.
 
 ```sh
-npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.8.0
+npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.9.0
 ```
 
 1. Codex에서 `$policy-canvas`, Claude Code에서 `/policy-canvas`를 실행합니다. 에이전트에게 현재 프로젝트의 화면, 디자인 시스템, 토큰, 컴포넌트와 기존 Gherkin 정책을 조사해 `policy-canvas.manifest.json`을 작성하도록 요청합니다.
@@ -116,7 +116,7 @@ CI는 비교 기준 브랜치를 가져온 뒤 `npm exec -- policy-canvas check 
 Policy Canvas lets a product team review screens, approve Gherkin policies and hand them off for implementation. Use Node.js 22.13 or later and run these commands from your product repository:
 
 ```sh
-npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.8.0
+npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.9.0
 ```
 
 In a terminal, use `npm install --foreground-scripts` and answer `y` to install the shared project skill and register the Policy Canvas MCP server in `.codex/config.toml`. Use `POLICY_CANVAS_SETUP=1` to opt in to both from automation, or `POLICY_CANVAS_INSTALL_SKILL=1` to install only the skill. If you skip setup, run `npm rebuild --foreground-scripts @redbyzan/policy-canvas`. Existing Policy Canvas MCP entries and locally edited skill files are preserved.
@@ -292,7 +292,9 @@ POLICY_CANVAS_REVIEW_BRIDGE_BUNDLE="$bundle_file" npm start
 
 ### 캔버스에서 화면 수정 시안 만들기
 
-**공용 대화 레이아웃 → AI로 화면 수정**을 열고 실행 프레임에서 메시지 입력창을 선택합니다. AI 대화 입력창에 “입력창 아래 바깥 여백을 8px로 줄여 주세요”처럼 적습니다. 선택한 모델이 등록된 여백 토큰을 고르면 캔버스가 같은 실행 프레임에 시안을 표시합니다.
+등록된 HTML 화면에서 **영역 수정**을 누르고 변경할 요소를 클릭합니다. 요소를 감싸는 컨테이너를 고르려면 **상위 영역 선택**을 누릅니다. “로그인 버튼을 더 크게 해 주세요”처럼 요청을 적고 **시안 만들기**를 누릅니다. 캔버스 AI는 프로젝트의 디자인 시스템, 컴포넌트와 토큰을 참고해 선택한 요소의 스타일이나 문구를 바꾼 시안을 같은 프레임에 표시합니다.
+
+공용 대화 레이아웃 시범에서는 **AI로 화면 수정**을 열어 메시지 입력창의 등록된 여백 토큰을 변경할 수 있습니다.
 
 **원본 보기 ↔ 수정 시안 보기**로 전후를 비교합니다. **시안 적용**은 해당 화면 빌드의 캔버스에 시안을 저장합니다. **시안 버리기**로 수정 전 시안으로 돌아가거나 **원본 복원**으로 제품 빌드의 여백을 다시 표시합니다. 화면 동작을 바꾸려면 정책 탭에서 Gherkin을 검토합니다.
 
