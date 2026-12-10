@@ -676,6 +676,32 @@ test('registered HTML edits target exact elements without requiring spacing toke
   }, { htmlScreen: html, configure: configureCodexFixture });
 });
 
+test('HTML auto layout saves only a valid child order and keeps preview and applied orders separate', { timeout: 15000 }, async () => {
+  const html = '<html><head><style>#actions{display:flex}</style></head><body><div id="actions"><button>첫째</button><button>둘째</button><button>셋째</button></div></body></html>';
+  await withServer(async ({ send, origin }) => {
+    const area = { artifact: hash(html), label: '버튼 영역', section: { kind: 'section' },
+      anchor: { cssPath: '#actions', tagName: 'div' } };
+    const bound = await send('screen-edit/area', { mode: 'html', screenSelection: area });
+    assert.equal(bound.status, 201, await bound.clone().text());
+    const { editor, state } = await bound.json();
+    const fields = { ...editor, action: 'preview', revision: state.revision, screenSelection: area,
+      htmlContext: { computed: { display: 'flex' }, editableText: false } };
+    const invalid = await send('screen-edit', { ...fields, patch: { styles: {}, childOrder: [0, 0, 2] } });
+    assert.equal(invalid.status, 409);
+    const patch = { styles: {}, childOrder: [2, 0, 1] };
+    const response = await send('screen-edit', { ...fields, patch });
+    assert.equal(response.status, 200, await response.clone().text());
+    const preview = await response.json();
+    assert.deepEqual(preview.screens.target.screenEdit.preview, patch);
+    const frameUrl = origin + '/frame?html=target';
+    assert.doesNotMatch(await (await fetch(frameUrl)).text(), /"childOrder":\[2,0,1\]/);
+    const apply = await confirmScreenChange(send, 'screen-edit', { ...fields, action: 'apply', revision: preview.revision });
+    assert.equal(apply.status, 200, await apply.clone().text());
+    assert.deepEqual((await apply.json()).screens.target.screenEdit.applied, patch);
+    assert.match(await (await fetch(frameUrl)).text(), /"childOrder":\[2,0,1\]/);
+  }, { htmlScreen: html });
+});
+
 test('AI screens require a project catalog and one exact confirmation for an editable HTML frame', { timeout: 15000 }, async () => {
   const draft = { title: '승인 상세', scenario: '승인 상세를 본다', given: '승인된 정책이 있다',
     when: '승인 상세 화면을 연다', then: '승인 버전과 시각을 표시한다' };

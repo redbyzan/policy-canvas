@@ -733,6 +733,8 @@
         notify('board:edit-resize', { designRevision: preview.designRevision, width: event.data.width, height: event.data.height });
       } else if (preview.editing && event.data?.type === 'policy-canvas:edit-move') {
         notify('board:edit-move', { designRevision: preview.designRevision, translate: event.data.translate });
+      } else if (preview.editing && event.data?.type === 'policy-canvas:edit-order') {
+        notify('board:edit-order', { designRevision: preview.designRevision, component: event.data.component, childOrder: event.data.childOrder });
       } else if (preview.editing && event.data?.type === 'policy-canvas:edit-metrics') {
         notify('board:edit-metrics', { designRevision: preview.designRevision, component: event.data.component, metrics: event.data.metrics });
       } else if (preview.editing && event.data?.type === 'policy-canvas:edit-unavailable') {
@@ -795,7 +797,8 @@
         break;
       case 'workspace:edit-patch':
         if (preview?.editing && preview.frameId === action.frameId && preview.designRevision === action.designRevision) {
-          preview.frame.contentWindow?.postMessage({ type: 'policy-canvas:edit-patch', patch: action.patch, resizable: action.resizable }, '*');
+          preview.frame.contentWindow?.postMessage({ type: 'policy-canvas:edit-patch', patch: action.patch, resizable: action.resizable,
+            reorderable: action.reorderable }, '*');
         }
         break;
       case 'workspace:state': draftTags = action.tags; refreshTags(); refreshSelection(); break;

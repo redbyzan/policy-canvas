@@ -2,7 +2,7 @@ import { isSuggestionKey, isVirtualSpace, suggestedComposerText, supportsSpaceAc
 import { attachmentAccept, attachmentBytes, attachmentFormat, attachmentLimit } from './attachment-rules.mjs';
 import { reviewPrototypeUrl } from './review-prototype.mjs';
 import { bridgeReviewLimit, bridgeReviewTarget, parseBridgeReview } from './review-bridge-import.mjs';
-import { areaTranslateParts, designBaselineValue, designPropertyLabel, htmlAreaProposalPatch, isHtmlAreaPatch, isScreenEditValue, matchesDesignArea } from './composer-edit.mjs';
+import { areaTranslateParts, designBaselineValue, designPropertyLabel, htmlAreaProposalPatch, isAreaChildOrder, isHtmlAreaPatch, isScreenEditValue, matchesDesignArea } from './composer-edit.mjs';
 import { renderPolicyDocument } from './policy-document.js';
 import { parseStateEvent, verificationCases, workflowStates } from './workflow-machine.mjs';
 
@@ -1995,6 +1995,7 @@ function renderManualEdit(current) {
   ui['area-edit-layout'].hidden = !childCount || (!flex && !grid && /^(table|contents|none|ruby)/.test(display));
   ui['area-edit-enable'].hidden = flex || grid;
   ui['area-edit-layout-fields'].hidden = !flex && !grid;
+  ui['area-edit-reorder-hint'].hidden = !edit.metrics?.reorderable || locked;
   ui['area-edit-direction'].hidden = !flex;
   ui['area-edit-wrap-field'].hidden = !flex || direction !== 'row';
   ui['area-edit-wrap'].checked = Boolean(wraps);
@@ -2200,12 +2201,16 @@ function renderScreenEdit() {
   for (const action of ['compare', 'apply', 'discard', 'reset']) ui['screen-edit-' + action].disabled = busy;
   if (screenEditing.original) ui['screen-edit-apply'].disabled = true;
   if (html) ui.message.placeholder = '예: 문구는 그대로 두고, 버튼을 조금 더 넓혀 줘';
-  const resizable = html && !busy && !screenEditing.original && screenEditing.areaMode === 'manual' && canResizeArea(screenEditing);
-  if (screenEditing.selected && (screenEditing.displayed !== displayed || screenEditing.resizable !== resizable)) {
+  const manual = html && !busy && !screenEditing.original && screenEditing.areaMode === 'manual';
+  const resizable = manual && canResizeArea(screenEditing);
+  if (screenEditing.selected && (screenEditing.displayed !== displayed || screenEditing.resizable !== resizable ||
+      screenEditing.reorderable !== manual)) {
     screenEditing.displayed = displayed;
     screenEditing.resizable = resizable;
+    screenEditing.reorderable = manual;
     boardAction(html ? 'workspace:edit-patch' : 'workspace:edit-spacing',
-      { frameId: editor.frameId, designRevision: editor.designRevision, [html ? 'patch' : 'spacing']: displayed, resizable });
+      { frameId: editor.frameId, designRevision: editor.designRevision, [html ? 'patch' : 'spacing']: displayed,
+        resizable, reorderable: manual });
   }
 }
 
@@ -4652,6 +4657,18 @@ addEventListener('message', event => {
       if (screenEditing?.editor.designRevision === item.designRevision && screenEditing.resizable &&
           typeof item.translate === 'string' && CSS.supports('translate', item.translate)) {
         changeAreaGeometry({ translate: item.translate });
+      }
+      break;
+    case 'board:edit-order':
+      if (screenEditing?.editor.designRevision === item.designRevision &&
+          screenEditing.editor.component === item.component && screenEditing.reorderable && isAreaChildOrder(item.childOrder)) {
+        const current = areaPatch();
+        const patch = { styles: {}, ...current, childOrder: item.childOrder };
+        if (!sameAreaPatch(current, patch)) {
+          screenEditing.activeInput = undefined;
+          recordAreaStep(screenEditing, current);
+          showAreaPatch(screenEditing, patch);
+        }
       }
       break;
     case 'board:edit-metrics':

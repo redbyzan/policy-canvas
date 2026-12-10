@@ -13,6 +13,7 @@ export interface DesignEditRule {
 export interface HtmlAreaPatch {
   styles: Record<string, string>;
   text?: string;
+  childOrder?: number[];
 }
 export type ScreenEditValue = string | HtmlAreaPatch;
 export function designEditRule(value: unknown): DesignEditRule | undefined;
@@ -25,6 +26,7 @@ export function htmlAreaRule(frameId: string, component: string, label: string, 
   spacing: Record<string, number>): DesignEditRule | undefined;
 export function matchesDesignArea(rule: DesignEditRule, anchor?: { stableId?: string | null; tagName?: string | null; cssPath?: string }): boolean;
 export function isComposerSpacing(rule: DesignEditRule, value: unknown): value is string;
+export function isAreaChildOrder(value: unknown): value is number[];
 export function isHtmlAreaPatch(value: unknown): value is HtmlAreaPatch;
 export function isScreenEditValue(rule: DesignEditRule, value: unknown): value is ScreenEditValue;
 export function htmlAreaProposalPatch(proposal: { styles: unknown; text: unknown }, current: HtmlAreaPatch | undefined,
