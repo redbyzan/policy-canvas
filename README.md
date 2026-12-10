@@ -340,11 +340,11 @@ AI 정책 대화를 처음 열면 작업 화면 이름이 담긴 시작 문장�
 - 연결된 채팅 제품의 스타일, 폰트, A2UI 렌더러는 해당 프로젝트 빌드에서 가져옵니다. 이 웹 제품의 로컬 검수 결과는 네이티브 배포판의 사용자 인수 검수와 구분합니다.
 - 이음오피스 공개 소스의 [실행 파일 탐색](https://github.com/pblsketch/ieumoffice/blob/be72c3a344ab4f870dd7955a51890d77b517fbc7/packages/ai-provider/src/subscription/locate.ts#L725-L822)과 [Codex 연결](https://github.com/pblsketch/ieumoffice/blob/be72c3a344ab4f870dd7955a51890d77b517fbc7/packages/ai-provider/src/codex-app-server.ts)을 참고했습니다. 프로토콜은 [Codex App Server 문서](https://learn.chatgpt.com/docs/app-server)를 따릅니다.
 
-## 기기 연결
+## 로컬 접속과 터널링
 
-- HTTPS 주소는 `https://canvas.reord.kr`입니다. Cloudflare Tunnel은 이 Mac의 루프백 게이트웨이로 연결합니다.
-- 등록된 갤럭시 탭에서 Tailscale을 켜고 연결 주소를 엽니다. 일회용 연결 코드가 HTTPS 브라우저 세션으로 교환되면 해당 브라우저에서 위 주소를 다시 열어 접근합니다. 새 브라우저에서는 안내 화면의 **기기 연결하기**를 누릅니다.
-- `scripts/device-gateway.mjs`의 연결 주소는 지정한 Tailnet IP에 바인딩합니다. 접속이 승인된 기기에서 캔버스가 렌더링되면 기기 종류와 브라우저 종류만 검증 기록에 남깁니다. 상태 파일과 서명 키는 Mac 로컬에 둡니다.
+각 개발자는 자신의 PC에서 프로젝트 디렉터리로 이동해 `npm exec -- policy-canvas dev`를 실행하고, 터미널에 표시된 로컬 주소를 브라우저에서 엽니다.
+
+다른 기기에서 접속해야 할 경우, 개발 환경에 맞는 게이트웨이를 구성하고 `cloudflared` 같은 터널링 도구로 연결할 수 있습니다.
 
 `npm test`로 Gherkin·카탈로그 연결과 API 승인 순서 회귀를 확인합니다.
 
@@ -361,7 +361,7 @@ npm run import:agent -- /path/to/main/unad-agent /path/to/chat-policy/unad-agent
 
 가져오기 결과를 `.local/project/agent-screens/`에 설치한 뒤 캔버스 서버를 다시 시작합니다. 화면별로 제품 커밋과 캡처 크기를 확인할 수 있습니다. 이전 채팅 프레임의 승인과 검수는 기존 채팅 빌드에 계속 연결합니다.
 
-캔버스는 선택된 화면을 먼저 표시하고 캔버스에서 보이는 이미지부터 불러옵니다. 화면 로딩을 복구하려면 **다시 불러오기** 또는 [이미지 화면 목록](https://canvas.reord.kr/screens)을 엽니다.
+캔버스는 선택된 화면을 먼저 표시하고 캔버스에서 보이는 이미지부터 불러옵니다. 화면 로딩을 복구하려면 **다시 불러오기**를 누르거나, 실행 중인 캔버스 주소에 `/screens`를 붙여 이미지 화면 목록을 엽니다.
 
 화면 목록에서 분류와 **정책 미연결**을 선택합니다. 연결한 규칙에는 승인된 채팅 UI 원문과 에이전트 정책 브랜치의 활성 등록 원문을 표시합니다. 저장소 원문을 열면 적용 시나리오와 근거를 확인할 수 있습니다. OS 네이티브 창, 외부 사이트 본문, 고객별 임베드 화면은 에이전트의 공용 화면 프레임 범위에서 제외합니다.
 
