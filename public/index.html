@@ -372,6 +372,99 @@
         </div>
       </section>
       <section id="panel-ai" class="panel ai-panel" hidden>
+        <header id="area-edit-header" class="area-edit-header" hidden>
+          <div class="area-edit-target">
+            <strong id="area-edit-name"></strong>
+            <div class="area-edit-navigation">
+              <button type="button" id="area-edit-undo" class="tool" aria-label="실행 취소" title="실행 취소">↶</button>
+              <button type="button" id="area-edit-redo" class="tool" aria-label="다시 실행" title="다시 실행">↷</button>
+              <button type="button" id="area-edit-parent" class="tool" title="이 요소를 감싸는 영역 선택">↰ 상위 영역</button>
+            </div>
+          </div>
+          <div class="area-edit-modes" role="group" aria-label="화면 수정 방법">
+            <button type="button" id="area-edit-manual" aria-pressed="true" aria-controls="area-edit-fields">직접 수정</button>
+            <button type="button" id="area-edit-ai" aria-pressed="false" aria-controls="talk">AI로 수정</button>
+          </div>
+        </header>
+        <div id="area-edit-fields" class="area-edit-fields" hidden>
+          <fieldset id="area-edit-inputs">
+            <section id="area-edit-text-field" class="area-edit-block">
+              <label class="area-edit-text-label" for="area-edit-text">문구</label>
+              <textarea id="area-edit-text" rows="2" maxlength="1000"></textarea>
+              <details class="area-edit-more">
+                <summary>글자 모양</summary>
+                <div class="area-edit-pair">
+                  <label>글자 크기 <span class="area-edit-number"><input id="area-edit-font-size" type="number" min="8" max="160" data-length="font-size"><span>px</span></span></label>
+                  <label>굵기 <select id="area-edit-font-weight" data-style="font-weight">
+                    <option value="">현재 설정</option><option value="400">보통</option><option value="500">중간</option><option value="600">약간 굵게</option><option value="700">굵게</option>
+                  </select></label>
+                </div>
+                <label class="area-edit-text-align-label">문구 정렬
+                  <select id="area-edit-text-align" data-style="text-align">
+                    <option value="">현재 설정</option><option value="start">시작</option><option value="center">가운데</option><option value="end">끝</option>
+                  </select>
+                </label>
+              </details>
+            </section>
+            <section class="area-edit-block" aria-labelledby="area-edit-size">
+              <h3 id="area-edit-size">크기</h3>
+              <div class="area-edit-pair">
+                <div class="area-edit-size">
+                  <label for="area-edit-width">너비</label>
+                  <select id="area-edit-width" data-axis="width">
+                    <option value="">현재 설정</option><option value="fit-content">내용에 맞춤</option><option value="100%">공간 채움</option><option value="fixed">크기 지정</option>
+                  </select>
+                  <div class="area-edit-number"><input type="number" min="1" max="4096" id="area-edit-width-px" aria-label="너비 픽셀" data-size="width"><span>px</span></div>
+                </div>
+                <div class="area-edit-size">
+                  <label for="area-edit-height">높이</label>
+                  <select id="area-edit-height" data-axis="height">
+                    <option value="">현재 설정</option><option value="fit-content">내용에 맞춤</option><option value="100%">공간 채움</option><option value="fixed">크기 지정</option>
+                  </select>
+                  <div class="area-edit-number"><input type="number" min="1" max="4096" id="area-edit-height-px" aria-label="높이 픽셀" data-size="height"><span>px</span></div>
+                </div>
+              </div>
+              <p class="screen-notes" id="area-edit-resize-hint" hidden>선택 테두리의 모서리를 끌어서 크기를 바꿀 수도 있습니다.</p>
+            </section>
+            <section id="area-edit-layout" class="area-edit-block" aria-labelledby="area-edit-layout-title" hidden>
+              <div class="area-edit-heading"><h3 id="area-edit-layout-title">자동 배치</h3><button type="button" id="area-edit-enable" class="secondary">켜기</button></div>
+              <div id="area-edit-layout-fields" hidden>
+                <div id="area-edit-direction" class="area-edit-direction" role="group" aria-label="요소를 놓는 방향">
+                  <button type="button" data-style="flex-direction" value="column" aria-pressed="false">↓ 세로</button>
+                  <button type="button" data-style="flex-direction" value="row" aria-pressed="false">→ 가로</button>
+                </div>
+                <div class="area-edit-pair">
+                  <label>요소 사이 간격 <span class="area-edit-number"><input id="area-edit-gap" type="number" min="0" max="4096" data-length="gap" list="area-edit-gaps"><span>px</span></span></label>
+                  <label><span id="area-edit-align-label">정렬</span><select id="area-edit-align" data-style="align-items">
+                    <option value="normal">기본</option><option value="start">시작</option><option value="center">가운데</option><option value="end">끝</option><option value="stretch">채우기</option>
+                  </select></label>
+                </div>
+                <label id="area-edit-wrap-field" class="area-edit-check"><input id="area-edit-wrap" type="checkbox"> 공간이 부족하면 줄바꿈</label>
+                <details class="area-edit-more">
+                  <summary>정렬과 안쪽 여백</summary>
+                  <label><span id="area-edit-distribution-label">요소 배치</span>
+                    <select id="area-edit-distribution" data-style="justify-content">
+                      <option value="normal">기본</option><option value="start">시작에 모으기</option><option value="center">가운데에 모으기</option><option value="end">끝에 모으기</option><option value="space-between">양끝까지 펼치기</option>
+                    </select>
+                  </label>
+                  <div class="area-edit-pair">
+                    <label>좌우 여백 <span class="area-edit-number"><input id="area-edit-padding-inline" type="number" min="0" max="4096" data-length="padding-inline" list="area-edit-gaps"><span>px</span></span></label>
+                    <label>위아래 여백 <span class="area-edit-number"><input id="area-edit-padding-block" type="number" min="0" max="4096" data-length="padding-block" list="area-edit-gaps"><span>px</span></span></label>
+                  </div>
+                </details>
+              </div>
+              <p id="area-edit-layout-hint" class="screen-notes">문구나 크기가 바뀌면 주변 요소도 함께 옮겨집니다.</p>
+            </section>
+            <details id="area-edit-position" class="area-edit-block" hidden>
+              <summary>배치 위치</summary>
+              <div class="area-edit-pair">
+                <label>왼쪽에서 <span class="area-edit-number"><input type="number" id="area-edit-left" min="-4096" max="4096" data-length="left"><span>px</span></span></label>
+                <label>위에서 <span class="area-edit-number"><input type="number" id="area-edit-top" min="-4096" max="4096" data-length="top"><span>px</span></span></label>
+              </div>
+            </details>
+          </fieldset>
+          <datalist id="area-edit-gaps"></datalist>
+        </div>
         <div class="conversation-history" id="conversation-history">
           <div class="conversation-tools" id="conversation-tools">
             <button type="button" id="conversation-list-toggle" class="tool" popovertarget="conversation-list" aria-haspopup="dialog">대화 목록</button>

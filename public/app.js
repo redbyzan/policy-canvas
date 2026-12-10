@@ -2,7 +2,7 @@ import { isSuggestionKey, isVirtualSpace, suggestedComposerText, supportsSpaceAc
 import { attachmentAccept, attachmentBytes, attachmentFormat, attachmentLimit } from './attachment-rules.mjs';
 import { reviewPrototypeUrl } from './review-prototype.mjs';
 import { bridgeReviewLimit, matchesBridgeDocument, parseBridgeReview } from './review-bridge-import.mjs';
-import { designBaselineValue, designPropertyLabel, isScreenEditValue, matchesDesignArea } from './composer-edit.mjs';
+import { designBaselineValue, designPropertyLabel, htmlAreaProposalPatch, isHtmlAreaPatch, isScreenEditValue, matchesDesignArea } from './composer-edit.mjs';
 import { renderPolicyDocument } from './policy-document.js';
 import { parseStateEvent, verificationCases, workflowStates } from './workflow-machine.mjs';
 
@@ -730,10 +730,11 @@ function renderChangeScope(container, change) {
   container.append(findings);
 }
 
-function reviewCanvasChange(path, payload, afterSave, sourceError) {
+function reviewCanvasChange(path, payload, afterSave, sourceError, prepare) {
   return perform('정책과의 충돌을 확인하고 있습니다.', async () => {
     if (sourceError) sourceError.hidden = true;
     try {
+      await prepare?.();
       const preview = await request('/api/screen-change-preview', { ...payload, operation: path });
       notice('');
       const { version, title, change } = preview;
@@ -1901,35 +1902,241 @@ function renderComposerSuggestion(suggestion) {
   ui['suggestion-hint'].textContent = allowSpaceForSuggestion ? '제안 입력 · 스페이스' : '제안 입력 · Tab 또는 →';
 }
 
+function setEditField(control, value) {
+  if (document.activeElement !== control) control.value = value;
+}
+
+function areaPatch(edit = screenEditing) {
+  const saved = screenEditWork(edit?.editor);
+  return edit?.direct ? edit.direct.patch : saved?.preview ?? saved?.applied ?? null;
+}
+
+function sameAreaPatch(left, right) {
+  return JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
+}
+
+function canResizeArea(edit) {
+  const context = edit.selection?.htmlContext;
+  const tag = edit.selection?.anchor.tagName;
+  const position = edit.metrics?.computed ?? context?.computed;
+  return Boolean(context && tag && !['html', 'body'].includes(tag) && !['contents', 'none'].includes(position?.display));
+}
+
+function renderManualEdit(current) {
+  const edit = screenEditing;
+  const context = edit?.selection?.htmlContext;
+  const enabled = Boolean(context);
+  const manual = enabled && edit.areaMode !== 'ai';
+  ui['area-edit-header'].hidden = !enabled;
+  ui['area-edit-fields'].hidden = !manual;
+  ui['panel-ai'].toggleAttribute('data-area-manual', manual);
+  ui['conversation-history'].hidden = manual;
+  if (!enabled) return;
+  ui['area-edit-manual'].setAttribute('aria-pressed', String(manual));
+  ui['area-edit-ai'].setAttribute('aria-pressed', String(!manual));
+  ui['area-edit-name'].textContent = edit.selection.label;
+  ui['area-edit-parent'].hidden = !context.hasParent;
+  ui['area-edit-parent'].disabled = busy || !edit.selected;
+  const locked = busy || !edit.selected || edit.original;
+  ui['area-edit-inputs'].disabled = locked;
+  ui['area-edit-undo'].disabled = locked || !edit.past.length;
+  ui['area-edit-redo'].disabled = locked || !edit.future.length;
+  ui['area-edit-resize-hint'].hidden = !canResizeArea(edit);
+  if (!manual) return;
+
+  const { computed = {}, size = {}, childCount = 0, directText } = edit.metrics ?? context;
+  const styles = (edit.original ? null : current)?.styles ?? {};
+  const display = styles.display ?? computed.display;
+  const flex = /^(inline-)?flex$/.test(display);
+  const grid = /^(inline-)?grid$/.test(display);
+  const direction = styles['flex-direction'] ?? computed['flex-direction'];
+  const wraps = (styles['flex-wrap'] ?? computed['flex-wrap'])?.startsWith('wrap');
+  ui['area-edit-text-field'].hidden = !context.editableText;
+  setEditField(ui['area-edit-text'], (edit.original ? null : current)?.text ?? directText ?? '');
+  const fontSize = parseFloat(computed['font-size']);
+  setEditField(ui['area-edit-font-size'], Number.isFinite(fontSize) ? Math.round(fontSize) : '');
+  const weight = computed['font-weight'];
+  setEditField(ui['area-edit-font-weight'], ['400', '500', '600', '700'].includes(weight) ? weight : '');
+  const textAlign = computed['text-align'];
+  setEditField(ui['area-edit-text-align'], ['start', 'center', 'end'].includes(textAlign) ? textAlign : '');
+  for (const name of ['width', 'height']) {
+    const value = styles[name];
+    const mode = /^(fit-content|100%)$/.test(value) ? value : /^\d+(\.\d+)?px$/.test(value) ? 'fixed' : '';
+    const control = ui['area-edit-' + name];
+    control.options[0].hidden = Boolean(mode);
+    control.value = mode;
+    const pixels = parseFloat(mode === 'fixed' ? value : computed[name]);
+    setEditField(ui['area-edit-' + name + '-px'], Math.round(Number.isFinite(pixels) ? pixels : size[name] ?? 0) || '');
+  }
+
+  ui['area-edit-layout'].hidden = !childCount || (!flex && !grid && /^(table|contents|none|ruby)/.test(display));
+  ui['area-edit-enable'].hidden = flex || grid;
+  ui['area-edit-layout-fields'].hidden = !flex && !grid;
+  ui['area-edit-direction'].hidden = !flex;
+  ui['area-edit-wrap-field'].hidden = !flex || direction !== 'row';
+  ui['area-edit-wrap'].checked = Boolean(wraps);
+  for (const button of ui['area-edit-direction'].querySelectorAll('button')) {
+    const active = direction === button.value;
+    button.setAttribute('aria-pressed', String(active));
+  }
+  ui['area-edit-align-label'].textContent = grid ? '세로 정렬' : direction?.startsWith('column') ? '가로 정렬' : '세로 정렬';
+  const align = (styles['align-items'] ?? computed['align-items'])?.replace(/^flex-/, '');
+  setEditField(ui['area-edit-align'], ['start', 'end', 'center', 'stretch'].includes(align) ? align : 'normal');
+  const distribution = (styles['justify-content'] ?? computed['justify-content'])?.replace(/^flex-/, '');
+  setEditField(ui['area-edit-distribution'], ['start', 'center', 'end', 'space-between'].includes(distribution) ? distribution : 'normal');
+  ui['area-edit-distribution-label'].textContent = flex && direction?.startsWith('column') ? '세로로 모으기' : '가로로 모으기';
+  for (const name of ['gap', 'padding-inline', 'padding-block']) {
+    const value = computed[name];
+    const px = /^\d+(\.\d+)?px$/.test(value) ? Math.round(parseFloat(value)) : value === 'normal' ? 0 : '';
+    setEditField(ui['area-edit-' + name], px);
+  }
+  const tokens = [...new Set(Object.values(edit.editor.spacing))].sort((a, b) => a - b);
+  const gapTokens = ui['area-edit-gaps'];
+  const values = tokens.join(',');
+  if (gapTokens.dataset.values !== values) {
+    gapTokens.dataset.values = values;
+    gapTokens.replaceChildren(...tokens.map(value => new Option(String(value), String(value))));
+  }
+
+  ui['area-edit-position'].hidden = !['absolute', 'fixed'].includes(computed.position);
+  for (const name of ['left', 'top']) {
+    setEditField(ui['area-edit-' + name], /^-?\d+(\.\d+)?px$/.test(computed[name]) ? Math.round(parseFloat(computed[name])) : '');
+  }
+}
+
+function editStyleValue(name, px) {
+  if (name === 'gap' || name.startsWith('padding-')) {
+    const context = screenEditing.selection.htmlContext;
+    const isGapToken = token => /^--(?:.*[-_])?(space|spacing|gap)(?:[-_]|$)/.test(token);
+    const token = Object.entries(context.tokens ?? {}).find(([token, value]) => isGapToken(token) && value === px + 'px')?.[0];
+    if (token) return 'var(' + token + ')';
+  }
+  return px + 'px';
+}
+
+function recordAreaStep(edit, before) {
+  edit.past.push(before);
+  if (edit.past.length > 50) edit.past.shift();
+  edit.future.length = 0;
+}
+
+function showAreaPatch(edit, patch) {
+  const saved = screenEditWork(edit.editor);
+  edit.direct = sameAreaPatch(patch, saved?.preview ?? saved?.applied) ? undefined : { patch };
+  renderScreenEdit();
+}
+
+function changeAreaPreview(styles, text) {
+  const edit = screenEditing;
+  if (busy || !edit?.selected || edit.original || !edit.selection?.htmlContext) return;
+  const current = areaPatch(edit);
+  const patch = htmlAreaProposalPatch({
+    styles: Object.entries(styles).map(([property, value]) => ({ property, value })),
+    text: text ?? null,
+  }, isHtmlAreaPatch(current) ? current : undefined, edit.selection.htmlContext.editableText);
+  if (!patch) return notice('이 영역의 시안에서 수정할 수 있는 스타일 수를 넘었습니다.', true);
+  if (sameAreaPatch(current, patch)) return;
+  if (text === undefined || !edit.typing) recordAreaStep(edit, current);
+  edit.typing = text !== undefined;
+  showAreaPatch(edit, patch);
+}
+
+async function stageDirectEdit(edit = screenEditing) {
+  if (!edit?.direct) return;
+  const { editor, selection, direct } = edit;
+  state = await request('/api/screen-edit', {
+    frameId: editor.frameId, artifact: editor.artifact, designRevision: editor.designRevision,
+    action: 'preview', patch: direct.patch, screenSelection: selection, htmlContext: selection.htmlContext,
+  });
+  edit.direct = undefined;
+}
+
+for (const [action, from, to] of [['undo', 'past', 'future'], ['redo', 'future', 'past']]) {
+  ui['area-edit-' + action].addEventListener('click', () => {
+    const edit = screenEditing;
+    if (busy || edit?.original || !edit?.[from].length) return;
+    edit[to].push(areaPatch(edit));
+    edit.typing = false;
+    showAreaPatch(edit, edit[from].pop());
+  });
+}
+ui['area-edit-text'].addEventListener('blur', () => { if (screenEditing) screenEditing.typing = false; });
+ui['area-edit-text'].addEventListener('input', event => changeAreaPreview({}, event.target.value));
+
+function changeAreaSize(values) {
+  const edit = screenEditing;
+  const display = edit?.metrics?.computed.display ?? edit?.selection?.htmlContext?.computed.display;
+  changeAreaPreview(display === 'inline' ? { display: 'inline-block', ...values } : values);
+}
+
+ui['area-edit-fields'].addEventListener('change', event => {
+  const { target: field } = event;
+  if (field === ui['area-edit-wrap']) return changeAreaPreview({ 'flex-wrap': field.checked ? 'wrap' : 'nowrap' });
+  if (field.dataset.style && field.value) return changeAreaPreview({ [field.dataset.style]: field.value });
+  if (field.dataset.axis) {
+    const property = field.dataset.axis;
+    const px = ui['area-edit-' + property + '-px'].valueAsNumber || 1;
+    const value = field.value === 'fixed' ? editStyleValue(property, px) : field.value;
+    if (value) changeAreaSize({ [property]: value });
+    return;
+  }
+  const property = field.dataset.length ?? field.dataset.size;
+  if (!property || field.value === '' || !field.validity.valid) return;
+  const values = { [property]: editStyleValue(property, field.valueAsNumber) };
+  if (field.dataset.size) changeAreaSize(values);
+  else changeAreaPreview(values);
+});
+ui['area-edit-direction'].addEventListener('click', event => {
+  const button = event.target.closest('button[data-style]');
+  if (button) changeAreaPreview({ [button.dataset.style]: button.value });
+});
+ui['area-edit-enable'].addEventListener('click', () => changeAreaPreview({ display: 'flex', 'flex-direction': 'column' }));
+ui['area-edit-parent'].addEventListener('click', () => boardAction('workspace:area-parent'));
+for (const mode of ['manual', 'ai']) {
+  ui['area-edit-' + mode].addEventListener('click', () => {
+    if (!screenEditing) return;
+    screenEditing.areaMode = mode;
+    renderComposer();
+    if (mode === 'ai' && !matchMedia('(pointer: coarse)').matches) ui.message.focus({ preventScroll: true });
+  });
+}
+
 function renderScreenEdit() {
   ui['screen-edit-controls'].hidden = !screenEditing;
-  if (!screenEditing) return;
+  if (!screenEditing) return renderManualEdit();
   const { editor } = screenEditing;
   const edit = screenEditWork();
-  const current = edit?.preview ?? edit?.applied;
+  const current = areaPatch();
+  renderManualEdit(current);
   const displayed = screenEditing.original ? null : current ?? null;
   const html = editor.property === 'html-area';
   const spacing = typeof displayed === 'string' ? editor.spacing[displayed] : designBaselineValue(editor);
   ui['screen-edit-design'].textContent = editor.design.label + ' · ' + editor.design.version;
   ui['screen-edit-status'].textContent = screenEditing.selected
-    ? (html ? editor.label : editor.label + ' · ' + designPropertyLabel(editor.property) + ' ' + spacing + 'px')
+    ? (html ? (screenEditing.original ? '원본을 보는 중' : screenEditing.direct || edit?.preview ? '이 영역의 시안 편집 중' : '') :
+      editor.label + ' · ' + designPropertyLabel(editor.property) + ' ' + spacing + 'px')
     : '캔버스에서 ' + editor.label + ' 영역을 선택하세요.';
   ui['screen-edit-compare'].hidden = !current || !screenEditing.selected;
   ui['screen-edit-compare'].textContent = screenEditing.original ? '수정 시안 보기' : '원본 보기';
-  ui['screen-edit-apply'].hidden = !edit?.preview || !screenEditing.selected;
-  ui['screen-edit-discard'].hidden = ui['screen-edit-apply'].hidden;
+  const changed = html ? !sameAreaPatch(current, edit?.applied) : Boolean(edit?.preview);
+  ui['screen-edit-apply'].hidden = !changed || !screenEditing.selected;
+  ui['screen-edit-discard'].hidden = (!changed && !edit?.preview) || !screenEditing.selected;
   ui['screen-edit-reset'].hidden = !edit?.applied || !screenEditing.selected;
   for (const action of ['compare', 'apply', 'discard', 'reset']) ui['screen-edit-' + action].disabled = busy;
   if (screenEditing.original) ui['screen-edit-apply'].disabled = true;
-  if (screenEditing.selected && screenEditing.displayed !== displayed) {
+  if (html) ui.message.placeholder = '예: 문구는 그대로 두고, 버튼을 조금 더 넓혀 줘';
+  const resizable = html && !busy && !screenEditing.original && screenEditing.areaMode === 'manual' && canResizeArea(screenEditing);
+  if (screenEditing.selected && (screenEditing.displayed !== displayed || screenEditing.resizable !== resizable)) {
     screenEditing.displayed = displayed;
+    screenEditing.resizable = resizable;
     boardAction(html ? 'workspace:edit-patch' : 'workspace:edit-spacing',
-      { frameId: editor.frameId, designRevision: editor.designRevision, [html ? 'patch' : 'spacing']: displayed });
+      { frameId: editor.frameId, designRevision: editor.designRevision, [html ? 'patch' : 'spacing']: displayed, resizable });
   }
 }
 
 function exitScreenEdit(closeFrame, redraw = true) {
   if (!screenEditing) return;
+  const editing = screenEditing;
   if (conversationActive()) saveHistoryPosition();
   screenEditing = undefined;
   openingAreaRequest = undefined;
@@ -1937,21 +2144,23 @@ function exitScreenEdit(closeFrame, redraw = true) {
   if (closeFrame) boardAction('workspace:edit-close');
   loadComposer();
   if (redraw && conversationActive()) openTab('ai', false);
+  if (editing.direct && !busy) void perform('', () => stageDirectEdit(editing));
 }
 
-function startScreenEdit(area, editor = frameEditor) {
+function startScreenEdit(area, editor = frameEditor, areaMode = 'ai') {
   if (busy) return;
   if (screenEditing && !area) return exitScreenEdit(true);
   if (!editor || selected !== editor.frameId) return;
   if (area && screenEditing?.selected && screenEditing.editor.designRevision === editor.designRevision) {
     screenEditing.selection = area;
-    renderAreaContext();
+    screenEditing.areaMode = areaMode;
+    renderComposer();
     return;
   }
   if (conversationActive()) saveHistoryPosition();
   target = selected;
   reviewFrame = undefined;
-  screenEditing = { editor, selected: false, original: false, selection: area };
+  screenEditing = { editor, selected: false, original: false, selection: area, areaMode, past: [], future: [] };
   designPreviewRevision = editor.designRevision;
   workspace.setAttribute('data-screen-edit', '');
   loadComposer();
@@ -1959,9 +2168,14 @@ function startScreenEdit(area, editor = frameEditor) {
   boardAction('workspace:edit-open', { frameId: editor.frameId,
     designRevision: editor.designRevision, preselected: area ? editor.domId ?? editor.component : undefined });
 }
-ui['edit-screen'].addEventListener('click', () => {
+ui['edit-screen'].addEventListener('click', async () => {
   if (!frames.get(selected)?.html) return startScreenEdit();
-  if (screenEditing?.editor.frameId === selected) return exitScreenEdit(true);
+  if (screenEditing?.editor.frameId === selected) {
+    const editing = screenEditing;
+    if (editing.direct) await perform('', () => stageDirectEdit(editing));
+    if (!editing.direct && screenEditing === editing) exitScreenEdit(true);
+    return;
+  }
   if (screenEditing) exitScreenEdit(false);
   boardAction('workspace:html-open', { id: selected, inspect: true });
 });
@@ -2015,11 +2229,16 @@ ui['review-bridge-file'].addEventListener('change', async () => {
   }
 });
 ui['review-bridge-comment'].addEventListener('change', renderBridgeReview);
-ui['review-bridge-form'].addEventListener('submit', event => {
+ui['review-bridge-form'].addEventListener('submit', async event => {
   event.preventDefault();
   const frame = frames.get(selected);
   const comment = bridgeReview?.comments[ui['review-bridge-comment'].value];
   if (busy || !frame?.html || !comment || comment.text.length > areaMessage.maxLength) return;
+  if (screenEditing?.direct) {
+    const editing = screenEditing;
+    await perform('', () => stageDirectEdit(editing));
+    if (editing.direct || selected !== frame.id || !bridgeDialog.open) return;
+  }
   const matches = matchesBridgeDocument(bridgeReview.document, frame, projectPath, location.origin);
   const anchor = matches ? comment.anchor : null;
   const reviewImportId = anchor ? ++bridgeImportSequence : undefined;
@@ -2084,6 +2303,38 @@ function renderAreaContext() {
   ui['ai-area-clear'].hidden = Boolean(screenEditing);
 }
 
+async function bindAreaEditor(area) {
+  const existing = areaEditor(area);
+  if (existing) return existing;
+  const result = await request('/api/screen-edit/area', {
+    frameId: area.frameId, screenSelection: area, mode: 'html',
+  });
+  state = result.state;
+  if (!frameEditors.some(item => item.designRevision === result.editor.designRevision)) frameEditors.push(result.editor);
+  return result.editor;
+}
+
+async function inspectHtmlArea(area, imported, draft) {
+  if (busy) return;
+  areaComposerOpen = false;
+  renderAreaContext();
+  let editor;
+  await perform('', async () => {
+    await stageDirectEdit();
+    editor = await bindAreaEditor(area);
+  });
+  if (!editor || area !== selectedArea || selected !== area.frameId) return;
+  startScreenEdit(area, editor, imported ? 'ai' : screenEditing?.areaMode ?? 'manual');
+  if (imported && draft) {
+    const text = ui.message.value && ui.message.value !== draft ? ui.message.value + '\n\n' + draft : draft;
+    if (text.length <= ui.message.maxLength) {
+      ui.message.value = text;
+      ui.message.dispatchEvent(new Event('input', { bubbles: true }));
+      areaDrafts.delete(areaDraftKey(area));
+    }
+  }
+}
+
 areaComposer.addEventListener('submit', async event => {
   event.preventDefault();
   const area = selectedArea;
@@ -2091,16 +2342,10 @@ areaComposer.addEventListener('submit', async event => {
   const areaRequest = { area, text: areaMessage.value };
   let editor = areaEditor(area);
   if (event.submitter !== ui['canvas-selection-question'] && (editor || area.htmlContext)) {
-    if (!editor) {
-      await perform('', async () => {
-        const result = await request('/api/screen-edit/area', {
-          frameId: area.frameId, screenSelection: area, mode: 'html',
-        });
-        state = result.state;
-        editor = result.editor;
-        if (!frameEditors.some(item => item.designRevision === editor.designRevision)) frameEditors.push(editor);
-      });
-    }
+    await perform('', async () => {
+      await stageDirectEdit();
+      editor ??= await bindAreaEditor(area);
+    });
     if (!editor || area !== selectedArea || area.frameId !== selected) return;
     areaComposerOpen = false;
     startScreenEdit(area, editor);
@@ -2160,19 +2405,26 @@ ui['ai-area-clear'].addEventListener('click', () => {
 ui['screen-edit-compare'].addEventListener('click', () => {
   if (!screenEditing?.selected) return;
   screenEditing.original = !screenEditing.original;
-  renderScreenEdit();
+  renderComposer();
 });
 for (const action of ['apply', 'discard', 'reset']) {
   ui['screen-edit-' + action].addEventListener('click', () => {
     if (!screenEditing?.selected) return;
-    const { editor } = screenEditing;
+    const editing = screenEditing;
+    const { editor } = editing;
     const payload = { frameId: editor.frameId, artifact: editor.artifact, designRevision: editor.designRevision, action };
     const refresh = result => {
       state = result;
-      if (screenEditing) screenEditing.original = false;
+      editing.direct = undefined;
+      editing.past.length = editing.future.length = 0;
+      editing.original = false;
     };
-    if (action === 'discard') void perform('', async () => refresh(await request('/api/screen-edit', payload)));
-    else void reviewCanvasChange('/api/screen-edit', payload, refresh);
+    if (action === 'discard') {
+      if (screenEditWork()?.preview) void perform('', async () => refresh(await request('/api/screen-edit', payload)));
+      else refresh(state);
+      renderScreenEdit();
+    } else void reviewCanvasChange('/api/screen-edit', payload, refresh, undefined,
+      action === 'apply' ? () => stageDirectEdit(editing) : undefined);
   });
 }
 
@@ -2359,7 +2611,7 @@ function renderComposer() {
   send.setAttribute('aria-label', action);
   send.title = action;
   send.disabled = pending ? pending.cancelling : busy || !ready || !frame || Boolean(openingAreaRequest) || (screenEditing
-    ? !screenEditing.selected || !ui.message.value.trim()
+    ? !screenEditing.selected || screenEditing.original || !ui.message.value.trim()
     : !ui.message.value.trim() && !attachmentDrafts.get(conversationKey(frameId, false))?.length);
   renderAttachments(frameId, pending);
   ui.attach.hidden = Boolean(screenEditing);
@@ -2391,7 +2643,8 @@ function renderComposer() {
   ui['ai-recommendation-title'].textContent = recommendation?.title ?? '';
   ui['panel-ai'].toggleAttribute('data-reviewing', reviewing);
   if ((!conversationActive() || reviewing) && ui['model-picker'].matches(':popover-open')) ui['model-picker'].hidePopover();
-  ui['conversation-history'].hidden = ui.talk.hidden = reviewing;
+  ui['conversation-history'].hidden = reviewing || ui['panel-ai'].hasAttribute('data-area-manual');
+  ui.talk.hidden = reviewing;
   ui['ai-draft'].hidden = !reviewing;
   ui['open-ai-draft'].hidden = Boolean(screenEditing || conversationWorkflow(workflowEntry)) || !draft;
   ui['open-ai-draft'].disabled = busy;
@@ -3329,12 +3582,15 @@ function sendDialogue(intent, areaRequest) {
     restoreHistoryPosition();
     try {
       const attachments = files.length ? await Promise.all(files.map(encodeAttachment)) : undefined;
+      if (editing) await stageDirectEdit();
       let result = { cancelled: true };
       if (!pending.cancelledBeforeRequest) {
         pending.requestStarted = true;
         const context = editor ? { artifact: editor.artifact, component: editor.component, designRevision: editor.designRevision } :
           { attachments, references: chatReferences(frameId), basePolicyId: chatBase(frameId)?.id ?? null };
-        const htmlContext = editing ? screenSelection?.htmlContext : undefined;
+        const htmlContext = editing && screenSelection?.htmlContext
+          ? { ...screenSelection.htmlContext, ...screenEditing?.metrics }
+          : undefined;
         result = await request('/api/dialogue', { dialogueId, text, intent, model, frameId, conversationId,
           screenSelection, htmlContext, ...context });
       }
@@ -3344,8 +3600,13 @@ function sendDialogue(intent, areaRequest) {
         dialogueFeedback.set(key, { message: '응답을 중지했습니다.', stopped: true, unrestoredText });
         return;
       }
+      const edit = editing && current() ? screenEditing : undefined;
+      const previousPatch = edit && areaPatch(edit);
       state = result;
-      if (editing && current() && screenEditing) screenEditing.original = false;
+      if (edit) {
+        edit.original = false;
+        if (edit.selection?.htmlContext && !sameAreaPatch(previousPatch, areaPatch(edit))) recordAreaStep(edit, previousPatch);
+      }
       if (files.length) {
         attachmentDrafts.delete(key);
         for (const { preview } of files) if (preview) URL.revokeObjectURL(preview);
@@ -4196,7 +4457,7 @@ addEventListener('message', event => {
     case 'board:area':
       if (item.frameId !== selected || !item.anchor?.cssPath || !item.section ||
           typeof item.label !== 'string' || !Number.isFinite(item.point?.x) || !Number.isFinite(item.point?.y) ||
-          openingAreaRequest) break;
+          openingAreaRequest || (item.inspectHtml && busy)) break;
       if (item.reviewImportId && item.reviewImportId !== pendingBridgeReview?.reviewImportId) break;
       selectedArea = { frameId: item.frameId, label: item.label, anchor: item.anchor, section: item.section,
         artifact: frames.get(item.frameId)?.artifact ?? project?.artifact };
@@ -4207,7 +4468,8 @@ addEventListener('message', event => {
       areaComposerOpen = true;
       const draftKey = areaDraftKey(selectedArea);
       let draft = areaDrafts.get(draftKey) ?? '';
-      if (pendingBridgeReview?.frameId === item.frameId && pendingBridgeReview.reviewImportId === item.reviewImportId) {
+      const fromBridge = pendingBridgeReview?.frameId === item.frameId && pendingBridgeReview.reviewImportId === item.reviewImportId;
+      if (fromBridge) {
         const imported = pendingBridgeReview.text;
         pendingBridgeReview = undefined;
         const combined = draft && draft !== imported ? draft + '\n\n' + imported : imported;
@@ -4218,6 +4480,10 @@ addEventListener('message', event => {
         } else notice('기존 수정 요청과 가져온 코멘트를 합치면 3,500자를 넘습니다.', true);
       }
       areaMessage.value = draft;
+      if (item.inspectHtml && selectedArea.htmlContext) {
+        void inspectHtmlArea(selectedArea, fromBridge, draft);
+        break;
+      }
       renderAreaContext();
       if (!areaComposer.hidden && !matchMedia('(pointer: coarse)').matches) areaMessage.focus({ preventScroll: true });
       break;
@@ -4283,7 +4549,22 @@ addEventListener('message', event => {
         openingAreaRequest = undefined;
         if (areaRequest) sendDialogue('design', areaRequest);
         renderComposer();
-        if (!areaRequest && !matchMedia('(pointer: coarse)').matches) ui.message.focus({ preventScroll: true });
+        if (!areaRequest && screenEditing.areaMode === 'ai' && !matchMedia('(pointer: coarse)').matches) {
+          ui.message.focus({ preventScroll: true });
+        }
+      }
+      break;
+    case 'board:edit-resize':
+      if (screenEditing?.editor.designRevision === item.designRevision && screenEditing.resizable &&
+          [item.width, item.height].every(value => Number.isInteger(value) && value >= 1 && value <= 4096)) {
+        changeAreaSize({ width: item.width + 'px', height: item.height + 'px' });
+      }
+      break;
+    case 'board:edit-metrics':
+      if (screenEditing?.editor.designRevision === item.designRevision &&
+          screenEditing.editor.component === item.component && item.metrics?.computed) {
+        screenEditing.metrics = item.metrics;
+        renderManualEdit(areaPatch());
       }
       break;
     case 'board:edit-closed':

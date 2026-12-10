@@ -470,6 +470,11 @@
     frame.addEventListener('load', () => {
       if (preview?.frame !== frame) return;
       preview.loaded = true;
+      if (!firstVisible && frames.get(frameId)?.html) {
+        firstVisible = true;
+        notify('board:visible', { id: frameId });
+        updateImages();
+      }
       selectImportedArea();
     });
     select(frameId);
@@ -694,7 +699,9 @@
         const { anchor, section, label, point, htmlContext, reviewImportId } = event.data;
         preview.areaPoint = [point?.x, point?.y].every(value => Number.isFinite(value) && value >= 0 && value <= 1)
           ? point : { x: .5, y: .5 };
-        notify('board:area', { frameId: preview.frameId, anchor, section, label, htmlContext, reviewImportId, point: areaPosition() });
+        notify('board:area', { frameId: preview.frameId, anchor, section, label, htmlContext, reviewImportId,
+          inspectHtml: preview.htmlMode === 'inspect' || (preview.editing && Boolean(frames.get(preview.frameId)?.html)),
+          point: areaPosition() });
       } else if (preview.htmlMode === 'inspect' && event.data?.type === 'policy-canvas:review-import-miss') {
         notify('board:review-import-miss', { frameId: preview.frameId, reviewImportId: event.data.reviewImportId });
       } else if (preview.pmMode) {
@@ -722,6 +729,10 @@
       } else if (preview.editing && event.data?.type === 'policy-canvas:edit-selected') {
         preview.status.textContent = '수정할 영역 선택됨';
         notify('board:edit-selected', { frameId: preview.frameId, designRevision: preview.designRevision, component: event.data.component });
+      } else if (preview.editing && event.data?.type === 'policy-canvas:edit-resize') {
+        notify('board:edit-resize', { designRevision: preview.designRevision, width: event.data.width, height: event.data.height });
+      } else if (preview.editing && event.data?.type === 'policy-canvas:edit-metrics') {
+        notify('board:edit-metrics', { designRevision: preview.designRevision, component: event.data.component, metrics: event.data.metrics });
       } else if (preview.editing && event.data?.type === 'policy-canvas:edit-unavailable') {
         notify('board:edit-unavailable', { frameId: preview.frameId, designRevision: preview.designRevision });
         closePreviewFromControl();
@@ -782,7 +793,7 @@
         break;
       case 'workspace:edit-patch':
         if (preview?.editing && preview.frameId === action.frameId && preview.designRevision === action.designRevision) {
-          preview.frame.contentWindow?.postMessage({ type: 'policy-canvas:edit-patch', patch: action.patch }, '*');
+          preview.frame.contentWindow?.postMessage({ type: 'policy-canvas:edit-patch', patch: action.patch, resizable: action.resizable }, '*');
         }
         break;
       case 'workspace:state': draftTags = action.tags; refreshTags(); refreshSelection(); break;

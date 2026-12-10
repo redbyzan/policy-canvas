@@ -109,7 +109,7 @@ CI는 비교 기준 브랜치를 가져온 뒤 `npm exec -- policy-canvas check 
 
 새로 등록한 화면은 개발 완료 대기에서 시작합니다. 개발자가 실제 제품 코드와 Cucumber 단계를 연결한 뒤 `npm exec -- policy-canvas complete-implementation --project <프로젝트-ID> --screen <화면-ID> --policy <정책파일>`을 실행하면 해당 화면과 버전의 테스트가 열립니다. 화면 ID는 개발 요청 또는 화면의 검토 링크에 있는 `screen` 값입니다. 연결된 정책·코드·테스트가 바뀌면 개발 완료와 검증 결과를 다시 기록합니다.
 
-제품 빌드 파일과 로컬 작업 상태는 프로젝트에서 관리합니다. HTML Review Bridge 연동에는 사용 권한을 확보한 별도 번들이 필요합니다.
+제품 빌드 파일과 로컬 작업 상태는 프로젝트에서 관리합니다. 기본 설치로 HTML Review Bridge의 검토 파일을 가져올 수 있습니다.
 
 ## Quick start in English
 
@@ -273,32 +273,19 @@ AI 대화에서는 작업할 화면을 고정합니다. 대화 중 다른 화면
 
 ### HTML Review Bridge로 화면 영역 선택
 
-HTML Review Bridge에서 검토 묶음을 내보낸 뒤 해당 HTML 화면의 **검토 가져오기**에서 `review.json`을 엽니다. 코멘트를 고르면 캔버스가 화면 지문 또는 주소를 확인하고, 일치하는 요소를 강조하며 수정 요청을 채웁니다. 캡처에 요소 정보가 없거나 위치가 달라졌으면 현재 화면에서 대상 요소를 선택합니다. 캔버스에서 영역과 요청을 확인한 뒤 **시안 만들기**를 누릅니다.
+HTML Review Bridge에서 검토 묶음을 내보낸 뒤 등록된 HTML 화면의 **검토 가져오기**에서 `review.json`을 엽니다. 코멘트를 선택하면 캔버스는 화면의 지문 또는 주소와 요소 앵커를 확인합니다. 대상이 일치하면 캔버스에서 요소를 강조하고 **AI로 수정**에 코멘트를 채웁니다. 위치가 달라졌으면 현재 화면에서 요소를 선택합니다.
 
-공용 대화 레이아웃에서 HTML 영역을 클릭하면 선택 테두리와 작성 말풍선이 표시됩니다. 편집 규칙을 연결한 영역에는 바꿀 수 있는 속성이 표시됩니다. 요청을 적고 **시안 만들기**를 누르면 오른쪽 대화에 요청과 답변이 표시되고 캔버스에 시안이 열립니다. 같은 말풍선에서 **질문 보내기**로 영역에 관해 물을 수 있습니다.
-
-로컬 시범은 HTML Review Bridge의 원본 코어를 별도 체크아웃에서 빌드합니다. 캔버스의 어댑터는 원본의 `buildElementAnchor`와 `inferSectionFromElement`를 호출해 결과를 브라우저와 서버 사이에 전달합니다.
-
-```sh
-bridge_dir=/path/to/local/html-review-bridge
-bundle_file=/path/to/local/review-bridge.bundle.js
-git clone https://github.com/roydude/html-review-bridge.git "$bridge_dir"
-git -C "$bridge_dir" checkout --detach 9e124179d6c563b1d683149d5d3ad4556955b545
-./node_modules/.bin/tsc -p "$bridge_dir/packages/core/tsconfig.json"
-./node_modules/.bin/esbuild lib/review-bridge-client.mjs --bundle --format=iife --platform=browser \
-  "--alias:@html-review-bridge/core=$bridge_dir/packages/core/dist/index.js" "--outfile=$bundle_file"
-POLICY_CANVAS_REVIEW_BRIDGE_BUNDLE="$bundle_file" npm start
-```
-
-같은 주소의 `?screen=layout&review=pm`에서 공용 대화 레이아웃을 검토합니다. 같은 환경 변수로 `npm exec -- policy-canvas dev`를 실행하면 등록된 HTML 화면에서도 번들이 선택 요소의 앵커와 섹션 문맥을 캔버스에 제공합니다.
+기본 설치에 포함된 캔버스 선택기는 HTML Review Bridge의 v1 검토 파일을 읽습니다. 별도 번들 설정 없이 같은 요소에서 **직접 수정**으로 바꿨다가 **AI로 수정**으로 돌아갈 수 있습니다.
 
 ### 캔버스에서 화면 수정 시안 만들기
 
-등록된 HTML 화면에서 **영역 수정**을 누르고 변경할 요소를 클릭합니다. 요소를 감싸는 컨테이너를 고르려면 **상위 영역 선택**을 누릅니다. “로그인 버튼을 더 크게 해 주세요”처럼 요청을 적고 **시안 만들기**를 누릅니다. 캔버스 AI는 프로젝트의 디자인 시스템, 컴포넌트와 토큰을 참고해 선택한 요소의 스타일이나 문구를 바꾼 시안을 같은 프레임에 표시합니다.
+등록된 HTML 화면에서 **영역 수정**을 누르고 버튼, 제목, 이미지 또는 컨테이너를 선택합니다. **직접 수정**에서 문구와 글자 모양을 바꾸고, 크기 입력칸 또는 캔버스의 모서리 손잡이로 크기를 조절합니다. 기존 요소를 감싸는 컨테이너는 **상위 영역**으로 선택합니다. 컨테이너의 자동 배치에서 방향, 정렬, 간격과 줄바꿈을 지정하면 실제 HTML 요소의 위치가 함께 바뀝니다.
+
+**AI로 수정**에서 자연어로 요청하면 캔버스는 직접 수정한 시안과 프로젝트의 디자인 시스템, 컴포넌트와 토큰을 이어서 사용합니다. 열린 영역에서 실행 취소와 다시 실행으로 직접 수정과 AI 수정 단계를 오갈 수 있습니다.
 
 공용 대화 레이아웃 시범에서는 **AI로 화면 수정**을 열어 메시지 입력창의 등록된 여백 토큰을 변경할 수 있습니다.
 
-**원본 보기 ↔ 수정 시안 보기**로 전후를 비교합니다. **시안 적용**은 해당 화면 빌드의 캔버스에 시안을 저장합니다. **시안 버리기**로 수정 전 시안으로 돌아가거나 **원본 복원**으로 제품 빌드의 여백을 다시 표시합니다. 화면 동작을 바꾸려면 정책 탭에서 Gherkin을 검토합니다.
+**원본 보기 ↔ 수정 시안 보기**로 전후를 비교합니다. **시안 적용**은 해당 화면 빌드의 캔버스에 시안을 저장합니다. **시안 버리기**로 수정 전 시안으로 돌아가거나 **원본 복원**으로 제품 빌드 상태를 다시 표시합니다. 화면 동작을 바꾸려면 정책 탭에서 Gherkin을 검토합니다.
 
 만들어 둔 시안은 **프로토타입 → AI 수정 시안 → 시안 실행**에서 확인합니다. 한 화면에 시안이 여러 개면 열어 볼 영역을 선택합니다.
 

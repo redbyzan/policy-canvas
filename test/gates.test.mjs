@@ -627,10 +627,17 @@ test('registered HTML edits target exact elements without requiring spacing toke
     assert.equal(editor.property, 'html-area');
     assert.deepEqual(editor.spacing, {});
     assert.equal(editor.selector, button.anchor.cssPath);
+    const context = { computed: { height: '32px' }, editableText: true,
+      component: { id: 'login-control', variant: 'primary', classes: ['button', 'button-primary'] } };
+    const direct = { ...editor, action: 'preview', screenSelection: button, htmlContext: context, revision: state.revision };
+    const invalid = await send('screen-edit', { ...direct, patch: { styles: { width: 'var(--unregistered)' } } });
+    assert.equal(invalid.status, 422);
+    const staged = await send('screen-edit', { ...direct, patch: { styles: { width: '120px' }, text: '회사 로그인' } });
+    assert.equal(staged.status, 200, await staged.clone().text());
+    const inProgress = await staged.json();
+    assert.deepEqual(inProgress.screens.target.screenEdit.preview, { styles: { width: '120px' }, text: '회사 로그인' });
     const fields = { ...editor, intent: 'design', dialogueId: 'b'.repeat(32), model: 'fixture-model',
-      screenSelection: button, htmlContext: { computed: { height: '32px' }, editableText: true,
-        component: { id: 'login-control', variant: 'primary', classes: ['button', 'button-primary'] } },
-      revision: state.revision, text: '로그인 버튼 크기 더 크게 변경' };
+      screenSelection: button, htmlContext: context, revision: inProgress.revision, text: '로그인 버튼 크기 더 크게 변경' };
     const wrongArea = await send('dialogue', { ...fields,
       screenSelection: { ...button, anchor: { ...button.anchor, cssPath: '#hero' } } });
     assert.equal(wrongArea.status, 409);
@@ -647,8 +654,9 @@ test('registered HTML edits target exact elements without requiring spacing toke
     const input = JSON.parse(prompt.split('\n').at(-1));
     assert.equal(input.screenTokens['--control-lg'], '48px');
     assert.deepEqual(input.htmlContext.component, fields.htmlContext.component);
-    const styles = { 'min-height': 'var(--control-lg)', 'padding-inline': '20px' };
-    assert.deepEqual(first.screens.target.screenEdit.preview, { styles });
+    const styles = { width: '120px', 'min-height': 'var(--control-lg)', 'padding-inline': '20px' };
+    assert.deepEqual(input.current, { styles: { width: '120px' }, text: '회사 로그인' });
+    assert.deepEqual(first.screens.target.screenEdit.preview, { styles, text: '회사 로그인' });
     const followUp = await send('dialogue', { ...fields, dialogueId: 'c'.repeat(32), text: '문구 변경', revision: first.revision });
     assert.equal(followUp.status, 200);
     const second = await followUp.json();

@@ -1118,7 +1118,9 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         const work = screenWork(htmlId ?? editId ?? '');
         for (const editor of frameEditors) {
           if (editor === activeEditor || editor.frameId !== (htmlId ?? editId)) continue;
-          const value = savedScreenEdit(work, editor)?.applied;
+          const saved = savedScreenEdit(work, editor);
+          const inspecting = editId !== null || url.searchParams.get('inspect') === '1';
+          const value = inspecting && editor.property === 'html-area' ? saved?.preview ?? saved?.applied : saved?.applied;
           if (value) adapter += renderAppliedEdit(editor, value);
         }
         if (editId !== null) {
@@ -1135,7 +1137,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
             adapter += composerEditFrame(editor, isComposerSpacing(editor, value) ? value : undefined, false, preselected);
           }
           if (designView || preselected) {
-            adapter += htmlSectionPicker(registered.regions, !designView);
+            adapter += htmlSectionPicker(registered.regions, !designView, preselected ? editor.selector : undefined);
           }
         } else if (htmlId !== null) {
           adapter += htmlSectionPicker(registered.regions, url.searchParams.get('inspect') === '1');
@@ -1753,7 +1755,25 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         return respond(res, 201, { state: workspaceView(), editor });
       } else if (url.pathname === '/api/screen-edit') {
         const { editor, edit } = requireScreenEdit(body, frameId, work);
-        if (body.action === 'discard' && edit.preview) {
+        if (body.action === 'preview' && editor.property === 'html-area') {
+          const selection = resolveSelection(body.screenSelection, frame);
+          const context = parseHtmlAreaContext(body.htmlContext);
+          const preview = body.patch;
+          if (!context || !matchesDesignArea(editor, selection?.anchor) ||
+              (preview !== null && (!isHtmlAreaPatch(preview) || (preview.text !== undefined && !context.editableText)))) {
+            reject('선택한 영역의 수정 값을 다시 확인해 주세요.', 409);
+          }
+          const current = edit.preview ?? edit.applied;
+          if (preview) {
+            const tokens = cssDesignTokens(stylesFromHtml(registeredHtml.get(frameId)?.html ?? ''));
+            for (const [name, value] of Object.entries(context.tokens)) tokens.set(name, value);
+            const changedStyles = Object.fromEntries(Object.entries(preview.styles)
+              .filter(([property, value]) => !isHtmlAreaPatch(current) || current.styles[property] !== value));
+            if (!usesDeclaredCssTokens(changedStyles, tokens)) reject('선택한 영역의 수정 값을 다시 확인해 주세요.');
+          }
+          const next = preview && JSON.stringify(preview) !== JSON.stringify(edit.applied) ? preview : undefined;
+          storeScreenEdit(frameId, work, { ...edit, preview: next });
+        } else if (body.action === 'discard' && edit.preview) {
           storeScreenEdit(frameId, work, { ...edit, preview: undefined });
         } else if (frame && ((body.action === 'apply' && edit.preview) || (body.action === 'reset' && edit.applied))) {
           const value = body.action === 'apply' ? edit.preview : undefined;
@@ -1811,7 +1831,8 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
             '요소에 직접 들어 있는 텍스트 수정은 editableText가 true일 때만 text에 전체 새 문구를 넣으세요. 문구 유지 시 text는 null입니다.',
             '프로젝트 디자인 시스템과 선택한 요소의 기존 컴포넌트·변형을 유지하세요. 수정하는 속성에 맞는 토큰이 screenTokens에 있으면 CSS의 var(--토큰명)으로 사용하세요.',
             '현재 화면에서 사용할 수 없는 CSS 변수나 새 토큰을 만들지 마세요. 적절한 토큰이 없으면 프로젝트의 값과 비율에 맞춰 필요한 값만 지정하세요.',
-            '기존 시안은 서버가 유지합니다. 현재 요청으로 바뀌는 스타일만 반환하세요.',
+            '직접 편집과 AI 편집은 하나의 시안으로 이어집니다. 기존 시안에서 현재 요청이 바꾸는 스타일만 반환하세요.',
+            '자동 배치는 현재 레이아웃을 보존하면서 CSS flex 또는 grid의 흐름을 활용하세요. 문구나 크기 변화에 다른 요소가 자연스럽게 반응하도록, 별도 요청 없이 요소를 절대 위치에 두지 마세요.',
             '동작이나 표시 조건을 바꾸는 요청은 outcome을 policy로 두세요. 다른 영역을 지정해야 하거나 요청이 불명확하면 outcome을 clarify로 두세요.',
             'policy와 clarify에는 빈 styles와 null text를 반환하세요. 저장이나 승인이 완료됐다고 말하지 마세요.',
           ] : [
