@@ -21,3 +21,10 @@ export function runPolicyCucumber(root: string | undefined, project: string, sou
   screenId?: string): Promise<CucumberEvidence>;
 export function completePolicyImplementation(root: string, project: string, policyFile: string, screenId: string): number;
 export function verifyPolicyImplementation(root: string, project: string): boolean;
+export interface VerificationTarget {
+  policyFile: string;
+  scenario: string;
+  checks?: { path: string; test: string }[];
+  npmScript?: string;
+}
+export function verificationTargets(root: string | undefined, project: string, source: string | undefined): VerificationTarget[];

@@ -5,6 +5,7 @@ import { bridgeReviewLimit, bridgeReviewTarget, parseBridgeReview } from './revi
 import { areaTranslateParts, designBaselineValue, designPropertyLabel, htmlAreaProposalPatch, isAreaChildOrder, isHtmlAreaPatch, isScreenEditValue, matchesDesignArea } from './composer-edit.mjs';
 import { mountDevelopmentInbox } from './development-inbox.js';
 import { renderPolicyDocument } from './policy-document.js';
+import { developmentRequestMessage } from './development-request-message.mjs';
 import { parseStateEvent, verificationCases, workflowStates } from './workflow-machine.mjs';
 
 const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(element => [element.id, element]));
@@ -4193,9 +4194,8 @@ ui['development-request-send'].addEventListener('click', async () => {
 ui['development-request-copy'].addEventListener('click', async event => {
   const session = developmentRequestSession;
   if (!session?.receipt) return;
-  const prompt = 'Policy Canvas의 ' + session.projectId + ' 프로젝트에서 개발지시서 ' + session.receipt.id +
-    (session.codexEnabled ? '의 개발 승인을 policy_canvas_confirm_development_request 도구로 요청해 주세요.' :
-      '를 열고, 승인 정책과 화면 버전을 확인해 주세요.');
+  const prompt = developmentRequestMessage({ projectId: session.projectId, requestId: session.receipt.id,
+    connected: Boolean(session.codexEnabled) });
   try {
     await copyText(prompt, event.currentTarget);
     if (developmentRequestSession === session) developmentStatus('에이전트에 붙여넣을 문구를 복사했습니다.');

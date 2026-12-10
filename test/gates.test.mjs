@@ -785,7 +785,28 @@ test('AI screens require a project catalog and one exact confirmation for an edi
     assert.equal(replay.status, 200);
     assert.deepEqual(await replay.json(), manualReceipt);
     assert.equal((await getWorkspace()).state.revision, after.state.revision);
+
+    // Even a matching local registration does not make this screen change's proposed policy approved.
+    const policyFile = 'policies/proposed.feature';
+    const checkPath = 'proposed.test.mjs';
+    await mkdir(join(directory, 'policies'));
+    await writeFile(join(directory, policyFile), proposal.policySource);
+    await writeFile(join(directory, checkPath), 'export const fixtureCheck = true;');
+    await writeFile(join(directory, 'policies/implementations.json'), JSON.stringify({ version: 1,
+      projects: { [workspace.activeProject]: [{ policyFile, policySha256: hash(proposal.policySource), scenario: draft.scenario,
+        implementation: [{ path: checkPath, anchor: 'fixtureCheck', lines: 1 }],
+        checks: [{ path: checkPath, test: 'fixture check' }] }] } }));
+    const { requests } = await (await fetch(origin + '/api/development-outbox')).json();
+    const entry = requests.find(item => item.screen.id === proposal.id);
+    assert.equal((await send('screen-change-request-send', { requestId: entry.id, version: entry.version })).status, 200);
+    const detail = await fetch(origin + '/api/development-requests?id=' + entry.id);
+    assert.equal(detail.status, 200);
+    const { brief, verificationTargets } = await detail.json();
+    assert.equal(brief.gherkin, proposal.policySource);
+    assert.equal(brief.change.action, 'add');
+    assert.equal(verificationTargets, undefined);
   }, { async configure(state, env) {
+    env.POLICY_CANVAS_IMPLEMENTATION_ROOT = state;
     await configureCodexFixture(state, env, screen);
     const colors = { canvas: '--canvas', surface: '--surface', border: '--border', ink: '--ink', muted: '--muted', accent: '--accent' };
     await writeFile(join(state, 'theme.css'), ':root{' + Object.values(colors).map(token => token + ':#123').join(';') + '}');

@@ -11,7 +11,7 @@ import { policyDocument, policyReadingView } from '../../../lib/policy-document.
 import { cliApprovalMessage, developmentCompletionMessage } from '../../../lib/policy-review-client.mjs';
 import { developmentCommit } from './development-completion.js';
 import { prepareEvidence, readEvidence, storeEvidence } from './development-evidence.js';
-import { policyImplementation, runPolicyCucumber } from '../../../lib/policy-implementation.mjs';
+import { policyImplementation, runPolicyCucumber, verificationTargets } from '../../../lib/policy-implementation.mjs';
 import { createCodexConnector } from '../../../lib/codex.mjs';
 import { autoSectionRule, cssDesignTokens, designBaselineValue, designEditRules, designPropertyLabel, htmlAreaProposalPatch, htmlAreaRule,
   isComposerSpacing, isHtmlAreaPatch, isScreenEditValue, matchesDesignArea, pixelTokens, usesDeclaredCssTokens,
@@ -123,6 +123,7 @@ const staticFiles = new Map<string, [file: string, type: string, directory?: str
   ['/review-bridge-import.mjs', ['review-bridge-import.mjs', 'text/javascript', fileURLToPath(new URL('../../../lib/', import.meta.url))]],
   ['/workflow-machine.mjs', ['workflow-machine.mjs', 'text/javascript', fileURLToPath(new URL('../../../lib/', import.meta.url))]],
   ['/composer-edit.mjs', ['composer-edit.mjs', 'text/javascript', fileURLToPath(new URL('../../../lib/', import.meta.url))]],
+  ['/development-request-message.mjs', ['development-request-message.mjs', 'text/javascript']],
   ['/attachment-rules.mjs', ['attachment-rules.mjs', 'text/javascript', fileURLToPath(new URL('../../../lib/', import.meta.url))]],
   ['/projects', ['projects.html', 'text/html']],
   ['/settings', ['projects.html', 'text/html']],
@@ -812,6 +813,14 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       brief.digest === work.draft.digest && brief.approvedAt === work.approved.at;
   }
 
+  // Optional read-only hint outside the hashed brief. Screen-change proposals are not approved policies and a declined request gets no context.
+  function verificationContext(request: AgentDevelopmentRequest) {
+    if (request.brief.change || request.decision?.value === 'declined' ||
+        (requiresDevelopmentApproval(request) && request.decision?.value !== 'approved')) return {};
+    const targets = verificationTargets(process.env.POLICY_CANVAS_IMPLEMENTATION_ROOT, id, request.brief.gherkin);
+    return targets.length ? { verificationTargets: targets } : {};
+  }
+
   function developmentRequestSummary({ id, sentAt, brief }: AgentDevelopmentRequest) {
     const { digest, title, screen, repository } = brief;
     return { id, sentAt, digest, title, screen: { id: screen.id, title: screen.title }, repository };
@@ -1397,7 +1406,8 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         if (found.decision && found.decision.value !== body.action) reject('이미 개발 승인 여부가 기록되었습니다.', 409);
         if (!found.decision) current = updateDevelopmentRequest(found, { decision: { value: body.action, at } });
       }
-      return respond(res, 200, { request: outboxEntry(current, repository), version: current.version, brief: current.brief });
+      return respond(res, 200, { request: outboxEntry(current, repository), version: current.version, brief: current.brief,
+        ...verificationContext(current) });
     }
     if (req.method === 'GET' && url.pathname === '/api/development-requests') {
       const requestId = url.searchParams.get('id');
@@ -1409,7 +1419,8 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
           .sort((left, right) => right.sentAt.localeCompare(left.sentAt)).map(developmentRequestSummary) });
       }
       const request = receivedDevelopmentRequest(requestId, repository);
-      return respond(res, 200, { request: outboxEntry(request, repository), brief: request.brief, version: request.version });
+      return respond(res, 200, { request: outboxEntry(request, repository), brief: request.brief, version: request.version,
+        ...verificationContext(request) });
     }
     if (req.method === 'GET' && url.pathname === '/development-evidence') {
       const request = receivedDevelopmentRequest(url.searchParams.get('request'), developmentRepository());
