@@ -6,10 +6,10 @@ import type { ScreenCatalog } from './screen-authoring.mjs';
 export function createCodexConnector(): {
   detect(force?: boolean): Promise<{
     status: string;
-    models: { id: string; label: string; default: boolean }[];
+    models: { id: string; label: string; default: boolean; reasoningEfforts: string[]; defaultReasoningEffort: string | null }[];
     version?: string;
   }>;
-  collaborate(model: string, prompt: string, documentOnly?: boolean, signal?: AbortSignal, uploads?: Upload[], catalog?: ScreenCatalog, context?: ContextGrant): Promise<{
+  collaborate(model: string, prompt: string, documentOnly?: boolean, signal?: AbortSignal, uploads?: Upload[], catalog?: ScreenCatalog, context?: ContextGrant, effort?: unknown): Promise<{
     result: {
       reply?: unknown;
       followUp?: unknown;
@@ -21,8 +21,8 @@ export function createCodexConnector(): {
     } | null;
     documents: DocumentPreview[];
   }>;
-  workflow(model: string, prompt: string, kind: 'policy' | 'screen' | 'prototype', signal?: AbortSignal): Promise<unknown>;
-  editComposer(model: string, prompt: string, rule: DesignEditRule, signal?: AbortSignal, uploads?: Upload[]): Promise<unknown>;
+  workflow(model: string, prompt: string, kind: 'policy' | 'screen' | 'prototype', signal?: AbortSignal, effort?: unknown): Promise<unknown>;
+  editComposer(model: string, prompt: string, rule: DesignEditRule, signal?: AbortSignal, uploads?: Upload[], effort?: unknown): Promise<unknown>;
 };
 export function codexHandoffQueue(options: { cwd: string; threadId: string; remote?: string }):
   Promise<(projectId: string, requestId: string) => Promise<void>>;

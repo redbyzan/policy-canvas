@@ -1961,7 +1961,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
               conversation: edit.history.slice(-10).map(({ role, text }) => ({ role, text })) }),
           ].join('\n');
           proposal = await connector.editComposer(body.model, prompt, editor, controller.signal,
-            selection || editor.frameId !== 'layout' ? [] : editorImage);
+            selection || editor.frameId !== 'layout' ? [] : editorImage, body.effort);
           controller.signal.throwIfAborted();
         } catch (error) {
           if (controller.signal.aborted) return respond(res, 200, { cancelled: true });
@@ -2086,7 +2086,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
               chat.screenProposal.build === project?.artifact
               ? chat.screenProposal.spec : null,
           } : context, Boolean(scope)) + (catalog ? '\n\n' + screenAuthoringInstructions : '');
-          collaboration = await connector.collaborate(body.model, prompt, documentOnly, controller.signal, uploads, catalog, grant);
+          collaboration = await connector.collaborate(body.model, prompt, documentOnly, controller.signal, uploads, catalog, grant, body.effort);
           controller.signal.throwIfAborted();
         } catch (error) {
           if (controller.signal.aborted) return respond(res, 200, { cancelled: true });
@@ -2245,7 +2245,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         const controller = new AbortController();
         activeDialogue = { id: body.dialogueId, frameId: conversation.frameId, controller, conversationId: conversation.id };
         try {
-          const result = await connector.workflow(body.model, workflowPrompt(kind, history, context), kind, controller.signal) as
+          const result = await connector.workflow(body.model, workflowPrompt(kind, history, context), kind, controller.signal, body.effort) as
             Record<string, unknown> | null;
           const reply = typeof result?.reply === 'string' ? result.reply.trim() : '';
           if (!result || !reply || reply.length > 8000) reject('Codex 답변 형식을 확인해 주세요.');

@@ -563,7 +563,11 @@ if (process.argv[2] === '--version') {
   const write = response => console.log(JSON.stringify(response));
   const results = {
     initialize: {}, 'account/read': { account: { type: 'chatgpt' } },
-    'model/list': { data: [{ model: 'fixture-model' }] }, 'config/read': { config: {} },
+    'model/list': { data: [
+      { model: 'fixture-model', defaultReasoningEffort: 'low',
+        supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'high' }] },
+      { model: 'fixture-basic' },
+    ] }, 'config/read': { config: {} },
     'thread/start': { thread: { id: 'fixture-thread' }, activePermissionProfile: { id: 'policy-canvas' } },
     'mcpServerStatus/list': { data: [] }, 'turn/start': {},
   };
@@ -589,7 +593,7 @@ if (process.argv[2] === '--version') {
     write({ id, result: results[method] });
     if (method !== 'turn/start') return;
     const prompt = params.input[0].text;
-    writeFileSync(lastTurn, JSON.stringify({ baseInstructions, prompt }));
+    writeFileSync(lastTurn, JSON.stringify({ baseInstructions, prompt, effort: params.effort }));
     if (params.outputSchema.properties.evidenceIds) {
       const record = { toolNames: [], unauthorized: (await rpc({}, 'tools/list', {})).status,
         get: (await rpc(own.http_headers, '', {}, 'GET')).status };
@@ -678,7 +682,9 @@ test('policy dialogue reads scoped context through the MCP and cites only what w
     const turn = join(state, 'codex-last-turn.json');
     const first = await send('dialogue', { intent: 'chat', model: 'fixture-model', frameId: 'reference', text: '이 정책은 어떻게 구현돼 있나요?' });
     assert.equal(first.status, 200, await first.clone().text());
-    const { baseInstructions, prompt } = JSON.parse(await readFile(turn, 'utf8'));
+    const call = JSON.parse(await readFile(turn, 'utf8'));
+    const { baseInstructions, prompt } = call;
+    assert.equal(Object.hasOwn(call, 'effort'), false);
     assert.match(baseInstructions, /policy_context_read/);
     assert.ok(!prompt.includes('읽던 위치를 유지한다') && !prompt.includes('keepPosition'), 'context is metadata-only in the prompt');
     assert.doesNotMatch(prompt, /Bearer|[a-f0-9]{64}/);
@@ -737,7 +743,7 @@ test('registered HTML edits target exact elements without requiring spacing toke
     assert.equal(staged.status, 200, await staged.clone().text());
     const inProgress = await staged.json();
     assert.deepEqual(inProgress.screens.target.screenEdit.preview, { styles: { width: '120px' }, text: '회사 로그인' });
-    const fields = { ...editor, intent: 'design', dialogueId: 'b'.repeat(32), model: 'fixture-model',
+    const fields = { ...editor, intent: 'design', dialogueId: 'b'.repeat(32), model: 'fixture-model', effort: 'low',
       screenSelection: button, htmlContext: context, revision: inProgress.revision, text: '로그인 버튼 크기 더 크게 변경' };
     const wrongArea = await send('dialogue', { ...fields,
       screenSelection: { ...button, anchor: { ...button.anchor, cssPath: '#hero' } } });
@@ -750,7 +756,8 @@ test('registered HTML edits target exact elements without requiring spacing toke
     const preview = await send('dialogue', fields);
     assert.equal(preview.status, 200, await preview.clone().text());
     const first = await preview.json();
-    const { baseInstructions, prompt } = JSON.parse(await readFile(join(directory, 'codex-last-turn.json'), 'utf8'));
+    const { baseInstructions, prompt, effort } = JSON.parse(await readFile(join(directory, 'codex-last-turn.json'), 'utf8'));
+    assert.equal(effort, 'low');
     assert.ok(baseInstructions.includes(frontendSkill));
     const input = JSON.parse(prompt.split('\n').at(-1));
     assert.equal(input.screenTokens['--control-lg'], '48px');
@@ -813,13 +820,23 @@ test('AI screens require a project catalog and one exact confirmation for an edi
     assert.equal(workspace.screenAuthoring, true);
     const listing = async () => (await (await fetch(origin + '/api/agent-review')).json()).screens;
     const before = await listing();
-    const request = { intent: 'chat', model: 'fixture-model', text: '새 화면 만들기' };
+    const { models } = await (await fetch(origin + '/api/models')).json();
+    assert.deepEqual(models.map(({ id, reasoningEfforts, defaultReasoningEffort }) => ({ id, reasoningEfforts, defaultReasoningEffort })), [
+      { id: 'fixture-model', reasoningEfforts: ['low', 'high'], defaultReasoningEffort: 'low' },
+      { id: 'fixture-basic', reasoningEfforts: [], defaultReasoningEffort: null },
+    ]);
+    const request = { intent: 'chat', model: 'fixture-model', effort: 'high', text: '새 화면 만들기' };
+    const wrongModel = await send('dialogue', { ...request, model: 'fixture-basic' });
+    assert.equal(wrongModel.status, 400);
+    assert.match((await wrongModel.json()).error, /추론 강도/);
+    await assert.rejects(readFile(join(directory, 'codex-last-turn.json'), 'utf8'), { code: 'ENOENT' });
     const invalid = await send('dialogue', { ...request, text: '등록되지 않은 토큰을 써 주세요.' });
     assert.equal(invalid.status, 422);
     assert.deepEqual((await getWorkspace()).state, workspace.state);
     const reply = await send('dialogue', request);
     assert.equal(reply.status, 200);
-    const { baseInstructions, prompt } = JSON.parse(await readFile(join(directory, 'codex-last-turn.json'), 'utf8'));
+    const { baseInstructions, prompt, effort } = JSON.parse(await readFile(join(directory, 'codex-last-turn.json'), 'utf8'));
+    assert.equal(effort, 'high');
     assert.ok(baseInstructions.includes(frontendSkill));
     const { screenAuthoring } = JSON.parse(prompt.split('\n').find(line => line.startsWith('{')));
     assert.deepEqual(screenAuthoring.colors.accent, { token: '--accent', value: '#123' });
@@ -1104,7 +1121,7 @@ test('등록한 시안은 현재 초안의 정확한 지문과 화면이 같을 
 });
 
 test('project policy conversations can start without a screen and bind the screen, prototype and verification to exact versions', { timeout: 20000 }, async () => {
-  await withServer(async ({ send, origin, getWorkspace }) => {
+  await withServer(async ({ send, origin, getWorkspace, state: directory }) => {
     const post = async (path, body, status = 200) => {
       const response = await send(path, { revision: (await getWorkspace()).state.revision, ...body });
       assert.equal(response.status, status, path + ' ' + JSON.stringify(body) + await response.clone().text());
@@ -1123,7 +1140,8 @@ test('project policy conversations can start without a screen and bind the scree
     assert.equal(consulted.conversations[conversationId].history.at(-1).role, 'assistant');
     assert.deepEqual(consulted.screens, quiet);
 
-    const drafted = conversation(await flow('draft-policy', { text: '이름 필수 규칙으로 정책을 작성해 주세요.' })).workflowPolicy;
+    const drafted = conversation(await flow('draft-policy', { text: '이름 필수 규칙으로 정책을 작성해 주세요.', effort: 'high' })).workflowPolicy;
+    assert.equal(JSON.parse(await readFile(join(directory, 'codex-last-turn.json'), 'utf8')).effort, 'high');
     assert.equal((drafted.source.match(/시나리오:/g) ?? []).length, 2);
     assert.equal(drafted.digest, hash(drafted.source));
     assert.deepEqual((await getWorkspace()).state.screens, quiet);
