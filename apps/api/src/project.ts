@@ -2046,27 +2046,30 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         // Context dialogue: policy text and registered sources are read through the scoped MCP, not pre-injected.
         const currentBase = () => { try { return base && basePolicy(base.id, frame, screenWork(frame.id)); } catch { return undefined; } };
         const contextRoot = process.env.POLICY_CANVAS_IMPLEMENTATION_ROOT;
-        const scope = await (async () => {
+        const { scope, workspacePolicyIndexed } = await (async () => {
           const sources = new Map<string, ContextSource>();
           const approved = currentApproval(work, frame.id);
-          const ids = [base?.id, ...frame.policyIds, ...refs.flatMap(item => item.policyIds), ...(work.links?.map(link => link.id) ?? []),
-            ...(approved ? ['workspace:approved'] : [])];
+          const workspacePolicyId = 'workspace:approved';
+          const ids = [base?.id, approved ? workspacePolicyId : undefined, ...frame.policyIds,
+            ...refs.flatMap(item => item.policyIds), ...(work.links?.map(link => link.id) ?? [])];
           for (const policyId of ids) {
             if (typeof policyId !== 'string' || sources.has(policyId)) continue;
-            const read = policyId === 'workspace:approved' || policyId === base?.id
+            const isWorkspacePolicy = policyId === workspacePolicyId;
+            const read = isWorkspacePolicy || policyId === base?.id
               ? () => { try { const item = basePolicy(policyId, frame, screenWork(frame.id));
                 return item && { version: item.digest, text: item.markdown }; } catch { return undefined; } }
               : () => { const item = policies.get(policyId); return item && { version: item.digest, text: item.markdown }; };
             const linked = work.links?.find(policy => policy.id === policyId) ?? policies.get(policyId);
-            const title = policyId === 'workspace:approved' ? currentBase()?.title ?? work.draft?.title ?? '승인된 정책'
+            const title = isWorkspacePolicy ? (work.approved ? work.draft : work.active?.draft)?.title
               : linked?.title ?? base?.title;
             if (title && read()) sources.set(policyId, {
-              title, status: policyId === 'workspace:approved' || linked?.status === '승인 정책' ? 'approved' : 'registered',
-              base: policyId === base?.id, current: read,
+              title, status: isWorkspacePolicy || linked?.status === '승인 정책' ? 'approved' : 'registered',
+              base: policyId === base?.id, prioritizePolicy: isWorkspacePolicy || policyId === base?.id, current: read,
             });
           }
           const cards = await contextCards([...sources.values()], contextRoot, id);
-          return cards.length ? createContextScope(cards) : undefined;
+          return { scope: cards.length ? createContextScope(cards) : undefined,
+            workspacePolicyIndexed: Boolean(approved && sources.has(workspacePolicyId)) };
         })();
         const catalog = catalogContext(frame, refs);
         const context = scope
@@ -2080,7 +2083,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         let collaboration;
         try {
           const catalog = designCatalog;
-          const prompt = buildPrompt(history, intent, scope && currentApproval(work, frame.id) ? undefined : work.draft, frame, documentOnly, catalog ? { ...context,
+          const prompt = buildPrompt(history, intent, workspacePolicyIndexed ? undefined : work.draft, frame, documentOnly, catalog ? { ...context,
             screenAuthoring: { ...screenAuthoringContext(catalog), guidance: designSource.slice(0, 8000) },
             currentScreenPreview: chat.screenProposal?.catalog === catalog.digest &&
               chat.screenProposal.build === project?.artifact
@@ -2096,16 +2099,16 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
           grant?.close();
         }
         const { result, documents } = collaboration;
-        const sources = await scope?.citations(result?.evidenceIds) ?? [];
         // A modification requires a read of the selected policy and its current version at save time.
         const staleBase = Boolean(propose && base && result?.proposal && (!scope?.baseRead() || currentBase()?.digest !== base.digest));
+        const sources = staleBase ? [] : await scope?.citations(result?.evidenceIds) ?? [];
         const proposal = staleBase ? null : result?.proposal;
         const reply = staleBase ? '선택한 기존 정책의 현재 내용을 확인하지 못해 수정안을 저장하지 않았습니다. 정책을 다시 확인한 뒤 다시 요청해 주세요.'
           : typeof result?.reply === 'string' ? result.reply.trim() : '';
         if ((!reply && !proposal) || reply.length > 8000) reject('정책 답변 형식을 확인해 주세요.');
         const recommendation = result?.recommendedPolicyId;
-        const recommendedPolicyId = typeof recommendation === 'string' && policies.has(recommendation) ? recommendation : null;
-        const followUp = normalizeFollowUp(result?.followUp);
+        const recommendedPolicyId = !staleBase && typeof recommendation === 'string' && policies.has(recommendation) ? recommendation : null;
+        const followUp = staleBase ? undefined : normalizeFollowUp(result?.followUp);
         const updatedAt = new Date().toISOString();
         const answer: Message = { ...(followUp ? { followUp } : {}), ...(sources.length ? { sources } : {}), role: 'assistant', text: reply || '검토할 정책 초안을 작성했습니다.', model: body.model, recommendedPolicyId, createdAt: updatedAt,
           draftReady: !staleBase && result?.readyToDraft === true && !(propose && proposal) };

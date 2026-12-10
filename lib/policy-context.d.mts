@@ -9,6 +9,7 @@ export interface ContextScope {
 export interface ContextSource {
   title: string;
   base?: boolean;
+  prioritizePolicy?: boolean;
   status?: string;
   current(): { version: string; text: string } | undefined;
 }

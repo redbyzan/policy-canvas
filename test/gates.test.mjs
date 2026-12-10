@@ -598,8 +598,9 @@ if (process.argv[2] === '--version') {
       const record = { toolNames: [], unauthorized: (await rpc({}, 'tools/list', {})).status,
         get: (await rpc(own.http_headers, '', {}, 'GET')).status };
       const cards = (await call('policy_context_list', {}));
-      record.cards = cards.map(({ kind, selectedBase }) => ({ kind, selectedBase }));
-      const read = prompt.slice(prompt.lastIndexOf('"role":"user"')).includes('읽지 않고') ? [] : cards.slice(0, 5);
+      record.cards = cards.map(({ kind, label, selectedBase }) => ({ kind, label, selectedBase }));
+      const unreadBase = prompt.slice(prompt.lastIndexOf('"role":"user"')).includes('읽지 않고');
+      const read = unreadBase ? cards.filter(card => card.kind === 'code') : cards.slice(0, 5);
       const ids = [];
       if (read.length) {
         write({ method: 'item/started', params: { threadId: 'fixture-thread', item: { type: 'mcpToolCall', server: own.name, tool: 'policy_context_read' } } });
@@ -615,7 +616,8 @@ if (process.argv[2] === '--version') {
       const proposal = prompt.includes('"intent":"propose"')
         ? { title: '읽기 위치 수정', scenario: '읽던 위치를 유지한다', given: '대화가 열려 있다', when: '새 답변이 도착한다', then: '읽던 위치를 유지한다' } : null;
       write({ method: 'turn/completed', params: { threadId: 'fixture-thread', turn: { status: 'completed', items: [{ type: 'agentMessage',
-        text: JSON.stringify({ reply: '근거를 확인했습니다.', followUp: null, readyToDraft: false, recommendedPolicyId: null,
+        text: JSON.stringify({ reply: '근거를 확인했습니다.', followUp: unreadBase ? '수정안을 다시 이어갈까요?' : null,
+          readyToDraft: false, recommendedPolicyId: unreadBase ? 'chat-scroll' : null,
           proposal, evidenceIds: [...ids, 'f'.repeat(18)] }) }] } } });
       // After the dialogue ends the same bearer must no longer open the context.
       setTimeout(async () => writeFileSync(lastTurn + '.after', String((await rpc(own.http_headers, 'tools/list', {})).status)), 120);
@@ -710,12 +712,47 @@ test('policy dialogue reads scoped context through the MCP and cites only what w
     assert.equal(unread.status, 200, await unread.clone().text());
     const unreadState = await unread.json();
     assert.equal(unreadState.screens.reference.draft, undefined);
-    assert.match(unreadState.screens.reference.history.at(-1).text, /저장하지 않았습니다/);
+    const notice = unreadState.screens.reference.history.at(-1);
+    assert.match(notice.text, /저장하지 않았습니다/);
+    assert.equal(notice.sources, undefined);
+    assert.equal(notice.followUp, undefined);
+    assert.equal(notice.recommendedPolicyId, null);
     const read = await send('dialogue', { intent: 'propose', model: 'fixture-model', frameId: 'reference', basePolicyId: 'chat-scroll', text: '위치 유지 수정', revision: unreadState.revision });
     assert.equal(read.status, 200, await read.clone().text());
     const saved = await read.json();
     assert.ok(saved.screens.reference.draft, JSON.stringify(saved.screens.reference.history.at(-1)));
   }, { configure: configureContext, policyMarkdown: '```gherkin\n' + featureSource + '```' });
+});
+
+test('selected base and current approval remain discoverable when linked scenarios fill the context index', { timeout: 15000 }, async () => {
+  const policyMarkdown = 'Feature: 긴 연결 정책\n' + Array.from({ length: 45 }, (_, index) =>
+    '  Scenario: 참조 규칙 ' + index + '\n    Given 읽던 위치가 있다\n').join('');
+  await withServer(async ({ send, state }) => {
+    const frameId = 'reference';
+    const input = { title: '현재 화면 승인 정책', scenario: '마지막 읽기 위치를 유지한다', sample: '합성 질문',
+      given: '대화에서 이전 내용을 읽고 있다', when: '새 응답이 도착한다', then: '이전에 읽던 위치를 유지한다' };
+    const draft = await send('draft', { frameId, input });
+    assert.equal(draft.status, 200, await draft.clone().text());
+    const saved = await draft.json();
+    const digest = saved.screens[frameId].draft.digest;
+    const reviewed = await send('inspect-draft', { frameId, digest, revision: saved.revision });
+    assert.equal(reviewed.status, 200, await reviewed.clone().text());
+    const { inspection } = await reviewed.json();
+    const approval = await send('approve', { frameId, digest, inspection, revision: saved.revision });
+    assert.equal(approval.status, 200, await approval.clone().text());
+    const approved = await approval.json();
+    const dialogue = await send('dialogue', { frameId, revision: approved.revision, intent: 'chat',
+      model: 'fixture-model', basePolicyId: 'chat-scroll', text: '이 화면의 승인 정책을 알려 주세요.' });
+    assert.equal(dialogue.status, 200, await dialogue.clone().text());
+    const { cards } = JSON.parse(await readFile(join(state, 'codex-last-turn.json.context'), 'utf8'));
+    assert.equal(cards.length, 40);
+    assert.deepEqual(cards.slice(0, 2), [
+      { kind: 'policy', label: '채팅 읽기 위치', selectedBase: true },
+      { kind: 'policy', label: input.title },
+    ]);
+    const { screens } = await dialogue.json();
+    assert.ok(screens[frameId].history.at(-1).sources.some(source => source.kind === 'policy' && source.label === input.title));
+  }, { configure: configureCodexFixture, policyMarkdown: '```gherkin\n' + policyMarkdown + '```' });
 });
 
 test('registered HTML edits target exact elements without requiring spacing tokens', { timeout: 15000 }, async () => {

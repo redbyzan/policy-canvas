@@ -342,7 +342,7 @@ Canvas AI는 작업 화면에 연결된 정책과 시나리오를 **답변 근�
 
 - 서버가 루프백 주소에 바인딩된 단일 사용자 시범입니다. 저장은 Mac의 `.local/state/`에서 이루어집니다. 분리 검수에는 `POLICY_CANVAS_STATE`와 `POLICY_CANVAS_PORT`를 지정합니다.
 - 정책 저장소와 모델 실행기는 이 Mac에 있습니다. 협업 계정, Windows 커넥터, Claude 연결과 다중 시나리오는 후속 구현 범위입니다.
-- 모델 호출은 Mac Codex App Server의 기존 로그인으로 실행합니다. 토큰이나 로그인 파일을 가져오지 않고 계정 종류만 확인합니다. 대화는 격리 권한 프로필과 MCP 비활성화 상태를 확인한 뒤 보내고, 프레임은 합성 계정을 사용합니다.
+- 모델 호출은 Mac Codex App Server의 기존 로그인으로 실행합니다. 토큰이나 로그인 파일을 가져오지 않고 계정 종류만 확인합니다. 대화는 격리 권한 프로필과 해당 요청에 허용된 MCP 도구를 확인한 뒤 보내고, 프레임은 합성 계정을 사용합니다.
 - 연결된 채팅 제품의 스타일, 폰트, A2UI 렌더러는 해당 프로젝트 빌드에서 가져옵니다. 이 웹 제품의 로컬 검수 결과는 네이티브 배포판의 사용자 인수 검수와 구분합니다.
 - 이음오피스 공개 소스의 [실행 파일 탐색](https://github.com/pblsketch/ieumoffice/blob/be72c3a344ab4f870dd7955a51890d77b517fbc7/packages/ai-provider/src/subscription/locate.ts#L725-L822)과 [Codex 연결](https://github.com/pblsketch/ieumoffice/blob/be72c3a344ab4f870dd7955a51890d77b517fbc7/packages/ai-provider/src/codex-app-server.ts)을 참고했습니다. 프로토콜은 [Codex App Server 문서](https://learn.chatgpt.com/docs/app-server)를 따릅니다.
 

@@ -52,6 +52,7 @@ test('context MCP requires the live turn bearer, is stateless and read-only', as
     const { result } = await (await post(grant.headers, { method: 'tools/list' })).json();
     assert.deepEqual(result.tools.map(tool => tool.name), contextTools);
     assert.ok(result.tools.every(tool => tool.annotations.readOnlyHint && tool.annotations.destructiveHint === false));
+    assert.equal(result.tools[1].annotations.idempotentHint, false);
     const { id } = scope.index()[0];
     const read = await (await post(grant.headers, { method: 'tools/call', params: { name: 'policy_context_read', arguments: { id } } })).json();
     assert.match(read.result.content[0].text, /본문/);
