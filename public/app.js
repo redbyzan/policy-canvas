@@ -2,7 +2,7 @@ import { isSuggestionKey, isVirtualSpace, suggestedComposerText, supportsSpaceAc
 import { attachmentAccept, attachmentBytes, attachmentFormat, attachmentLimit } from './attachment-rules.mjs';
 import { reviewPrototypeUrl } from './review-prototype.mjs';
 import { bridgeReviewLimit, bridgeReviewTarget, parseBridgeReview } from './review-bridge-import.mjs';
-import { designBaselineValue, designPropertyLabel, htmlAreaProposalPatch, isHtmlAreaPatch, isScreenEditValue, matchesDesignArea } from './composer-edit.mjs';
+import { areaTranslateParts, designBaselineValue, designPropertyLabel, htmlAreaProposalPatch, isHtmlAreaPatch, isScreenEditValue, matchesDesignArea } from './composer-edit.mjs';
 import { renderPolicyDocument } from './policy-document.js';
 import { parseStateEvent, verificationCases, workflowStates } from './workflow-machine.mjs';
 
@@ -1926,11 +1926,12 @@ function renderAreaColor(name, applied, computed, tokens, originalTokens) {
   const color = ui['area-edit-' + name];
   const picker = ui['area-edit-' + name + '-token'];
   const property = picker.dataset.token;
-  const value = /^#[0-9a-f]{6}$/i.test(applied) ? applied : computed[property];
+  const measuredProperty = property === 'border-color' ? 'border-top-color' : property;
+  const value = /^#[0-9a-f]{6}$/i.test(applied) ? applied : computed[measuredProperty];
   const rgb = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(value ?? '');
   const hex = rgb ? '#' + rgb.slice(1).map(channel => Number(channel).toString(16).padStart(2, '0')).join('') : value;
   if (/^#[0-9a-f]{6}$/i.test(hex)) setEditField(color, hex);
-  const token = applied === undefined ? originalTokens?.[property] : /^var\(\s*(--[\w-]+)\s*(?:,|\))/.exec(applied)?.[1];
+  const token = applied === undefined ? originalTokens?.[measuredProperty] : /^var\(\s*(--[\w-]+)\s*(?:,|\))/.exec(applied)?.[1];
   const choices = Object.keys(tokens).filter(key => CSS.supports('color', tokens[key]) &&
     !/^(?:inherit|initial|unset|revert(?:-layer)?|currentcolor|var\()/i.test(tokens[key]));
   if (token && !choices.includes(token)) choices.unshift(token);
@@ -1966,7 +1967,7 @@ function renderManualEdit(current) {
   ui['area-edit-resize-hint'].hidden = !canResizeArea(edit);
   if (!manual) return;
 
-  const { computed = {}, size = {}, childCount = 0, directText } = edit.metrics ?? context;
+  const { computed = {}, size = {}, childCount = 0, directText, parentDisplay } = edit.metrics ?? context;
   const styles = (edit.original ? null : current)?.styles ?? {};
   const display = styles.display ?? computed.display;
   const flex = /^(inline-)?flex$/.test(display);
@@ -2011,8 +2012,15 @@ function renderManualEdit(current) {
   const background = Object.entries(styles).findLast(([name]) => name === 'background-color' || name === 'background')?.[1];
   renderAreaColor('background', background, computed, context.tokens ?? {}, originalTokens);
   renderAreaColor('foreground', styles.color, computed, context.tokens ?? {}, originalTokens);
-  for (const name of ['gap', 'padding-inline', 'padding-block', 'border-radius']) {
-    const value = computed[name];
+  const border = Object.entries(styles).findLast(([name]) => ['border-color', 'border-top-color', 'border', 'border-top'].includes(name));
+  const borderColor = border && (border[0].endsWith('color') ? border[1] :
+    border[1].match(/(?:^|\s)(var\(\s*--[\w-]+(?:\s*,[^()]*)?\s*\))$/)?.[1] ?? border[1]);
+  renderAreaColor('border-color', borderColor, computed, context.tokens ?? {}, originalTokens);
+  const borderStyle = computed['border-top-style'];
+  setEditField(ui['area-edit-border-style'], ['none', 'solid', 'dashed', 'dotted', 'double'].includes(borderStyle) ? borderStyle : '');
+  for (const name of ['gap', 'padding-inline', 'padding-block', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
+    'border-radius', 'border-width']) {
+    const value = computed[name === 'border-width' ? 'border-top-width' : name];
     const px = /^\d+(\.\d+)?px$/.test(value) ? Math.round(parseFloat(value)) : value === 'normal' ? 0 : '';
     setEditField(ui['area-edit-' + name], px);
   }
@@ -2024,7 +2032,18 @@ function renderManualEdit(current) {
     gapTokens.replaceChildren(...tokens.map(value => new Option(String(value), String(value))));
   }
 
-  ui['area-edit-position'].hidden = !['absolute', 'fixed'].includes(computed.position);
+  ui['area-edit-position'].hidden = !canResizeArea(edit);
+  ui['area-edit-pinned-position'].hidden = !['absolute', 'fixed'].includes(computed.position);
+  ui['area-edit-align-self-field'].hidden = !/^(inline-)?(flex|grid)$/.test(parentDisplay);
+  const self = computed['align-self']?.replace(/^flex-/, '');
+  setEditField(ui['area-edit-align-self'], ['start', 'center', 'end', 'stretch'].includes(self) ? self : 'auto');
+  const offset = areaTranslateParts(styles.translate ?? computed.translate);
+  for (const [index, axis] of ['x', 'y'].entries()) {
+    const input = ui['area-edit-move-' + axis];
+    const pixels = /^-?\d+(\.\d+)?px$/.test(offset[index]);
+    setEditField(input, pixels ? parseFloat(offset[index]) : '');
+    input.placeholder = pixels ? '' : offset[index];
+  }
   for (const name of ['left', 'top']) {
     setEditField(ui['area-edit-' + name], /^-?\d+(\.\d+)?px$/.test(computed[name]) ? Math.round(parseFloat(computed[name])) : '');
   }
@@ -2090,7 +2109,7 @@ function finishAreaInput(field) {
   if (screenEditing?.activeInput === field) screenEditing.activeInput = undefined;
 }
 
-function changeAreaSize(values, input) {
+function changeAreaGeometry(values, input) {
   const edit = screenEditing;
   const display = edit?.metrics?.computed.display ?? edit?.selection?.htmlContext?.computed.display;
   changeAreaPreview(display === 'inline' ? { display: 'inline-block', ...values } : values, undefined, input);
@@ -2100,9 +2119,20 @@ function previewAreaInput(field) {
   if (field === ui['area-edit-text']) return changeAreaPreview({}, field.value, field);
   if (field.type === 'color') return changeAreaPreview({ [field.dataset.style]: field.value }, undefined, field);
   const property = field.dataset.length ?? field.dataset.size;
-  if (!property || field.value === '' || !field.validity.valid) return;
+  const axis = field.dataset.translateAxis;
+  if ((!property && axis === undefined) || field.value === '' || !field.validity.valid) return;
+  const computed = screenEditing?.metrics?.computed ?? screenEditing?.selection?.htmlContext?.computed;
+  if (axis !== undefined) {
+    const values = areaTranslateParts(areaPatch()?.styles?.translate ?? computed?.translate);
+    values[Number(axis)] = field.valueAsNumber + 'px';
+    changeAreaGeometry({ translate: values.join(' ') }, field);
+    return;
+  }
   const values = { [property]: editStyleValue(property, field.valueAsNumber) };
-  if (field.dataset.size) changeAreaSize(values, field);
+  if (property === 'border-width' && field.valueAsNumber > 0 && ['none', 'hidden'].includes(computed?.['border-top-style'])) {
+    values['border-style'] = 'solid';
+  }
+  if (field.dataset.size) changeAreaGeometry(values, field);
   else changeAreaPreview(values, undefined, field);
 }
 
@@ -2115,13 +2145,20 @@ ui['area-edit-fields'].addEventListener('change', event => {
     return;
   }
   if (field === ui['area-edit-wrap']) return changeAreaPreview({ 'flex-wrap': field.checked ? 'wrap' : 'nowrap' });
+  if (field === ui['area-edit-border-style'] && field.value) {
+    const values = { 'border-style': field.value };
+    const width = areaPatch()?.styles?.['border-width'];
+    const current = screenEditing?.metrics?.computed ?? screenEditing?.selection?.htmlContext?.computed;
+    if (field.value !== 'none' && current?.['border-top-width'] === '0px' && (!width || width === '0px')) values['border-width'] = '1px';
+    return changeAreaPreview(values);
+  }
   if (field.dataset.style && field.value) return changeAreaPreview({ [field.dataset.style]: field.value });
   if (field.dataset.token && field.value) return changeAreaPreview({ [field.dataset.token]: 'var(' + field.value + ')' });
   if (field.dataset.axis) {
     const property = field.dataset.axis;
     const px = ui['area-edit-' + property + '-px'].valueAsNumber || 1;
     const value = field.value === 'fixed' ? editStyleValue(property, px) : field.value;
-    if (value) changeAreaSize({ [property]: value });
+    if (value) changeAreaGeometry({ [property]: value });
   }
 });
 ui['area-edit-direction'].addEventListener('click', event => {
@@ -4608,7 +4645,13 @@ addEventListener('message', event => {
     case 'board:edit-resize':
       if (screenEditing?.editor.designRevision === item.designRevision && screenEditing.resizable &&
           [item.width, item.height].every(value => Number.isInteger(value) && value >= 1 && value <= 4096)) {
-        changeAreaSize({ width: item.width + 'px', height: item.height + 'px' });
+        changeAreaGeometry({ width: item.width + 'px', height: item.height + 'px' });
+      }
+      break;
+    case 'board:edit-move':
+      if (screenEditing?.editor.designRevision === item.designRevision && screenEditing.resizable &&
+          typeof item.translate === 'string' && CSS.supports('translate', item.translate)) {
+        changeAreaGeometry({ translate: item.translate });
       }
       break;
     case 'board:edit-metrics':

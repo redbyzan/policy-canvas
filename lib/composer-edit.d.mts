@@ -33,3 +33,4 @@ export function composerEditSchema(rule: DesignEditRule): object;
 export function cssDesignTokens(css: string): Map<string, string | null>;
 export function usesDeclaredCssTokens(styles: Record<string, string>, tokens: Map<string, string | null>): boolean;
 export function pixelTokens(css: string): Map<string, number | null>;
+export function areaTranslateParts(value?: string): string[];

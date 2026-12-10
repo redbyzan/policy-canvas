@@ -731,6 +731,8 @@
         notify('board:edit-selected', { frameId: preview.frameId, designRevision: preview.designRevision, component: event.data.component });
       } else if (preview.editing && event.data?.type === 'policy-canvas:edit-resize') {
         notify('board:edit-resize', { designRevision: preview.designRevision, width: event.data.width, height: event.data.height });
+      } else if (preview.editing && event.data?.type === 'policy-canvas:edit-move') {
+        notify('board:edit-move', { designRevision: preview.designRevision, translate: event.data.translate });
       } else if (preview.editing && event.data?.type === 'policy-canvas:edit-metrics') {
         notify('board:edit-metrics', { designRevision: preview.designRevision, component: event.data.component, metrics: event.data.metrics });
       } else if (preview.editing && event.data?.type === 'policy-canvas:edit-unavailable') {

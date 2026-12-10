@@ -427,6 +427,26 @@
               </div>
               <p class="screen-notes" id="area-edit-resize-hint" hidden>선택 테두리의 모서리를 끌어서 크기를 바꿀 수도 있습니다.</p>
             </section>
+            <details id="area-edit-position" class="area-edit-block" hidden>
+              <summary>위치</summary>
+              <div class="area-edit-appearance">
+                <div class="area-edit-pair">
+                  <label>가로 이동 <span class="area-edit-number"><input type="number" id="area-edit-move-x" min="-4096" max="4096" step="any" data-translate-axis="0"><span>px</span></span></label>
+                  <label>세로 이동 <span class="area-edit-number"><input type="number" id="area-edit-move-y" min="-4096" max="4096" step="any" data-translate-axis="1"><span>px</span></span></label>
+                </div>
+                <p class="screen-notes">선택 테두리의 왼쪽 위 손잡이를 끌어서 이동할 수 있습니다.</p>
+                <label id="area-edit-align-self-field" hidden>상위 영역 안에서 정렬
+                  <select id="area-edit-align-self" data-style="align-self">
+                    <option value="auto">상위 영역 설정 따르기</option><option value="start">시작</option>
+                    <option value="center">가운데</option><option value="end">끝</option><option value="stretch">채우기</option>
+                  </select>
+                </label>
+                <div id="area-edit-pinned-position" class="area-edit-pair" hidden>
+                  <label>왼쪽에서 <span class="area-edit-number"><input type="number" id="area-edit-left" min="-4096" max="4096" data-length="left"><span>px</span></span></label>
+                  <label>위에서 <span class="area-edit-number"><input type="number" id="area-edit-top" min="-4096" max="4096" data-length="top"><span>px</span></span></label>
+                </div>
+              </div>
+            </details>
             <details id="area-edit-appearance" class="area-edit-block">
               <summary>모양과 여백</summary>
               <div class="area-edit-appearance">
@@ -448,6 +468,36 @@
                 <div class="area-edit-pair">
                   <label>좌우 안쪽 여백 <span class="area-edit-number"><input id="area-edit-padding-inline" type="number" min="0" max="4096" data-length="padding-inline" list="area-edit-gaps"><span>px</span></span></label>
                   <label>위아래 안쪽 여백 <span class="area-edit-number"><input id="area-edit-padding-block" type="number" min="0" max="4096" data-length="padding-block" list="area-edit-gaps"><span>px</span></span></label>
+                </div>
+                <details class="area-edit-more">
+                  <summary>네 방향 여백 따로 설정</summary>
+                  <div class="area-edit-pair">
+                    <label>위 <span class="area-edit-number"><input id="area-edit-padding-top" type="number" min="0" max="4096" data-length="padding-top" list="area-edit-gaps"><span>px</span></span></label>
+                    <label>아래 <span class="area-edit-number"><input id="area-edit-padding-bottom" type="number" min="0" max="4096" data-length="padding-bottom" list="area-edit-gaps"><span>px</span></span></label>
+                    <label>왼쪽 <span class="area-edit-number"><input id="area-edit-padding-left" type="number" min="0" max="4096" data-length="padding-left" list="area-edit-gaps"><span>px</span></span></label>
+                    <label>오른쪽 <span class="area-edit-number"><input id="area-edit-padding-right" type="number" min="0" max="4096" data-length="padding-right" list="area-edit-gaps"><span>px</span></span></label>
+                  </div>
+                </details>
+              </div>
+            </details>
+            <details id="area-edit-border" class="area-edit-block">
+              <summary>테두리</summary>
+              <div class="area-edit-appearance">
+                <div class="area-edit-pair">
+                  <label>선 모양
+                    <select id="area-edit-border-style" data-border-style>
+                      <option value="">현재 설정</option><option value="none">없음</option><option value="solid">실선</option>
+                      <option value="dashed">파선</option><option value="dotted">점선</option><option value="double">이중선</option>
+                    </select>
+                  </label>
+                  <label>굵기 <span class="area-edit-number"><input id="area-edit-border-width" type="number" min="0" max="128" data-length="border-width"><span>px</span></span></label>
+                </div>
+                <div>
+                  <label for="area-edit-border-color">테두리 색상</label>
+                  <div class="area-edit-color">
+                    <input id="area-edit-border-color" type="color" data-style="border-color">
+                    <select id="area-edit-border-color-token" aria-label="테두리 색상 디자인 토큰" data-token="border-color"></select>
+                  </div>
                 </div>
               </div>
             </details>
@@ -476,13 +526,6 @@
               </div>
               <p id="area-edit-layout-hint" class="screen-notes">문구나 크기가 바뀌면 주변 요소도 함께 옮겨집니다.</p>
             </section>
-            <details id="area-edit-position" class="area-edit-block" hidden>
-              <summary>배치 위치</summary>
-              <div class="area-edit-pair">
-                <label>왼쪽에서 <span class="area-edit-number"><input type="number" id="area-edit-left" min="-4096" max="4096" data-length="left"><span>px</span></span></label>
-                <label>위에서 <span class="area-edit-number"><input type="number" id="area-edit-top" min="-4096" max="4096" data-length="top"><span>px</span></span></label>
-              </div>
-            </details>
           </fieldset>
           <datalist id="area-edit-gaps"></datalist>
         </div>
