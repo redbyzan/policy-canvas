@@ -3,10 +3,10 @@
 ## Register editable HTML
 
 1. Find the project's design system and use its actual components, variants, typography, layout, and design tokens. Reuse the product's renderer where available. Build runnable HTML for the exact screen and state using local or synthetic data. Ask for the design source if the project does not identify it.
-2. Add `frames[].html` to the onboarding manifest for the screen's stable ID and source revision. Bundle CSS, scripts, and supporting assets into the HTML so the frame can run offline. Provide the screen's approved spacing tokens in `html.spacing`. Use optional `html.regions` to override the default section edit with a specific property, baseline, and tokens for a unique DOM ID.
-3. Open the registered HTML screen in Canvas and choose **섹션 수정**. Select a section, submit a supported change using a project token, and compare the changed section with the original in the same frame. Verify that the change applies only to the selected section. Record the screen link, HTML source and revision, and the edit you verified.
+2. Add `frames[].html` to the onboarding manifest for the screen's stable ID and source revision. Bundle CSS, scripts, and supporting assets into the HTML so the frame can run offline. Include the project's design tokens in the HTML styles.
+3. Open the registered HTML screen in Canvas and choose **영역 수정**. Select the element or use **상위 영역 선택** for its container. Submit a visual or text edit and compare the preview with the original in the same frame. Verify that the change applies to the intended element and follows the project's design system. Record the screen link, HTML source and revision, and the edit you verified.
 
-An `html` entry takes the repository-relative UTF-8 file, its SHA-256, and approved spacing tokens from `spacing` or the existing region rules. Include the pixel-valued tokens in the HTML's inline styles. Canvas reads the selected section's original block padding for the default edit. Region overrides can declare `margin-block-end`, `padding-inline`, `padding-block`, `padding-block-start`, `gap`, or `border-radius`. An override baseline is a listed token or the number `0`. Captures are optional. For a frame without a capture, `html.width` and `html.height` specify the viewport (default 1200 × 800).
+An `html` entry takes the repository-relative UTF-8 file and its SHA-256. Existing `spacing` and `regions` metadata remain supported. Region rules can declare `margin-block-end`, `padding-inline`, `padding-block`, `padding-block-start`, `gap`, or `border-radius` for a unique DOM ID. A rule's baseline is a listed pixel-valued token or the number `0`. Captures are optional. For a frame without a capture, `html.width` and `html.height` specify the viewport (default 1200 × 800).
 
 Use the built-in section picker for these HTML uploads. Existing `layout` builds can still use their configured HTML Review Bridge. A standalone `reviewPrototypes` entry supplies a separate-tab review. If the target instance cannot attach or edit the HTML, report the missing capability and mark the screen registration incomplete.
 
@@ -30,7 +30,7 @@ Connect a trusted `screenCatalog` JSON file to the selected design system in `pr
 }
 ```
 
-In the project's AI chat, use **새 화면** or request a new screen in the conversation. Specify its purpose and the required sections. If the user requests a policy, show the pending Gherkin with the preview. Let the user confirm **캔버스에 등록**, then follow the registration link and verify that the embedded HTML supports **섹션 수정**. The registration stores its own HTML artifact and leaves policy approval to the existing Gherkin review flow.
+In the project's AI chat, use **새 화면** or request a new screen in the conversation. Specify its purpose and the required sections. If the user requests a policy, show the pending Gherkin with the preview. Let the user confirm **캔버스에 등록**, then follow the registration link and verify that the embedded HTML supports **영역 수정**. The registration stores its own HTML artifact and leaves policy approval to the existing Gherkin review flow.
 
 ## Import board evidence
 
