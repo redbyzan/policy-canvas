@@ -229,6 +229,11 @@ Then('캔버스 왼쪽 하단의 미니맵에 전체 프레임 배치를 표시�
   assert.ok(Math.abs(duringDrag.indicator.x - zoomedOutMap.indicator.x - 16) < 1);
   assert.ok(Math.abs(duringDrag.indicator.y - zoomedOutMap.indicator.y - 10) < 1);
   assert.deepEqual(await measure(world), dragged);
+  await handle.press('ArrowLeft');
+  const nudged = await measure(world);
+  assert.equal(nudged.scale, dragged.scale);
+  assert.equal(nudged.top, dragged.top);
+  assert.ok(Math.abs(nudged.left - dragged.left - 48) < 0.5);
 });
 
 When('Mac에서는 Command, Windows에서는 Ctrl을 누른 채 사용자가 위 또는 아래로 스크롤한다', async function () {

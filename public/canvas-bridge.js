@@ -299,6 +299,7 @@
 
     const arrowMovement = { ArrowLeft: [-48, 0], ArrowRight: [48, 0], ArrowUp: [0, -48], ArrowDown: [0, 48] };
     visible.addEventListener('keydown', event => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       const delta = Object.hasOwn(arrowMovement, event.key) && arrowMovement[event.key];
       if (!delta) return;
       event.preventDefault();
@@ -637,7 +638,7 @@
     if (layout.hasAttribute('data-screens-open') && !navigationPane.contains(event.target)) setNavigation(false);
   });
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && layout.hasAttribute('data-screens-open')) {
+    if (event.key === 'Escape' && !event.isComposing && layout.hasAttribute('data-screens-open')) {
       event.preventDefault();
       setNavigation(false, true);
     }

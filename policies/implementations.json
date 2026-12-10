@@ -267,8 +267,14 @@
           {
             "path": "public/canvas-bridge.js",
             "anchor": "function mountMinimap() {",
-            "lines": 99,
-            "description": "프레임 배치와 현재 영역을 표시하고 드래그와 방향키로 캔버스 이동"
+            "lines": 60,
+            "description": "프레임 배치와 현재 영역을 같은 비율로 표시"
+          },
+          {
+            "path": "public/canvas-bridge.js",
+            "anchor": "visible.addEventListener('pointerdown', event => {",
+            "lines": 33,
+            "description": "미니맵 드래그와 방향키를 캔버스 이동에 연결"
           },
           {
             "path": "public/canvas-bridge.css",

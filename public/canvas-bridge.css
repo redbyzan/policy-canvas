@@ -80,6 +80,10 @@ body.policy-canvas {
   border: 2px solid var(--accent-hover); background: color-mix(in srgb, var(--accent) 13%, transparent);
   cursor: grab; pointer-events: auto; touch-action: none;
 }
+.canvas-minimap-visible::before { content: ""; position: absolute; inset: -4px; }
+@media (pointer: coarse) {
+  .canvas-minimap-visible::before { inset: -10px; }
+}
 .canvas-minimap-visible[data-dragging] { cursor: grabbing; }
 .canvas-minimap-visible:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: -4px; }
 [data-compact-canvas] .canvas-minimap { bottom: 68px; }

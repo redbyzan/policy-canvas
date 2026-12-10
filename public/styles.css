@@ -931,7 +931,9 @@ button.attachment-open:hover { background: var(--tint); }
   padding: .15em .35em; border-radius: 4px; background: var(--surface); font-size: .9em;
 }
 .policy-document-markdown pre code { padding: 0; background: transparent; }
-.policy-document-markdown img { max-width: 100%; height: auto; }
+.policy-document-table .policy-document-align-left { text-align: left; }
+.policy-document-table .policy-document-align-center { text-align: center; }
+.policy-document-table .policy-document-align-right { text-align: right; }
 .policy-document-embedded { display: grid; gap: 8px; }
 .policy-document-embedded > .policy-document-section { padding-inline-start: 11px; border-inline-start: 2px solid var(--line); }
 @media (max-width: 600px) {
