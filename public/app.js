@@ -745,13 +745,17 @@ function reviewCanvasChange(path, payload, afterSave, sourceError, prepare) {
       pendingScreenChange = { path, payload, version, afterSave };
       ui['screen-change-title'].textContent = changeActions[change.action] + ' 전 정책 검토';
       ui['screen-change-name'].textContent = title;
-      ui['screen-change-description'].textContent = change.description;
+      ui['screen-change-description'].textContent = screenChangeDescription(change);
       ui['screen-change-error'].hidden = true;
+      const elementEdit = Boolean(change.elementEdit);
+      ui['screen-change-instruction-field'].hidden = !elementEdit;
+      ui['screen-change-instruction'].value = '';
+      ui['apply-and-open-development'].hidden = !elementEdit;
       const confirm = ui['confirm-screen-change'];
       confirm.textContent = '범위 확인 후 ' + changeActions[change.action];
       confirm.classList.toggle('screen-delete-button', change.action === 'delete');
-      confirm.classList.toggle('primary', change.action !== 'delete');
-      confirm.classList.toggle('secondary', change.action === 'delete');
+      confirm.classList.toggle('primary', change.action !== 'delete' && !elementEdit);
+      confirm.classList.toggle('secondary', change.action === 'delete' || elementEdit);
       renderChangeScope(ui['screen-change-scope'], change);
       screenChangeDialog.showModal();
     } catch (error) {
@@ -770,11 +774,14 @@ ui['screen-change-form'].addEventListener('submit', event => {
   event.preventDefault();
   if (!pendingScreenChange) return;
   const { path, payload, version, afterSave } = pendingScreenChange;
+  const openOutbox = event.submitter === ui['apply-and-open-development'];
+  const instruction = ui['screen-change-instruction-field'].hidden ? undefined : ui['screen-change-instruction'].value.trim();
   withCreationFeedback(async () => {
-    const result = await request(path, { ...payload, reviewVersion: version });
+    const result = await request(path, { ...payload, reviewVersion: version, instruction });
     screenChangeDialog.close();
     await afterSave(result);
-  }, ui['screen-change-error'], ui['confirm-screen-change'], ui['cancel-screen-change']);
+    if (openOutbox) ui['open-development-outbox'].click();
+  }, ui['screen-change-error'], event.submitter ?? ui['confirm-screen-change'], ui['cancel-screen-change']);
 });
 ui['delete-screen'].addEventListener('click', () => {
   if (!frames.has(selected)) return;
@@ -3956,22 +3963,56 @@ ui['ai-approve'].addEventListener('click', () => approveDraft(dialogueTarget()))
 const developmentOutbox = ui['development-outbox'];
 const developmentStatuses = {
   draft: '전송 전', sent: '전송됨', queued: 'Codex 알림 전송', awaiting: '개발 승인 대기',
-  approved: '개발 승인', declined: '반려', stale: '새 버전 필요',
+  approved: '개발 승인', completed: '개발 완료', declined: '반려', stale: '새 버전 필요',
 };
+function screenChangeDescription(change) {
+  const edit = change.elementEdit;
+  if (!edit) return change.description;
+  if (edit.operation === 'reset') return '‘' + edit.label + '’을 원래대로 되돌립니다.';
+  if (edit.after && typeof edit.after.text === 'string' && Object.keys(edit.after.styles).length === 0 && !edit.after.childOrder) {
+    return '‘' + edit.label + '’의 문구를 ‘' + edit.after.text + '’(으)로 변경합니다.';
+  }
+  return '‘' + edit.label + '’의 수정 시안을 적용합니다.';
+}
+
+function showDevelopmentCompletion(row, completion) {
+  const panel = row.querySelector('.screen-change-outbox');
+  if (!completion || !panel || panel.querySelector('.development-completion')) return;
+  row.querySelector('.badge').textContent = developmentStatuses.completed;
+  const evidence = document.createElement('div');
+  evidence.className = 'development-completion';
+  const heading = document.createElement('h3');
+  heading.textContent = '구현 커밋';
+  const revision = document.createElement('code');
+  revision.textContent = completion.commit;
+  const files = document.createElement('ul');
+  for (const path of completion.files) {
+    const file = document.createElement('li');
+    file.textContent = path;
+    files.append(file);
+  }
+  evidence.append(heading, revision, files);
+  panel.append(evidence);
+}
+
 let outboxRefresh;
 let outboxSession;
 async function refreshDevelopmentOutbox(session) {
   const list = ui['development-outbox-list'];
   const reading = () => list.querySelector(':scope > li > details[open]') || list.contains(document.activeElement);
   try {
-    if (reading()) return;
     const { requests } = await request('/api/development-outbox');
     if (outboxSession !== session || !developmentOutbox.open) return;
-    if (reading()) return;
+    if (reading()) {
+      const entries = new Map(requests.map(item => [item.id, item]));
+      for (const row of list.children) showDevelopmentCompletion(row, entries.get(row.dataset.requestId)?.completion);
+      return;
+    }
     ui['development-outbox-status'].textContent = requests.length ? '' : '저장하거나 보낸 개발 요청이 없습니다.';
     ui['development-outbox-status'].hidden = Boolean(requests.length);
     ui['development-outbox-list'].replaceChildren(...requests.map(item => {
       const row = document.createElement('li');
+      row.dataset.requestId = item.id;
       const detail = document.createElement('div');
       const title = document.createElement('strong');
       title.textContent = item.title;
@@ -3990,10 +4031,19 @@ async function refreshDevelopmentOutbox(session) {
         summary.textContent = '개발 작업 범위 보기';
         const description = document.createElement('p');
         description.className = 'screen-notes';
-        description.textContent = item.change.description;
+        description.textContent = screenChangeDescription(item.change);
         const scope = document.createElement('div');
         renderChangeScope(scope, item.change);
         panel.append(summary, description, scope);
+        if (item.change.instruction) {
+          const heading = document.createElement('h3');
+          heading.textContent = '작업지시';
+          const instruction = document.createElement('p');
+          instruction.className = 'screen-notes';
+          instruction.style.whiteSpace = 'pre-wrap';
+          instruction.textContent = item.change.instruction;
+          panel.append(heading, instruction);
+        }
         if (item.status === 'draft') {
           const send = document.createElement('button');
           send.type = 'button';
@@ -4021,6 +4071,7 @@ async function refreshDevelopmentOutbox(session) {
         }
         row.append(panel);
       }
+      showDevelopmentCompletion(row, item.completion);
       return row;
     }));
   } catch (error) {

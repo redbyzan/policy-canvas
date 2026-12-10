@@ -722,12 +722,17 @@
           <p class="screen-notes" id="screen-change-description"></p>
         </div>
         <div id="screen-change-scope"></div>
+        <label id="screen-change-instruction-field" class="canvas-create-field" hidden>
+          작업지시 (선택)
+          <textarea id="screen-change-instruction" rows="3" maxlength="1500" placeholder="구현할 내용이나 유지할 동작을 개발자에게 알려 주세요."></textarea>
+        </label>
         <p class="screen-notes">확인한 범위가 개발 요청 초안으로 전송함에 저장됩니다.</p>
         <p class="screen-notes canvas-create-error" id="screen-change-error" role="alert" hidden></p>
       </div>
       <footer class="canvas-create-footer">
         <button type="button" class="secondary" id="cancel-screen-change" autofocus>취소</button>
         <button type="submit" class="primary" id="confirm-screen-change">확인하고 저장</button>
+        <button type="submit" class="primary" id="apply-and-open-development" hidden>적용하고 개발 요청 보기</button>
       </footer>
     </form>
   </dialog>

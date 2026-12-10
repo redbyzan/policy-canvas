@@ -6,7 +6,7 @@ import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { OnboardError, buildOnboarding, isOwnedBuild, writeOnboarding } from '../lib/onboard.mjs';
 import { installSkills } from '../lib/skills-install.mjs';
-import { approveCommand, localOrigin, readCliProof, resolveTarget, reviewCommand, statusCommand } from '../lib/policy-review-client.mjs';
+import { approveCommand, localOrigin, readCliProof, resolveTarget, reviewCommand, signDevelopmentCompletion, statusCommand } from '../lib/policy-review-client.mjs';
 import { completePolicyImplementation, verifyPolicyImplementation } from '../lib/policy-implementation.mjs';
 import { AstBuilder, GherkinClassicTokenMatcher, Parser } from '@cucumber/gherkin';
 import { IdGenerator } from '@cucumber/messages';
@@ -388,6 +388,32 @@ else if (command === 'verify-implementation') {
     if (!verifyPolicyImplementation(process.cwd(), options.project)) fail('연결된 구현 검사가 실패했습니다.');
   } catch (error) { fail(error.message); }
 }
+else if (command === 'complete-request') {
+  const { project, request, url } = options;
+  if (!/^[a-z0-9-]{1,64}$/.test(project ?? '') || !/^dev-[a-f0-9]{32}$/.test(request ?? '')) {
+    fail('--project <프로젝트 ID> --request <개발 요청 ID>를 지정해 주세요.');
+  }
+  try {
+    const origin = localOrigin(url ?? 'http://127.0.0.1:' + parsePort(readConfig().port));
+    const endpoint = origin + '/p/' + project + '/api/';
+    const call = async (route, options) => {
+      const response = await fetch(endpoint + route, { ...options, redirect: 'error', signal: AbortSignal.timeout(12_000) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? '정책 캔버스 HTTP ' + response.status);
+      return data;
+    };
+    const { version } = await call('development-requests?id=' + request);
+    if (!/^[a-f0-9]{64}$/.test(version ?? '')) throw new Error('개발 요청 버전을 찾지 못했습니다.');
+    const at = Date.now();
+    const proof = signDevelopmentCompletion(readCliProof(resolve(cliApprovalProofFile)),
+      { origin, projectId: project, requestId: request, version, at });
+    const { completion } = await call('cli-development-completion', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ requestId: request, version, at, proof }),
+    });
+    process.stdout.write('개발 완료를 기록했습니다. ' + completion.commit + '\n');
+  } catch (error) { fail(error.message); }
+}
 else if (command === 'complete-implementation') {
   if (!/^[a-z0-9-]{1,64}$/.test(options.project ?? '') || !options.screen || !options.policy) {
     fail('--project <프로젝트 ID>, --screen <화면 ID>, --policy <정책 파일 경로>를 지정해 주세요.');
@@ -412,4 +438,4 @@ else if (command === 'mcp') {
     fail(error.message);
   }
 }
-else fail('사용법: policy-canvas <init|dev|check|review|approve|review-status|verify-implementation|complete-implementation|onboard|skills install|mcp> [옵션]');
+else fail('사용법: policy-canvas <init|dev|check|review|approve|review-status|verify-implementation|complete-implementation|complete-request|onboard|skills install|mcp> [옵션]');

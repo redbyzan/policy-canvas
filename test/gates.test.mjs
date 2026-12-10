@@ -353,6 +353,7 @@ test('선택한 입력창만 토큰으로 편집하고 시안과 승인 정책�
     const change = async action => {
       const response = await confirmScreenChange(send, 'screen-edit', {
         frameId: 'layout', artifact, designRevision, revision: snapshot.revision, action,
+        ...(action === 'apply' && { instruction: '여백만 변경하고 입력 동작을 유지합니다.' }),
       });
       assert.equal(response.status, 200);
       snapshot = await response.json();
@@ -363,6 +364,11 @@ test('선택한 입력창만 토큰으로 편집하고 시안과 승인 정책�
     assert.equal((await fetch(designUrl)).status, 200);
     const outbox = async () => (await (await fetch(origin + '/api/development-outbox')).json()).requests;
     const [appliedRequest] = await outbox();
+    assert.equal(appliedRequest.change.instruction, '여백만 변경하고 입력 동작을 유지합니다.');
+    assert.deepEqual(appliedRequest.change.elementEdit, {
+      operation: 'apply', component: 'unad_chat_composer', label: '메시지 입력창', selector: '#composer',
+      property: 'margin-block-end', before: null, after: '--space-2',
+    });
     await change('reset');
     const requests = await outbox();
     assert.equal(requests.length, 1);

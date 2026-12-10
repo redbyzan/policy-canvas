@@ -8,7 +8,8 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isReviewFrameId, parseReviewResponse } from '../../../packages/contracts/review.mjs';
 import { policyDocument, policyReadingView } from '../../../lib/policy-document.mjs';
-import { cliApprovalMessage } from '../../../lib/policy-review-client.mjs';
+import { cliApprovalMessage, developmentCompletionMessage } from '../../../lib/policy-review-client.mjs';
+import { developmentCommit } from './development-completion.js';
 import { policyImplementation, runPolicyCucumber } from '../../../lib/policy-implementation.mjs';
 import { createCodexConnector } from '../../../lib/codex.mjs';
 import { autoSectionRule, cssDesignTokens, designBaselineValue, designEditRules, designPropertyLabel, htmlAreaProposalPatch, htmlAreaRule,
@@ -35,7 +36,7 @@ import { defaultProjectId, type ProjectEntry, type ProjectLocation } from './pro
 import { inspectHandoffRepository, publishHandoff, type HandoffInput } from './github-handoff.js';
 import { canonicalJson, leaksCredentials, loadOperationRegistry, observeMatches, operationVersion, operationView,
   parseOperationFeature, projectOperations, runOperationProbe, type OperationEntry } from '../../../lib/operations.mjs';
-import { reviewScreenChange, screenChangeLabel, type ChangePolicy, type ScreenChangeAction } from './screen-change.js';
+import { reviewScreenChange, screenChangeLabel, type ChangePolicy, type ScreenChangeAction, type ScreenChange } from './screen-change.js';
 
 const publicRoot = fileURLToPath(new URL('../../../public/', import.meta.url));
 const reviewRoot = fileURLToPath(new URL('../../web/dist/', import.meta.url));
@@ -737,7 +738,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
   }
 
   function checkScreenChange(res: Response, body: Record<string, unknown>, action: ScreenChangeAction, frame: Frame,
-      description: string, proposed?: Draft, sourceFrameId?: string) {
+      description: string, proposed?: Draft, sourceFrameId?: string, elementEdit?: ScreenChange['elementEdit']) {
     const source = sourceFrameId ? screens.get(sourceFrameId) : undefined;
     const linkedIds = new Set<string>();
     for (const related of [frame, source]) {
@@ -768,6 +769,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         source: policy.source, digest: hash(policy.source), state: '정책 초안', linked: false });
     }
     const change = reviewScreenChange(action, frame.title, description, candidates, proposed);
+    if (elementEdit) change.elementEdit = elementEdit;
     const evidence = frame.sources ?? source?.sources ?? [];
     if (evidence.length) change.references = evidence;
     const commit = project?.commit ?? frame.commit ?? '';
@@ -781,10 +783,17 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       return;
     }
     if (body.reviewVersion !== version) reject('정책 검토 결과를 확인해 주세요. 내용이 바뀌었다면 다시 검사해 주세요.', 409);
+    if (elementEdit && body.instruction !== undefined) {
+      if (typeof body.instruction !== 'string' || body.instruction.length > 1500 || body.instruction.includes('\0')) {
+        reject('작업지시는 1,500자 이내로 입력해 주세요.');
+      }
+      if (body.instruction.trim()) change.instruction = body.instruction.trim();
+    }
     const reviewedAt = new Date().toISOString();
     const brief: AgentDevelopmentRequest['brief'] = { formatVersion: 1, project: { id, name }, screen: frameContext(frame),
       build: { commit, artifact }, title: screenChangeLabel[action] + ' · ' + frame.title,
-      gherkin: proposed?.source ?? '', digest: hash(fingerprint), sourceSha256: hash(proposed?.source ?? ''),
+      gherkin: proposed?.source ?? '', digest: hash(change.instruction ? JSON.stringify([fingerprint, change.instruction]) : fingerprint),
+      sourceSha256: hash(proposed?.source ?? ''),
       prototype: { interaction: documentInteraction }, repository, change: { ...change, reviewedAt } };
     return { id: 'dev-' + randomBytes(16).toString('hex'), sentAt: reviewedAt, pending: true,
       version: hash(JSON.stringify(brief)), brief };
@@ -806,13 +815,14 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
   }
   function outboxEntry(request: AgentDevelopmentRequest, repository: string | null, archived = false) {
     const current = !archived && availableDevelopmentRequest(request, repository);
-    const status = request.decision?.value ?? (!current ? 'stale' : request.pending ? 'draft' :
+    const status = request.completion ? 'completed' : request.decision?.value ?? (!current ? 'stale' : request.pending ? 'draft' :
       request.openedAt ? 'awaiting' : request.queuedAt ? 'queued' : 'sent');
     return { ...developmentRequestSummary(request), status, current,
-      ...(request.brief.change && { change: request.brief.change, version: request.version }), updatedAt: request.decision?.at ??
+      ...(request.brief.change && { change: request.brief.change, version: request.version }), completion: request.completion,
+      updatedAt: request.completion?.at ?? request.decision?.at ??
       request.openedAt ?? request.queuedAt ?? request.sentAt };
   }
-  function updateDevelopmentRequest(request: AgentDevelopmentRequest, fields: Pick<AgentDevelopmentRequest, 'queuedAt' | 'openedAt' | 'decision'>) {
+  function updateDevelopmentRequest(request: AgentDevelopmentRequest, fields: Pick<AgentDevelopmentRequest, 'queuedAt' | 'openedAt' | 'decision' | 'completion'>) {
     const key = developmentRequestKey(request);
     const latest = state.developmentRequests?.[key];
     if (!isCurrent() || latest?.id !== request.id || latest.pending || !availableDevelopmentRequest(latest, developmentRepository())) {
@@ -1316,6 +1326,35 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       const history = Object.values(state.developmentRequestHistory ?? {}).map(request => outboxEntry(request, repository, true));
       return respond(res, 200, { requests: [...active, ...history].sort((a, b) => b.sentAt.localeCompare(a.sentAt)) });
     }
+    if (req.method === 'POST' && url.pathname === '/api/cli-development-completion') {
+      const { requestId, version, at, proof } = await json(req);
+      if (typeof requestId !== 'string' || !/^dev-[a-f0-9]{32}$/.test(requestId) ||
+          typeof version !== 'string' || !/^[a-f0-9]{64}$/.test(version) ||
+          typeof at !== 'number' || !Number.isSafeInteger(at) || typeof proof !== 'string') {
+        reject('완료할 개발 요청과 버전을 확인해 주세요.', 400);
+      }
+      const actor = Math.abs(Date.now() - at) <= 60_000 && cliAuthority
+        ? cliAuthority(developmentCompletionMessage({ origin, projectId: id, requestId, version, at }), proof) : undefined;
+      if (!actor) reject('개발을 완료한 로컬 터미널을 확인해 주세요.', 403);
+      const request = state.developmentRequests?.[requestId];
+      const repository = developmentRepository();
+      if (!isCurrent() || !request?.brief.change?.elementEdit || request.version !== version || request.pending ||
+          !availableDevelopmentRequest(request, repository)) reject('현재 화면 변경 개발 요청을 확인해 주세요.', 409);
+      if (request.decision?.value === 'declined' || (requiresDevelopmentApproval(request) && request.decision?.value !== 'approved')) {
+        reject('개발 승인이 기록된 뒤 완료할 수 있습니다.', 409);
+      }
+      if (request.completion) return respond(res, 200, { completion: request.completion });
+      let code;
+      try {
+        code = await developmentCommit(process.env.POLICY_CANVAS_IMPLEMENTATION_ROOT, repository, request.brief.build.commit, requestId);
+      } catch (error) {
+        reject(error instanceof Error ? error.message : '개발 커밋을 확인하지 못했습니다.', 409);
+      }
+      const completion = state.developmentRequests?.[requestId]?.completion ??
+        { ...code, at: new Date().toISOString(), actor: 'os:' + actor };
+      updateDevelopmentRequest(request, { completion });
+      return respond(res, 200, { completion });
+    }
     if (req.method === 'POST' && url.pathname === '/api/development-request-decision') {
       const token = req.headers.authorization;
       if (!developmentKey || typeof token !== 'string' || !/^Bearer [a-f0-9]{64}$/.test(token) ||
@@ -1359,7 +1398,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       if (requiresDevelopmentApproval(request) && request.decision?.value !== 'approved') {
         reject('연결된 Codex 세션에서 이 지시서의 개발 승인을 먼저 확인해 주세요.', 409);
       }
-      return respond(res, 200, { request: developmentRequestSummary(request), brief: request.brief });
+      return respond(res, 200, { request: outboxEntry(request, repository), brief: request.brief, version: request.version });
     }
     if (req.method === 'GET' && url.pathname === '/api/operations') {
       const repository = listProjects().find(record => record.id === id)?.repository;
@@ -1789,7 +1828,10 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
             const after = typeof value === 'string' ? editor.spacing[value] : baseline;
             description = editor.label + '의 ' + designPropertyLabel(editor.property) + ' 값을 ' + before + 'px에서 ' + after + 'px로 변경합니다.';
           }
-          const development = checkScreenChange(res, body, 'edit', frame, description);
+          const elementEdit = { operation: body.action === 'reset' ? 'reset' : 'apply', component: editor.component,
+            label: editor.label, selector: editor.selector ?? '#' + editor.domId, property: editor.property,
+            before: edit.applied ?? null, after: value ?? null } as const;
+          const development = checkScreenChange(res, body, 'edit', frame, description, undefined, undefined, elementEdit);
           if (!development) return;
           const request = { ...development, changeTarget: editor.designRevision };
           storeScreenEdit(frameId, work, { ...edit, applied: value, preview: undefined }, withChangeRequest(request));
