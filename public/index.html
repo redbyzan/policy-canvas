@@ -426,6 +426,30 @@
               </div>
               <p class="screen-notes" id="area-edit-resize-hint" hidden>선택 테두리의 모서리를 끌어서 크기를 바꿀 수도 있습니다.</p>
             </section>
+            <details id="area-edit-appearance" class="area-edit-block">
+              <summary>모양과 여백</summary>
+              <div class="area-edit-appearance">
+                <div class="area-edit-pair">
+                  <div><label for="area-edit-background">배경색</label>
+                    <div class="area-edit-color">
+                      <input id="area-edit-background" type="color" data-style="background-color">
+                      <select id="area-edit-background-token" aria-label="배경색 디자인 토큰" data-token="background-color"></select>
+                    </div>
+                  </div>
+                  <div><label for="area-edit-foreground">글자색</label>
+                    <div class="area-edit-color">
+                      <input id="area-edit-foreground" type="color" data-style="color">
+                      <select id="area-edit-foreground-token" aria-label="글자색 디자인 토큰" data-token="color"></select>
+                    </div>
+                  </div>
+                </div>
+                <label class="area-edit-radius">모서리 둥글기 <span class="area-edit-number"><input id="area-edit-border-radius" type="number" min="0" max="4096" data-length="border-radius"><span>px</span></span></label>
+                <div class="area-edit-pair">
+                  <label>좌우 안쪽 여백 <span class="area-edit-number"><input id="area-edit-padding-inline" type="number" min="0" max="4096" data-length="padding-inline" list="area-edit-gaps"><span>px</span></span></label>
+                  <label>위아래 안쪽 여백 <span class="area-edit-number"><input id="area-edit-padding-block" type="number" min="0" max="4096" data-length="padding-block" list="area-edit-gaps"><span>px</span></span></label>
+                </div>
+              </div>
+            </details>
             <section id="area-edit-layout" class="area-edit-block" aria-labelledby="area-edit-layout-title" hidden>
               <div class="area-edit-heading"><h3 id="area-edit-layout-title">자동 배치</h3><button type="button" id="area-edit-enable" class="secondary">켜기</button></div>
               <div id="area-edit-layout-fields" hidden>
@@ -441,16 +465,12 @@
                 </div>
                 <label id="area-edit-wrap-field" class="area-edit-check"><input id="area-edit-wrap" type="checkbox"> 공간이 부족하면 줄바꿈</label>
                 <details class="area-edit-more">
-                  <summary>정렬과 안쪽 여백</summary>
+                  <summary>요소를 모으는 위치</summary>
                   <label><span id="area-edit-distribution-label">요소 배치</span>
                     <select id="area-edit-distribution" data-style="justify-content">
                       <option value="normal">기본</option><option value="start">시작에 모으기</option><option value="center">가운데에 모으기</option><option value="end">끝에 모으기</option><option value="space-between">양끝까지 펼치기</option>
                     </select>
                   </label>
-                  <div class="area-edit-pair">
-                    <label>좌우 여백 <span class="area-edit-number"><input id="area-edit-padding-inline" type="number" min="0" max="4096" data-length="padding-inline" list="area-edit-gaps"><span>px</span></span></label>
-                    <label>위아래 여백 <span class="area-edit-number"><input id="area-edit-padding-block" type="number" min="0" max="4096" data-length="padding-block" list="area-edit-gaps"><span>px</span></span></label>
-                  </div>
                 </details>
               </div>
               <p id="area-edit-layout-hint" class="screen-notes">문구나 크기가 바뀌면 주변 요소도 함께 옮겨집니다.</p>
@@ -770,6 +790,7 @@
     <header><h2 id="review-bridge-title">HTML Review Bridge 가져오기</h2></header>
     <form id="review-bridge-form" class="canvas-create-form">
       <div class="canvas-create-fields">
+        <a id="review-bridge-open-screen" class="text-link" target="_blank" rel="noopener">Bridge에서 선택할 화면 열기 ↗</a>
         <label class="canvas-create-field">검토 파일<input id="review-bridge-file" type="file" accept=".json,application/json"></label>
         <label class="canvas-create-field" id="review-bridge-comment-field" hidden>코멘트<select id="review-bridge-comment"></select></label>
         <p id="review-bridge-status" class="screen-notes" role="status"></p>

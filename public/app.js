@@ -1,7 +1,7 @@
 import { isSuggestionKey, isVirtualSpace, suggestedComposerText, supportsSpaceAcceptance } from './composer-suggestion.js';
 import { attachmentAccept, attachmentBytes, attachmentFormat, attachmentLimit } from './attachment-rules.mjs';
 import { reviewPrototypeUrl } from './review-prototype.mjs';
-import { bridgeReviewLimit, matchesBridgeDocument, parseBridgeReview } from './review-bridge-import.mjs';
+import { bridgeReviewLimit, bridgeReviewTarget, parseBridgeReview } from './review-bridge-import.mjs';
 import { designBaselineValue, designPropertyLabel, htmlAreaProposalPatch, isHtmlAreaPatch, isScreenEditValue, matchesDesignArea } from './composer-edit.mjs';
 import { renderPolicyDocument } from './policy-document.js';
 import { parseStateEvent, verificationCases, workflowStates } from './workflow-machine.mjs';
@@ -1922,6 +1922,27 @@ function canResizeArea(edit) {
   return Boolean(context && tag && !['html', 'body'].includes(tag) && !['contents', 'none'].includes(position?.display));
 }
 
+function renderAreaColor(name, applied, computed, tokens) {
+  const color = ui['area-edit-' + name];
+  const picker = ui['area-edit-' + name + '-token'];
+  const value = computed[picker.dataset.token];
+  const rgb = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(value ?? '');
+  const hex = rgb ? '#' + rgb.slice(1).map(channel => Number(channel).toString(16).padStart(2, '0')).join('') : value;
+  if (/^#[0-9a-f]{6}$/i.test(hex)) setEditField(color, hex);
+  const token = /^var\((--[\w-]+)\)$/.exec(applied ?? '')?.[1];
+  const choices = Object.keys(tokens).filter(key => CSS.supports('color', tokens[key]) &&
+    !/^(?:inherit|initial|unset|revert(?:-layer)?|currentcolor|var\()/i.test(tokens[key]));
+  if (token && !choices.includes(token)) choices.unshift(token);
+  const signature = choices.join(',');
+  if (picker.dataset.choices !== signature) {
+    picker.dataset.choices = signature;
+    const placeholder = new Option(choices.length ? '색상 토큰' : '사용할 색상 토큰 없음', '');
+    placeholder.disabled = true;
+    picker.replaceChildren(placeholder, ...choices.map(key => new Option(key.slice(2), key)));
+  }
+  setEditField(picker, token && choices.includes(token) ? token : '');
+}
+
 function renderManualEdit(current) {
   const edit = screenEditing;
   const context = edit?.selection?.htmlContext;
@@ -1985,7 +2006,9 @@ function renderManualEdit(current) {
   const distribution = (styles['justify-content'] ?? computed['justify-content'])?.replace(/^flex-/, '');
   setEditField(ui['area-edit-distribution'], ['start', 'center', 'end', 'space-between'].includes(distribution) ? distribution : 'normal');
   ui['area-edit-distribution-label'].textContent = flex && direction?.startsWith('column') ? '세로로 모으기' : '가로로 모으기';
-  for (const name of ['gap', 'padding-inline', 'padding-block']) {
+  renderAreaColor('background', styles['background-color'], computed, context.tokens ?? {});
+  renderAreaColor('foreground', styles.color, computed, context.tokens ?? {});
+  for (const name of ['gap', 'padding-inline', 'padding-block', 'border-radius']) {
     const value = computed[name];
     const px = /^\d+(\.\d+)?px$/.test(value) ? Math.round(parseFloat(value)) : value === 'normal' ? 0 : '';
     setEditField(ui['area-edit-' + name], px);
@@ -2073,6 +2096,7 @@ ui['area-edit-fields'].addEventListener('change', event => {
   const { target: field } = event;
   if (field === ui['area-edit-wrap']) return changeAreaPreview({ 'flex-wrap': field.checked ? 'wrap' : 'nowrap' });
   if (field.dataset.style && field.value) return changeAreaPreview({ [field.dataset.style]: field.value });
+  if (field.dataset.token && field.value) return changeAreaPreview({ [field.dataset.token]: 'var(' + field.value + ')' });
   if (field.dataset.axis) {
     const property = field.dataset.axis;
     const px = ui['area-edit-' + property + '-px'].valueAsNumber || 1;
@@ -2184,13 +2208,14 @@ function renderBridgeReview() {
   const commentPicker = ui['review-bridge-comment'];
   const comment = bridgeReview?.comments[commentPicker.value];
   const frame = frames.get(selected);
-  const sameDocument = frame && bridgeReview && matchesBridgeDocument(bridgeReview.document, frame, projectPath, location.origin);
-  const anchor = sameDocument && comment?.anchor;
+  const anchor = bridgeReviewTarget(bridgeReview, comment, frame, projectPath, location.origin);
   const tooLong = comment && comment.text.length > areaMessage.maxLength;
   ui['review-bridge-load'].disabled = !comment || tooLong;
-  ui['review-bridge-load'].textContent = anchor ? '영역과 요청 불러오기' : '캔버스에서 영역 선택';
+  ui['review-bridge-load'].textContent = anchor?.strictPath ? '현재 화면에서 요소 찾기' :
+    anchor ? '영역과 요청 불러오기' : '캔버스에서 영역 선택';
   ui['review-bridge-status'].textContent = tooLong ? '이 코멘트는 수정 요청 한도인 3,500자를 넘습니다.' :
-    comment ? (anchor ? '캔버스에서 선택된 요소와 요청을 확인한 뒤 AI에게 보낼 수 있습니다.' :
+    comment ? (anchor?.strictPath ? '현재 화면에서 위치와 문구 또는 요소 정보가 함께 일치하는 대상을 찾습니다.' :
+      anchor ? '캔버스에서 선택된 요소와 요청을 확인한 뒤 AI에게 보낼 수 있습니다.' :
       '현재 HTML에서 위치를 다시 선택하면 가져온 코멘트가 수정 요청에 입력됩니다.') :
       'HTML Review Bridge에서 내보낸 review.json을 선택하세요.';
 }
@@ -2199,6 +2224,7 @@ ui['review-bridge-import'].addEventListener('click', () => {
   if (busy || !frames.get(selected)?.html) return;
   pendingBridgeReview = undefined;
   bridgeReview = undefined;
+  ui['review-bridge-open-screen'].href = projectUrl('/frame?') + new URLSearchParams({ html: selected });
   ui['review-bridge-form'].reset();
   ui['review-bridge-comment'].replaceChildren();
   ui['review-bridge-comment-field'].hidden = true;
@@ -2239,8 +2265,7 @@ ui['review-bridge-form'].addEventListener('submit', async event => {
     await perform('', () => stageDirectEdit(editing));
     if (editing.direct || selected !== frame.id || !bridgeDialog.open) return;
   }
-  const matches = matchesBridgeDocument(bridgeReview.document, frame, projectPath, location.origin);
-  const anchor = matches ? comment.anchor : null;
+  const anchor = bridgeReviewTarget(bridgeReview, comment, frame, projectPath, location.origin);
   const reviewImportId = anchor ? ++bridgeImportSequence : undefined;
   pendingBridgeReview = { frameId: frame.id, reviewImportId, text: comment.text };
   bridgeDialog.close();

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { matchesBridgeDocument, parseBridgeReview } from '../lib/review-bridge-import.mjs';
+import { bridgeReviewTarget, matchesBridgeDocument, parseBridgeReview } from '../lib/review-bridge-import.mjs';
 
 const artifact = 'a'.repeat(64);
 const frame = { id: 'login', artifact };
@@ -39,4 +39,14 @@ test('HTML Review Bridge import rejects unrelated files and reviews with no open
   assert.throws(() => parseBridgeReview({ schemaVersion: '9.0.0', document: {}, comments: [openComment] }), /review.json/);
   assert.throws(() => parseBridgeReview({ schemaVersion: '1.0.0', document: {}, comments: [{ ...openComment, status: 'dismissed' }] }),
     /미해결 코멘트/);
+});
+
+test('web captures without document identity can be located explicitly on the current screen', () => {
+  const review = parseBridgeReview({ schemaVersion: '1.0.0', document: {}, comments: [openComment] });
+  const [comment] = review.comments;
+  assert.deepEqual(bridgeReviewTarget(review, comment, frame, projectPath, origin), { ...comment.anchor, strictPath: true });
+  const unrelated = { ...review, document: { contentHash: 'b'.repeat(64) } };
+  assert.equal(bridgeReviewTarget(unrelated, comment, frame, projectPath, origin), null);
+  const pathOnly = { ...comment, anchor: { ...comment.anchor, textQuote: null, stableId: null, stableAttributes: {} } };
+  assert.equal(bridgeReviewTarget(review, pathOnly, frame, projectPath, origin), null);
 });

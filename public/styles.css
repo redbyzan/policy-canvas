@@ -1276,3 +1276,9 @@ button { min-height: var(--control-h); padding: 0 10px; border-radius: var(--con
 @media (pointer: coarse) {
   .area-edit-navigation button { min-height: 44px; }
 }
+
+.area-edit-appearance { display: grid; gap: 10px; }
+.area-edit-color { display: grid; grid-template-columns: 38px minmax(0, 1fr); align-items: center; gap: 4px; margin-top: 4px; }
+.area-edit-block .area-edit-color input { padding: 4px; cursor: pointer; }
+.area-edit-color select { font-size: 12px; text-overflow: ellipsis; }
+.area-edit-radius { max-inline-size: calc(50% - 4px); }
