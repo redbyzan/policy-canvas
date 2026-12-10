@@ -47,6 +47,18 @@ The MCP launcher uses the project's configured port. For another loopback instan
 
 ## Receive a development brief
 
-Use `policy_canvas_development_requests` with the project ID to list requests in the Canvas inbox. Pass the exact request ID to retrieve the approved policy and build metadata. Verify the target repository and base commit before implementing.
+Open **개발 수신함** in the browser or call `policy_canvas_development_requests` with the project ID. Supply the exact request ID to read the brief and the links to the inbox and any verification files. Verify the target repository and base commit. When the request was sent to a connected Codex session, use `policy_canvas_confirm_development_request` and wait for the developer to approve before implementing.
 
-For a request delivered to an existing Codex chat, call `policy_canvas_confirm_development_request` with both IDs. Wait while it returns `awaiting`. When the developer approves, retrieve the exact brief and continue only if it is still approved. A closed confirmation window leaves the request pending.
+For a request created from an HTML edit, use the selector, before and after values, and work instruction in the brief. Report how the actual product behaved after implementation. Attach a standalone HTML report or a PNG, JPEG, or WebP screenshot. Use only an authorized evidence file inside the product checkout when passing a path. In the browser, **검수 자료 추가** also accepts a file selected from another location on the device. Images appear in the inbox. Open HTML reports from their inbox links.
+
+Use `policy_canvas_attach_development_evidence` with `projectId`, `requestId`, and `filePath`. After committing the verified implementation with the trailer `Policy-Canvas-Request: <request ID>`, call `policy_canvas_complete_development_request` from the product checkout that runs the local instance. Reopen the exact request to confirm its implementation commit and evidence links. The browser outbox also displays the implementation commit. Completion records the associated source change. Include the test outcome in the verification evidence.
+
+The corresponding terminal commands are
+
+```bash
+policy-canvas development-requests --project <project-id> [--request <request-id>]
+policy-canvas attach-evidence --project <project-id> --request <request-id> --file reports/review.html
+policy-canvas complete-request --project <project-id> --request <request-id>
+```
+
+Use `--url http://127.0.0.1:<port>` when accessing a different local instance. Keep the local approval proof in the checkout that started Canvas.

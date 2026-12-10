@@ -1,3 +1,4 @@
+import type { ScreenEditValue } from '../../../lib/composer-edit.mjs';
 import { policyDocument } from '../../../lib/policy-document.mjs';
 
 export type ScreenChangeAction = 'add' | 'edit' | 'delete' | 'restore';
@@ -16,6 +17,16 @@ export interface ChangePolicy {
 export interface ScreenChange {
   action: ScreenChangeAction;
   description: string;
+  instruction?: string;
+  elementEdit?: {
+    operation: 'apply' | 'reset';
+    component: string;
+    label: string;
+    selector: string;
+    property: string;
+    before: ScreenEditValue | null;
+    after: ScreenEditValue | null;
+  };
   scope: string[];
   inspected: number;
   references?: { path: string; sha256: string }[];

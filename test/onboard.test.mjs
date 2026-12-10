@@ -254,9 +254,10 @@ test('onboard preserves a foreign config and the real server shows labelled fram
         const tools = (await client.listTools()).tools;
         const modelTools = tools.filter(tool => !tool._meta?.ui?.visibility?.includes('app') ||
           tool._meta.ui.visibility.includes('model'));
-        assert.equal(modelTools.length, 6);
+        assert.equal(modelTools.length, 8);
         assert.deepEqual(modelTools.filter(tool => !tool.annotations.readOnlyHint).map(tool => tool.name).sort(),
-          ['policy_canvas_approve', 'policy_canvas_confirm_development_request']);
+          ['policy_canvas_approve', 'policy_canvas_attach_development_evidence', 'policy_canvas_complete_development_request',
+            'policy_canvas_confirm_development_request']);
         const approvalCard = tools.find(tool => tool.name === 'policy_canvas_confirm_development_request')._meta?.ui?.resourceUri;
         if (approvalCard) {
           const saveDecision = tools.find(tool => tool.name === 'policy_canvas_save_development_decision');
@@ -340,6 +341,26 @@ test('onboard preserves a foreign config and the real server shows labelled fram
         assert.ok(received.content[0].text.includes(source));
         assert.equal((await call('development_requests', { projectId: 'missing', requestId: delivered.id })).isError, true);
         assert.equal((await call('development_requests', { ...inbox, requestId: 'dev-' + '0'.repeat(32) })).isError, true);
+
+        const evidenceTarget = { ...inbox, requestId: delivered.id };
+        writeFileSync(join(root, 'review.html'), '<!doctype html><h1>검수 완료</h1>');
+        const attached = await call('attach_development_evidence', { ...evidenceTarget, filePath: 'review.html' });
+        assert.equal(attached.isError, undefined);
+        const [evidence] = attached.structuredContent.files;
+        assert.equal(evidence.name, 'review.html');
+        const report = await fetch(evidence.url);
+        assert.equal(report.status, 200);
+        assert.match(report.headers.get('content-security-policy'), /sandbox/);
+        assert.match(await report.text(), /검수 완료/);
+        assert.deepEqual((await openBrief()).structuredContent.request.evidence, [evidence]);
+        const cliInbox = run(root, ['development-requests', '--project', inbox.projectId, '--request', delivered.id]);
+        assert.equal(cliInbox.status, 0, cliInbox.stderr);
+        assert.deepEqual(JSON.parse(cliInbox.stdout).request.evidence, [evidence]);
+        const duplicate = run(root, ['attach-evidence', '--project', inbox.projectId, '--request', delivered.id, '--file', 'review.html']);
+        assert.equal(duplicate.status, 0, duplicate.stderr);
+        assert.deepEqual(JSON.parse(duplicate.stdout).files, [evidence]);
+        assert.equal((await call('complete_development_request', evidenceTarget)).isError, true);
+
 
         assert.equal((await post('draft', { input: { ...input, then: '설정과 현재 언어를 표시한다' } })).status, 200);
         assert.deepEqual((await outbox()).map(({ id, status }) => [id, status]), [[delivered.id, 'stale']]);

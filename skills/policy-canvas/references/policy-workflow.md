@@ -14,6 +14,10 @@
 - For a tool or API, select the registered operation in **도구·API**, check that its trusted verifier matches the approved feature, and use **검수 실행**. Report observed and expected results and product revision.
 - Keep a failed or unrun test distinct from a passing test. A changed approval or build should be checked against the current revision before handoff.
 
+## Edit a registered HTML screen
+
+Open the registered screen in Canvas and select the exact element. Use **직접 수정** for appearance and layout or **AI로 수정** to continue the same draft with the project's design system. In an auto-layout group, drag a child to see the insertion point and neighboring items move. If the request originates in HTML Review Bridge, select the element in Bridge and open the imported comment on the same screen. Apply the reviewed visual change and use **적용하고 개발 요청 보기** to carry the work instruction to the outbox. A visual-only change can be sent without creating a new behavior policy.
+
 ## Handoff and CI
 
 - Use the development-request download for the available approved policy and evidence. When the project has a verified prototype or operation, an authorized request can be sent through the configured GitHub handoff. Confirm the target repository and the approved revision.

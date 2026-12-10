@@ -135,6 +135,20 @@ export interface DevelopmentBrief {
   };
 }
 
+export interface DevelopmentCompletion {
+  commit: string;
+  files: string[];
+  at: string;
+  actor: string;
+}
+
+export interface DevelopmentEvidence {
+  id: string;
+  name: string;
+  mime: 'text/html' | 'image/png' | 'image/jpeg' | 'image/webp';
+  size: number;
+}
+
 export interface AgentDevelopmentRequest {
   id: string;
   sentAt: string;
@@ -146,6 +160,8 @@ export interface AgentDevelopmentRequest {
   queuedAt?: string;
   openedAt?: string;
   decision?: { value: 'approved' | 'declined'; at: string };
+  completion?: DevelopmentCompletion;
+  evidence?: DevelopmentEvidence[];
 }
 
 export interface Workspace {

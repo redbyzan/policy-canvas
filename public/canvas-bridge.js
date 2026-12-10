@@ -467,6 +467,16 @@
     node.dataset.live = 'true';
     media.append(frame);
     preview = { frameId, frame, node, image, hit, controls, status };
+    frame.addEventListener('load', () => {
+      if (preview?.frame !== frame) return;
+      preview.loaded = true;
+      if (!firstVisible && frames.get(frameId)?.html) {
+        firstVisible = true;
+        notify('board:visible', { id: frameId });
+        updateImages();
+      }
+      selectImportedArea();
+    });
     select(frameId);
     focus(frameId, true);
     return preview;
@@ -503,6 +513,12 @@
     const result = mountPreview(frameId, projectPath + '/frame?' + query, 'HTML 화면', 'HTML 닫기',
       inspect ? '수정할 요소를 선택하세요.' : '등록된 HTML 화면');
     result.htmlMode = mode;
+  }
+
+  function selectImportedArea() {
+    if (!preview?.loaded || !preview.reviewImport) return;
+    preview.frame.contentWindow?.postMessage({ ...preview.reviewImport, type: 'policy-canvas:review-import' }, '*');
+    preview.reviewImport = undefined;
   }
 
   function showDesign(frameId, designRevision) {
@@ -680,10 +696,14 @@
       if (event.data?.type === 'policy-canvas:area') {
         if (preview.pmMode !== 'inspect' && !preview.htmlMode && !preview.editing &&
             !(preview.designView && frames.get(preview.frameId)?.html)) return;
-        const { anchor, section, label, point, htmlContext } = event.data;
+        const { anchor, section, label, point, htmlContext, reviewImportId } = event.data;
         preview.areaPoint = [point?.x, point?.y].every(value => Number.isFinite(value) && value >= 0 && value <= 1)
           ? point : { x: .5, y: .5 };
-        notify('board:area', { frameId: preview.frameId, anchor, section, label, htmlContext, point: areaPosition() });
+        notify('board:area', { frameId: preview.frameId, anchor, section, label, htmlContext, reviewImportId,
+          inspectHtml: preview.htmlMode === 'inspect' || (preview.editing && Boolean(frames.get(preview.frameId)?.html)),
+          point: areaPosition() });
+      } else if (preview.htmlMode === 'inspect' && event.data?.type === 'policy-canvas:review-import-miss') {
+        notify('board:review-import-miss', { frameId: preview.frameId, reviewImportId: event.data.reviewImportId });
       } else if (preview.pmMode) {
         const { type, step, version } = event.data ?? {};
         const comparison = preview.pmMode === 'compare';
@@ -709,6 +729,14 @@
       } else if (preview.editing && event.data?.type === 'policy-canvas:edit-selected') {
         preview.status.textContent = '수정할 영역 선택됨';
         notify('board:edit-selected', { frameId: preview.frameId, designRevision: preview.designRevision, component: event.data.component });
+      } else if (preview.editing && event.data?.type === 'policy-canvas:edit-resize') {
+        notify('board:edit-resize', { designRevision: preview.designRevision, width: event.data.width, height: event.data.height });
+      } else if (preview.editing && event.data?.type === 'policy-canvas:edit-move') {
+        notify('board:edit-move', { designRevision: preview.designRevision, translate: event.data.translate });
+      } else if (preview.editing && event.data?.type === 'policy-canvas:edit-order') {
+        notify('board:edit-order', { designRevision: preview.designRevision, component: event.data.component, childOrder: event.data.childOrder });
+      } else if (preview.editing && event.data?.type === 'policy-canvas:edit-metrics') {
+        notify('board:edit-metrics', { designRevision: preview.designRevision, component: event.data.component, metrics: event.data.metrics });
       } else if (preview.editing && event.data?.type === 'policy-canvas:edit-unavailable') {
         notify('board:edit-unavailable', { frameId: preview.frameId, designRevision: preview.designRevision });
         closePreviewFromControl();
@@ -737,6 +765,13 @@
         break;
       case 'workspace:pm-open': openPmPilot(action.id, action.mode); break;
       case 'workspace:html-open': openHtmlScreen(action.id, action.inspect === true); break;
+      case 'workspace:review-import':
+        openHtmlScreen(action.id, true);
+        if (preview?.frameId === action.id && preview.htmlMode === 'inspect') {
+          preview.reviewImport = { reviewImportId: action.reviewImportId, anchor: action.anchor };
+          selectImportedArea();
+        }
+        break;
       case 'workspace:pm-close':
         if (preview?.pmMode) closePreview();
         break;
@@ -762,7 +797,8 @@
         break;
       case 'workspace:edit-patch':
         if (preview?.editing && preview.frameId === action.frameId && preview.designRevision === action.designRevision) {
-          preview.frame.contentWindow?.postMessage({ type: 'policy-canvas:edit-patch', patch: action.patch }, '*');
+          preview.frame.contentWindow?.postMessage({ type: 'policy-canvas:edit-patch', patch: action.patch, resizable: action.resizable,
+            reorderable: action.reorderable }, '*');
         }
         break;
       case 'workspace:state': draftTags = action.tags; refreshTags(); refreshSelection(); break;

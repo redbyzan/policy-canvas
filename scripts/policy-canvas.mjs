@@ -6,7 +6,8 @@ import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { OnboardError, buildOnboarding, isOwnedBuild, writeOnboarding } from '../lib/onboard.mjs';
 import { installSkills } from '../lib/skills-install.mjs';
-import { approveCommand, localOrigin, readCliProof, resolveTarget, reviewCommand, statusCommand } from '../lib/policy-review-client.mjs';
+import { approveCommand, localOrigin, readCliProof, resolveTarget, reviewCommand, statusCommand, terminalText } from '../lib/policy-review-client.mjs';
+import { developmentClient, developmentRequestId } from '../lib/development-request-client.mjs';
 import { completePolicyImplementation, verifyPolicyImplementation } from '../lib/policy-implementation.mjs';
 import { AstBuilder, GherkinClassicTokenMatcher, Parser } from '@cucumber/gherkin';
 import { IdGenerator } from '@cucumber/messages';
@@ -165,6 +166,7 @@ function commandDev(options = {}) {
   if (!existsSync(sources)) writeFileSync(sources, '{}\n');
   // Project-local isolation: drop inherited POLICY_CANVAS_* settings, then set our own.
   const env = { ...process.env };
+  const reviewBridgeBundle = env.POLICY_CANVAS_REVIEW_BRIDGE_BUNDLE;
   for (const key of Object.keys(env)) if (key.startsWith('POLICY_CANVAS_')) delete env[key];
   Object.assign(env, {
     POLICY_CANVAS_LOCAL_HANDOFF: '1',
@@ -175,6 +177,7 @@ function commandDev(options = {}) {
     POLICY_CANVAS_IMPLEMENTATION_ROOT: process.cwd(),
     ...(options.cucumber === 'local' && { POLICY_CANVAS_CUCUMBER: '1' }),
     POLICY_CANVAS_SOURCES: sources,
+    ...(reviewBridgeBundle && { POLICY_CANVAS_REVIEW_BRIDGE_BUNDLE: resolve(reviewBridgeBundle) }),
     ...(operationRegistry && { POLICY_CANVAS_OPERATION_REGISTRY: operationRegistry }),
   });
   if (process.getuid) {
@@ -386,6 +389,31 @@ else if (command === 'verify-implementation') {
     if (!verifyPolicyImplementation(process.cwd(), options.project)) fail('연결된 구현 검사가 실패했습니다.');
   } catch (error) { fail(error.message); }
 }
+else if (['development-requests', 'attach-evidence', 'complete-request'].includes(command)) {
+  const { project, request, url, file } = options;
+  if (!/^[a-z0-9-]{1,64}$/.test(project ?? '') ||
+      ((request !== undefined || command !== 'development-requests') && !developmentRequestId.safeParse(request).success)) {
+    fail('--project <프로젝트 ID>와 필요한 경우 --request <개발 요청 ID>를 지정해 주세요.');
+  }
+  if (command === 'attach-evidence' && !file?.trim()) fail('--file <프로젝트 안의 HTML 또는 이미지 경로>를 지정해 주세요.');
+  try {
+    const client = developmentClient(url ?? 'http://127.0.0.1:' + parsePort(readConfig().port));
+    if (command === 'complete-request') {
+      const { completion } = await client.complete(project, request, resolve(cliApprovalProofFile));
+      process.stdout.write('개발 완료를 기록했습니다. ' + completion.commit + '\n');
+    } else {
+      let data;
+      if (command === 'attach-evidence') data = await client.attach(project, request, file);
+      else if (!request) data = await client.list(project);
+      else {
+        const detail = await client.read(project, request);
+        const { inboxUrl, files } = client.links(project, request, detail.request.evidence);
+        data = { ...detail, inboxUrl, request: { ...detail.request, evidence: files } };
+      }
+      process.stdout.write(terminalText(JSON.stringify(data, null, 2)).text + '\n');
+    }
+  } catch (error) { fail(error.message); }
+}
 else if (command === 'complete-implementation') {
   if (!/^[a-z0-9-]{1,64}$/.test(options.project ?? '') || !options.screen || !options.policy) {
     fail('--project <프로젝트 ID>, --screen <화면 ID>, --policy <정책 파일 경로>를 지정해 주세요.');
@@ -405,9 +433,10 @@ else if (command === 'mcp') {
   try {
     const { runAgentReviewMcp } = await import('../lib/agent-review-mcp.mjs');
     const { version } = JSON.parse(readFileSync(resolve(packageRoot, 'package.json'), 'utf8'));
-    await runAgentReviewMcp({ origin, version, developmentKeyFile: resolve(codexDevelopmentKeyFile) });
+    await runAgentReviewMcp({ origin, version, developmentKeyFile: resolve(codexDevelopmentKeyFile),
+      cliProofFile: resolve(cliApprovalProofFile) });
   } catch (error) {
     fail(error.message);
   }
 }
-else fail('사용법: policy-canvas <init|dev|check|review|approve|review-status|verify-implementation|complete-implementation|onboard|skills install|mcp> [옵션]');
+else fail('사용법: policy-canvas <init|dev|check|review|approve|review-status|verify-implementation|complete-implementation|development-requests|attach-evidence|complete-request|onboard|skills install|mcp> [옵션]');

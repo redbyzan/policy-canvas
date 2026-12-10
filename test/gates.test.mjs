@@ -353,6 +353,7 @@ test('선택한 입력창만 토큰으로 편집하고 시안과 승인 정책�
     const change = async action => {
       const response = await confirmScreenChange(send, 'screen-edit', {
         frameId: 'layout', artifact, designRevision, revision: snapshot.revision, action,
+        ...(action === 'apply' && { instruction: '여백만 변경하고 입력 동작을 유지합니다.' }),
       });
       assert.equal(response.status, 200);
       snapshot = await response.json();
@@ -363,6 +364,11 @@ test('선택한 입력창만 토큰으로 편집하고 시안과 승인 정책�
     assert.equal((await fetch(designUrl)).status, 200);
     const outbox = async () => (await (await fetch(origin + '/api/development-outbox')).json()).requests;
     const [appliedRequest] = await outbox();
+    assert.equal(appliedRequest.change.instruction, '여백만 변경하고 입력 동작을 유지합니다.');
+    assert.deepEqual(appliedRequest.change.elementEdit, {
+      operation: 'apply', component: 'unad_chat_composer', label: '메시지 입력창', selector: '#composer',
+      property: 'margin-block-end', before: null, after: '--space-2',
+    });
     await change('reset');
     const requests = await outbox();
     assert.equal(requests.length, 1);
@@ -627,10 +633,17 @@ test('registered HTML edits target exact elements without requiring spacing toke
     assert.equal(editor.property, 'html-area');
     assert.deepEqual(editor.spacing, {});
     assert.equal(editor.selector, button.anchor.cssPath);
+    const context = { computed: { height: '32px' }, editableText: true,
+      component: { id: 'login-control', variant: 'primary', classes: ['button', 'button-primary'] } };
+    const direct = { ...editor, action: 'preview', screenSelection: button, htmlContext: context, revision: state.revision };
+    const invalid = await send('screen-edit', { ...direct, patch: { styles: { width: 'var(--unregistered)' } } });
+    assert.equal(invalid.status, 422);
+    const staged = await send('screen-edit', { ...direct, patch: { styles: { width: '120px' }, text: '회사 로그인' } });
+    assert.equal(staged.status, 200, await staged.clone().text());
+    const inProgress = await staged.json();
+    assert.deepEqual(inProgress.screens.target.screenEdit.preview, { styles: { width: '120px' }, text: '회사 로그인' });
     const fields = { ...editor, intent: 'design', dialogueId: 'b'.repeat(32), model: 'fixture-model',
-      screenSelection: button, htmlContext: { computed: { height: '32px' }, editableText: true,
-        component: { id: 'login-control', variant: 'primary', classes: ['button', 'button-primary'] } },
-      revision: state.revision, text: '로그인 버튼 크기 더 크게 변경' };
+      screenSelection: button, htmlContext: context, revision: inProgress.revision, text: '로그인 버튼 크기 더 크게 변경' };
     const wrongArea = await send('dialogue', { ...fields,
       screenSelection: { ...button, anchor: { ...button.anchor, cssPath: '#hero' } } });
     assert.equal(wrongArea.status, 409);
@@ -647,8 +660,9 @@ test('registered HTML edits target exact elements without requiring spacing toke
     const input = JSON.parse(prompt.split('\n').at(-1));
     assert.equal(input.screenTokens['--control-lg'], '48px');
     assert.deepEqual(input.htmlContext.component, fields.htmlContext.component);
-    const styles = { 'min-height': 'var(--control-lg)', 'padding-inline': '20px' };
-    assert.deepEqual(first.screens.target.screenEdit.preview, { styles });
+    const styles = { width: '120px', 'min-height': 'var(--control-lg)', 'padding-inline': '20px' };
+    assert.deepEqual(input.current, { styles: { width: '120px' }, text: '회사 로그인' });
+    assert.deepEqual(first.screens.target.screenEdit.preview, { styles, text: '회사 로그인' });
     const followUp = await send('dialogue', { ...fields, dialogueId: 'c'.repeat(32), text: '문구 변경', revision: first.revision });
     assert.equal(followUp.status, 200);
     const second = await followUp.json();
@@ -666,6 +680,32 @@ test('registered HTML edits target exact elements without requiring spacing toke
     assert.doesNotMatch(await (await fetch(frameUrl)).text(), /"min-height":"var\(--control-lg\)"/);
     assert.equal(workspace.project.artifact, (await (await fetch(origin + '/api/workspace')).json()).project.artifact);
   }, { htmlScreen: html, configure: configureCodexFixture });
+});
+
+test('HTML auto layout saves only a valid child order and keeps preview and applied orders separate', { timeout: 15000 }, async () => {
+  const html = '<html><head><style>#actions{display:flex}</style></head><body><div id="actions"><button>첫째</button><button>둘째</button><button>셋째</button></div></body></html>';
+  await withServer(async ({ send, origin }) => {
+    const area = { artifact: hash(html), label: '버튼 영역', section: { kind: 'section' },
+      anchor: { cssPath: '#actions', tagName: 'div' } };
+    const bound = await send('screen-edit/area', { mode: 'html', screenSelection: area });
+    assert.equal(bound.status, 201, await bound.clone().text());
+    const { editor, state } = await bound.json();
+    const fields = { ...editor, action: 'preview', revision: state.revision, screenSelection: area,
+      htmlContext: { computed: { display: 'flex' }, editableText: false } };
+    const invalid = await send('screen-edit', { ...fields, patch: { styles: {}, childOrder: [0, 0, 2] } });
+    assert.equal(invalid.status, 409);
+    const patch = { styles: {}, childOrder: [2, 0, 1] };
+    const response = await send('screen-edit', { ...fields, patch });
+    assert.equal(response.status, 200, await response.clone().text());
+    const preview = await response.json();
+    assert.deepEqual(preview.screens.target.screenEdit.preview, patch);
+    const frameUrl = origin + '/frame?html=target';
+    assert.doesNotMatch(await (await fetch(frameUrl)).text(), /"childOrder":\[2,0,1\]/);
+    const apply = await confirmScreenChange(send, 'screen-edit', { ...fields, action: 'apply', revision: preview.revision });
+    assert.equal(apply.status, 200, await apply.clone().text());
+    assert.deepEqual((await apply.json()).screens.target.screenEdit.applied, patch);
+    assert.match(await (await fetch(frameUrl)).text(), /"childOrder":\[2,0,1\]/);
+  }, { htmlScreen: html });
 });
 
 test('AI screens require a project catalog and one exact confirmation for an editable HTML frame', { timeout: 15000 }, async () => {

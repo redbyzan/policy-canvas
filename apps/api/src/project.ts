@@ -8,7 +8,9 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isReviewFrameId, parseReviewResponse } from '../../../packages/contracts/review.mjs';
 import { policyDocument, policyReadingView } from '../../../lib/policy-document.mjs';
-import { cliApprovalMessage } from '../../../lib/policy-review-client.mjs';
+import { cliApprovalMessage, developmentCompletionMessage } from '../../../lib/policy-review-client.mjs';
+import { developmentCommit } from './development-completion.js';
+import { prepareEvidence, readEvidence, storeEvidence } from './development-evidence.js';
 import { policyImplementation, runPolicyCucumber } from '../../../lib/policy-implementation.mjs';
 import { createCodexConnector } from '../../../lib/codex.mjs';
 import { autoSectionRule, cssDesignTokens, designBaselineValue, designEditRules, designPropertyLabel, htmlAreaProposalPatch, htmlAreaRule,
@@ -35,7 +37,7 @@ import { defaultProjectId, type ProjectEntry, type ProjectLocation } from './pro
 import { inspectHandoffRepository, publishHandoff, type HandoffInput } from './github-handoff.js';
 import { canonicalJson, leaksCredentials, loadOperationRegistry, observeMatches, operationVersion, operationView,
   parseOperationFeature, projectOperations, runOperationProbe, type OperationEntry } from '../../../lib/operations.mjs';
-import { reviewScreenChange, screenChangeLabel, type ChangePolicy, type ScreenChangeAction } from './screen-change.js';
+import { reviewScreenChange, screenChangeLabel, type ChangePolicy, type ScreenChangeAction, type ScreenChange } from './screen-change.js';
 
 const publicRoot = fileURLToPath(new URL('../../../public/', import.meta.url));
 const reviewRoot = fileURLToPath(new URL('../../web/dist/', import.meta.url));
@@ -47,6 +49,8 @@ const isConversationTarget = (value: unknown): value is string => value === proj
 const pmReviewSource = readFileSync(new URL('../../../pilot/pm-review.feature', import.meta.url), 'utf8');
 const bridgeBundle = process.env.POLICY_CANVAS_REVIEW_BRIDGE_BUNDLE;
 const reviewBridge = bridgeBundle ? readFileSync(bridgeBundle, 'utf8').replace(/<\/script/gi, '<\\/script') : '';
+const registeredHtmlBridge = reviewBridge.includes('data-policy-canvas-anchor-only')
+  ? '<script data-policy-canvas-anchor-only>' + reviewBridge + '</script>' : '';
 
 interface Proposal {
   id: string;
@@ -113,8 +117,10 @@ const staticFiles = new Map<string, [file: string, type: string, directory?: str
   ['/', ['index.html', 'text/html']], ['/conversations', ['index.html', 'text/html']], ['/app.js', ['app.js', 'text/javascript']],
   ['/styles.css', ['styles.css', 'text/css']], ['/colors.css', ['colors.css', 'text/css']],
   ['/composer-suggestion.js', ['composer-suggestion.js', 'text/javascript']],
+  ['/development-inbox.js', ['development-inbox.js', 'text/javascript']],
   ['/policy-document.js', ['policy-document.js', 'text/javascript']],
   ['/review-prototype.mjs', ['review-prototype.mjs', 'text/javascript', fileURLToPath(new URL('../../../lib/', import.meta.url))]],
+  ['/review-bridge-import.mjs', ['review-bridge-import.mjs', 'text/javascript', fileURLToPath(new URL('../../../lib/', import.meta.url))]],
   ['/workflow-machine.mjs', ['workflow-machine.mjs', 'text/javascript', fileURLToPath(new URL('../../../lib/', import.meta.url))]],
   ['/composer-edit.mjs', ['composer-edit.mjs', 'text/javascript', fileURLToPath(new URL('../../../lib/', import.meta.url))]],
   ['/attachment-rules.mjs', ['attachment-rules.mjs', 'text/javascript', fileURLToPath(new URL('../../../lib/', import.meta.url))]],
@@ -136,6 +142,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
   const { id, name, projectRoot, stateDirectory } = location;
   const statePath = resolve(stateDirectory, 'workspace.json');
   const attachmentRoot = resolve(stateDirectory, 'attachment-previews');
+  const evidenceDirectory = resolve(stateDirectory, 'development-evidence');
   let state = readWorkspace({ history: [], revision: 0 });
   mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
   try { state = readWorkspace(JSON.parse(readFileSync(statePath, 'utf8'))); }
@@ -734,7 +741,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
   }
 
   function checkScreenChange(res: Response, body: Record<string, unknown>, action: ScreenChangeAction, frame: Frame,
-      description: string, proposed?: Draft, sourceFrameId?: string) {
+      description: string, proposed?: Draft, sourceFrameId?: string, elementEdit?: ScreenChange['elementEdit']) {
     const source = sourceFrameId ? screens.get(sourceFrameId) : undefined;
     const linkedIds = new Set<string>();
     for (const related of [frame, source]) {
@@ -765,6 +772,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         source: policy.source, digest: hash(policy.source), state: '정책 초안', linked: false });
     }
     const change = reviewScreenChange(action, frame.title, description, candidates, proposed);
+    if (elementEdit) change.elementEdit = elementEdit;
     const evidence = frame.sources ?? source?.sources ?? [];
     if (evidence.length) change.references = evidence;
     const commit = project?.commit ?? frame.commit ?? '';
@@ -778,10 +786,17 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       return;
     }
     if (body.reviewVersion !== version) reject('정책 검토 결과를 확인해 주세요. 내용이 바뀌었다면 다시 검사해 주세요.', 409);
+    if (elementEdit && body.instruction !== undefined) {
+      if (typeof body.instruction !== 'string' || body.instruction.length > 1500 || body.instruction.includes('\0')) {
+        reject('작업지시는 1,500자 이내로 입력해 주세요.');
+      }
+      if (body.instruction.trim()) change.instruction = body.instruction.trim();
+    }
     const reviewedAt = new Date().toISOString();
     const brief: AgentDevelopmentRequest['brief'] = { formatVersion: 1, project: { id, name }, screen: frameContext(frame),
       build: { commit, artifact }, title: screenChangeLabel[action] + ' · ' + frame.title,
-      gherkin: proposed?.source ?? '', digest: hash(fingerprint), sourceSha256: hash(proposed?.source ?? ''),
+      gherkin: proposed?.source ?? '', digest: hash(change.instruction ? JSON.stringify([fingerprint, change.instruction]) : fingerprint),
+      sourceSha256: hash(proposed?.source ?? ''),
       prototype: { interaction: documentInteraction }, repository, change: { ...change, reviewedAt } };
     return { id: 'dev-' + randomBytes(16).toString('hex'), sentAt: reviewedAt, pending: true,
       version: hash(JSON.stringify(brief)), brief };
@@ -803,13 +818,15 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
   }
   function outboxEntry(request: AgentDevelopmentRequest, repository: string | null, archived = false) {
     const current = !archived && availableDevelopmentRequest(request, repository);
-    const status = request.decision?.value ?? (!current ? 'stale' : request.pending ? 'draft' :
+    const status = request.completion ? 'completed' : request.decision?.value ?? (!current ? 'stale' : request.pending ? 'draft' :
       request.openedAt ? 'awaiting' : request.queuedAt ? 'queued' : 'sent');
     return { ...developmentRequestSummary(request), status, current,
-      ...(request.brief.change && { change: request.brief.change, version: request.version }), updatedAt: request.decision?.at ??
+      ...(request.brief.change && { change: request.brief.change, version: request.version }), completion: request.completion,
+      evidence: request.evidence,
+      updatedAt: request.completion?.at ?? request.decision?.at ??
       request.openedAt ?? request.queuedAt ?? request.sentAt };
   }
-  function updateDevelopmentRequest(request: AgentDevelopmentRequest, fields: Pick<AgentDevelopmentRequest, 'queuedAt' | 'openedAt' | 'decision'>) {
+  function updateDevelopmentRequest(request: AgentDevelopmentRequest, fields: Pick<AgentDevelopmentRequest, 'queuedAt' | 'openedAt' | 'decision' | 'completion' | 'evidence'>) {
     const key = developmentRequestKey(request);
     const latest = state.developmentRequests?.[key];
     if (!isCurrent() || latest?.id !== request.id || latest.pending || !availableDevelopmentRequest(latest, developmentRepository())) {
@@ -821,6 +838,21 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
   }
   function requiresDevelopmentApproval(request: AgentDevelopmentRequest) {
     return request.approvalRequired ?? Boolean(developmentKey || request.queuedAt || request.openedAt);
+  }
+
+  function receivedDevelopmentRequest(requestId: unknown, repository: string | null) {
+    if (typeof requestId !== 'string' || !/^dev-[a-f0-9]{32}$/.test(requestId)) {
+      reject('개발지시서 ID를 확인해 주세요.', 400);
+    }
+    const request = Object.values(state.developmentRequests ?? {}).find(delivery => delivery.id === requestId);
+    if (!request || request.pending) reject('이 프로젝트의 수신함에서 개발지시서를 찾지 못했습니다.', 404);
+    if (!availableDevelopmentRequest(request, repository)) {
+      reject('승인 버전 또는 대상 저장소가 바뀌었습니다. 최신 개발지시서를 보내 주세요.', 409);
+    }
+    if (requiresDevelopmentApproval(request) && request.decision?.value !== 'approved') {
+      reject('연결된 Codex 세션에서 이 지시서의 개발 승인을 먼저 확인해 주세요.', 409);
+    }
+    return request;
   }
 
   async function notifyDevelopmentRequests(notify: (projectId: string, requestId: string) => Promise<void>) {
@@ -1110,12 +1142,14 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
             url.searchParams.has('pm') || url.searchParams.has('handoff-check')) {
           reject('등록된 HTML 화면을 찾지 못했습니다.', 404);
         }
-        let adapter = isolatedStorage + canvasZoomBridge;
+        let adapter = isolatedStorage + canvasZoomBridge + registeredHtmlBridge;
         const activeEditor = editId === null ? undefined : editorFor(editId, url.searchParams.get('design'));
         const work = screenWork(htmlId ?? editId ?? '');
         for (const editor of frameEditors) {
           if (editor === activeEditor || editor.frameId !== (htmlId ?? editId)) continue;
-          const value = savedScreenEdit(work, editor)?.applied;
+          const saved = savedScreenEdit(work, editor);
+          const inspecting = editId !== null || url.searchParams.get('inspect') === '1';
+          const value = inspecting && editor.property === 'html-area' ? saved?.preview ?? saved?.applied : saved?.applied;
           if (value) adapter += renderAppliedEdit(editor, value);
         }
         if (editId !== null) {
@@ -1132,7 +1166,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
             adapter += composerEditFrame(editor, isComposerSpacing(editor, value) ? value : undefined, false, preselected);
           }
           if (designView || preselected) {
-            adapter += htmlSectionPicker(registered.regions, !designView);
+            adapter += htmlSectionPicker(registered.regions, !designView, preselected ? editor.selector : undefined);
           }
         } else if (htmlId !== null) {
           adapter += htmlSectionPicker(registered.regions, url.searchParams.get('inspect') === '1');
@@ -1311,6 +1345,35 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       const history = Object.values(state.developmentRequestHistory ?? {}).map(request => outboxEntry(request, repository, true));
       return respond(res, 200, { requests: [...active, ...history].sort((a, b) => b.sentAt.localeCompare(a.sentAt)) });
     }
+    if (req.method === 'POST' && url.pathname === '/api/cli-development-completion') {
+      const { requestId, version, at, proof } = await json(req);
+      if (typeof requestId !== 'string' || !/^dev-[a-f0-9]{32}$/.test(requestId) ||
+          typeof version !== 'string' || !/^[a-f0-9]{64}$/.test(version) ||
+          typeof at !== 'number' || !Number.isSafeInteger(at) || typeof proof !== 'string') {
+        reject('완료할 개발 요청과 버전을 확인해 주세요.', 400);
+      }
+      const actor = Math.abs(Date.now() - at) <= 60_000 && cliAuthority
+        ? cliAuthority(developmentCompletionMessage({ origin, projectId: id, requestId, version, at }), proof) : undefined;
+      if (!actor) reject('개발을 완료한 로컬 터미널을 확인해 주세요.', 403);
+      const request = state.developmentRequests?.[requestId];
+      const repository = developmentRepository();
+      if (!isCurrent() || !request?.brief.change?.elementEdit || request.version !== version || request.pending ||
+          !availableDevelopmentRequest(request, repository)) reject('현재 화면 변경 개발 요청을 확인해 주세요.', 409);
+      if (request.decision?.value === 'declined' || (requiresDevelopmentApproval(request) && request.decision?.value !== 'approved')) {
+        reject('개발 승인이 기록된 뒤 완료할 수 있습니다.', 409);
+      }
+      if (request.completion) return respond(res, 200, { completion: request.completion });
+      let code;
+      try {
+        code = await developmentCommit(process.env.POLICY_CANVAS_IMPLEMENTATION_ROOT, repository, request.brief.build.commit, requestId);
+      } catch (error) {
+        reject(error instanceof Error ? error.message : '개발 커밋을 확인하지 못했습니다.', 409);
+      }
+      const completion = state.developmentRequests?.[requestId]?.completion ??
+        { ...code, at: new Date().toISOString(), actor: 'os:' + actor };
+      updateDevelopmentRequest(request, { completion });
+      return respond(res, 200, { completion });
+    }
     if (req.method === 'POST' && url.pathname === '/api/development-request-decision') {
       const token = req.headers.authorization;
       if (!developmentKey || typeof token !== 'string' || !/^Bearer [a-f0-9]{64}$/.test(token) ||
@@ -1345,16 +1408,22 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
           .filter(request => !request.pending && availableDevelopmentRequest(request, repository))
           .sort((left, right) => right.sentAt.localeCompare(left.sentAt)).map(developmentRequestSummary) });
       }
-      if (!/^dev-[a-f0-9]{32}$/.test(requestId)) reject('개발지시서 ID를 확인해 주세요.', 400);
-      const request = requests.find(delivery => delivery.id === requestId);
-      if (!request || request.pending) reject('이 프로젝트의 수신함에서 개발지시서를 찾지 못했습니다.', 404);
-      if (!availableDevelopmentRequest(request, repository)) {
-        reject('승인 버전 또는 대상 저장소가 바뀌었습니다. 최신 개발지시서를 보내 주세요.', 409);
-      }
-      if (requiresDevelopmentApproval(request) && request.decision?.value !== 'approved') {
-        reject('연결된 Codex 세션에서 이 지시서의 개발 승인을 먼저 확인해 주세요.', 409);
-      }
-      return respond(res, 200, { request: developmentRequestSummary(request), brief: request.brief });
+      const request = receivedDevelopmentRequest(requestId, repository);
+      return respond(res, 200, { request: outboxEntry(request, repository), brief: request.brief, version: request.version });
+    }
+    if (req.method === 'GET' && url.pathname === '/development-evidence') {
+      const request = receivedDevelopmentRequest(url.searchParams.get('request'), developmentRepository());
+      const evidenceId = url.searchParams.get('file') ?? '';
+      const item = /^[a-f0-9]{64}$/.test(evidenceId) && request.evidence?.find(entry => entry.id === evidenceId);
+      if (!item) reject('요청에 첨부된 검수 자료를 찾지 못했습니다.', 404);
+      let bytes;
+      try { bytes = readEvidence(evidenceDirectory, item.id); }
+      catch { reject('등록한 검수 파일을 열 수 없습니다.', 404); }
+      res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+      res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+      res.writeHead(200, { 'Content-Type': item.mime === 'text/html' ? 'text/html; charset=utf-8' : item.mime,
+        'Content-Length': bytes.length });
+      return res.end(bytes);
     }
     if (req.method === 'GET' && url.pathname === '/api/operations') {
       const repository = listProjects().find(record => record.id === id)?.repository;
@@ -1374,6 +1443,20 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     }
     if (req.method !== 'POST' || !url.pathname.startsWith('/api/')) reject('요청한 화면을 찾지 못했습니다.', 404);
     if (req.headers.origin !== origin || req.headers['x-policy-session'] !== requestKey) reject('이 브라우저의 작업 세션을 확인해 주세요.', 403);
+    if (url.pathname === '/api/development-evidence') {
+      const body = await json(req, attachmentRequestBytes);
+      const request = receivedDevelopmentRequest(body.requestId, developmentRepository());
+      if (!isCurrent() || body.version !== request.version) reject('개발 요청을 다시 열고 첨부해 주세요.', 409);
+      let prepared;
+      try { prepared = prepareEvidence(body, process.env.POLICY_CANVAS_IMPLEMENTATION_ROOT); }
+      catch (error) { reject(error instanceof Error ? error.message : '검수 파일을 확인해 주세요.', 400); }
+      const evidence = request.evidence ?? [];
+      if (evidence.some(item => item.id === prepared.item.id)) return respond(res, 200, { evidence });
+      if (evidence.length >= 8) reject('한 요청에 검수 파일을 8개까지 첨부할 수 있습니다.', 409);
+      storeEvidence(evidenceDirectory, prepared.item.id, prepared.bytes);
+      const updated = updateDevelopmentRequest(request, { evidence: [...evidence, prepared.item] });
+      return respond(res, 201, { evidence: updated.evidence });
+    }
     if (url.pathname === '/api/policy-document') {
       const sourceLimit = 512 * 1024 + 32; // Imported policy plus a Gherkin fence.
       const { source } = await json(req, sourceLimit * 6 + 64);
@@ -1750,7 +1833,25 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         return respond(res, 201, { state: workspaceView(), editor });
       } else if (url.pathname === '/api/screen-edit') {
         const { editor, edit } = requireScreenEdit(body, frameId, work);
-        if (body.action === 'discard' && edit.preview) {
+        if (body.action === 'preview' && editor.property === 'html-area') {
+          const selection = resolveSelection(body.screenSelection, frame);
+          const context = parseHtmlAreaContext(body.htmlContext);
+          const preview = body.patch;
+          if (!context || !matchesDesignArea(editor, selection?.anchor) ||
+              (preview !== null && (!isHtmlAreaPatch(preview) || (preview.text !== undefined && !context.editableText)))) {
+            reject('선택한 영역의 수정 값을 다시 확인해 주세요.', 409);
+          }
+          const current = edit.preview ?? edit.applied;
+          if (preview) {
+            const tokens = cssDesignTokens(stylesFromHtml(registeredHtml.get(frameId)?.html ?? ''));
+            for (const [name, value] of Object.entries(context.tokens)) tokens.set(name, value);
+            const changedStyles = Object.fromEntries(Object.entries(preview.styles)
+              .filter(([property, value]) => !isHtmlAreaPatch(current) || current.styles[property] !== value));
+            if (!usesDeclaredCssTokens(changedStyles, tokens)) reject('선택한 영역의 수정 값을 다시 확인해 주세요.');
+          }
+          const next = preview && JSON.stringify(preview) !== JSON.stringify(edit.applied) ? preview : undefined;
+          storeScreenEdit(frameId, work, { ...edit, preview: next });
+        } else if (body.action === 'discard' && edit.preview) {
           storeScreenEdit(frameId, work, { ...edit, preview: undefined });
         } else if (frame && ((body.action === 'apply' && edit.preview) || (body.action === 'reset' && edit.applied))) {
           const value = body.action === 'apply' ? edit.preview : undefined;
@@ -1766,7 +1867,10 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
             const after = typeof value === 'string' ? editor.spacing[value] : baseline;
             description = editor.label + '의 ' + designPropertyLabel(editor.property) + ' 값을 ' + before + 'px에서 ' + after + 'px로 변경합니다.';
           }
-          const development = checkScreenChange(res, body, 'edit', frame, description);
+          const elementEdit = { operation: body.action === 'reset' ? 'reset' : 'apply', component: editor.component,
+            label: editor.label, selector: editor.selector ?? '#' + editor.domId, property: editor.property,
+            before: edit.applied ?? null, after: value ?? null } as const;
+          const development = checkScreenChange(res, body, 'edit', frame, description, undefined, undefined, elementEdit);
           if (!development) return;
           const request = { ...development, changeTarget: editor.designRevision };
           storeScreenEdit(frameId, work, { ...edit, applied: value, preview: undefined }, withChangeRequest(request));
@@ -1808,7 +1912,8 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
             '요소에 직접 들어 있는 텍스트 수정은 editableText가 true일 때만 text에 전체 새 문구를 넣으세요. 문구 유지 시 text는 null입니다.',
             '프로젝트 디자인 시스템과 선택한 요소의 기존 컴포넌트·변형을 유지하세요. 수정하는 속성에 맞는 토큰이 screenTokens에 있으면 CSS의 var(--토큰명)으로 사용하세요.',
             '현재 화면에서 사용할 수 없는 CSS 변수나 새 토큰을 만들지 마세요. 적절한 토큰이 없으면 프로젝트의 값과 비율에 맞춰 필요한 값만 지정하세요.',
-            '기존 시안은 서버가 유지합니다. 현재 요청으로 바뀌는 스타일만 반환하세요.',
+            '직접 편집과 AI 편집은 하나의 시안으로 이어집니다. 기존 시안에서 현재 요청이 바꾸는 스타일만 반환하세요.',
+            '자동 배치는 현재 레이아웃을 보존하면서 CSS flex 또는 grid의 흐름을 활용하세요. 문구나 크기 변화에 다른 요소가 자연스럽게 반응하도록, 별도 요청 없이 요소를 절대 위치에 두지 마세요.',
             '동작이나 표시 조건을 바꾸는 요청은 outcome을 policy로 두세요. 다른 영역을 지정해야 하거나 요청이 불명확하면 outcome을 clarify로 두세요.',
             'policy와 clarify에는 빈 styles와 null text를 반환하세요. 저장이나 승인이 완료됐다고 말하지 마세요.',
           ] : [
