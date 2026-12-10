@@ -1,6 +1,7 @@
 import { isSuggestionKey, isVirtualSpace, suggestedComposerText, supportsSpaceAcceptance } from './composer-suggestion.js';
 import { attachmentAccept, attachmentBytes, attachmentFormat, attachmentLimit } from './attachment-rules.mjs';
 import { reviewPrototypeUrl } from './review-prototype.mjs';
+import { bridgeReviewLimit, matchesBridgeDocument, parseBridgeReview } from './review-bridge-import.mjs';
 import { designBaselineValue, designPropertyLabel, isScreenEditValue, matchesDesignArea } from './composer-edit.mjs';
 import { renderPolicyDocument } from './policy-document.js';
 import { parseStateEvent, verificationCases, workflowStates } from './workflow-machine.mjs';
@@ -9,6 +10,7 @@ const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(element
 const board = ui['board-frame'];
 const areaComposer = ui['canvas-selection'];
 const areaMessage = ui['canvas-message'];
+const bridgeDialog = ui['review-bridge-dialog'];
 const workspace = document.querySelector('.workspace');
 const chatResize = ui['chat-resize'];
 const chatWidthKey = 'policy-canvas.tablet-chat-width';
@@ -60,6 +62,9 @@ let screenAuthoring;
 let projectDesign;
 let projectPolicyContext;
 let screenEditing;
+let bridgeReview;
+let pendingBridgeReview;
+let bridgeImportSequence = 0;
 let selectedArea;
 let areaPoint;
 let areaComposerOpen = false;
@@ -1961,6 +1966,74 @@ ui['edit-screen'].addEventListener('click', () => {
   boardAction('workspace:html-open', { id: selected, inspect: true });
 });
 
+function renderBridgeReview() {
+  const commentPicker = ui['review-bridge-comment'];
+  const comment = bridgeReview?.comments[commentPicker.value];
+  const frame = frames.get(selected);
+  const sameDocument = frame && bridgeReview && matchesBridgeDocument(bridgeReview.document, frame, projectPath, location.origin);
+  const anchor = sameDocument && comment?.anchor;
+  const tooLong = comment && comment.text.length > areaMessage.maxLength;
+  ui['review-bridge-load'].disabled = !comment || tooLong;
+  ui['review-bridge-load'].textContent = anchor ? '영역과 요청 불러오기' : '캔버스에서 영역 선택';
+  ui['review-bridge-status'].textContent = tooLong ? '이 코멘트는 수정 요청 한도인 3,500자를 넘습니다.' :
+    comment ? (anchor ? '캔버스에서 선택된 요소와 요청을 확인한 뒤 AI에게 보낼 수 있습니다.' :
+      '현재 HTML에서 위치를 다시 선택하면 가져온 코멘트가 수정 요청에 입력됩니다.') :
+      'HTML Review Bridge에서 내보낸 review.json을 선택하세요.';
+}
+
+ui['review-bridge-import'].addEventListener('click', () => {
+  if (busy || !frames.get(selected)?.html) return;
+  pendingBridgeReview = undefined;
+  bridgeReview = undefined;
+  ui['review-bridge-form'].reset();
+  ui['review-bridge-comment'].replaceChildren();
+  ui['review-bridge-comment-field'].hidden = true;
+  renderBridgeReview();
+  bridgeDialog.showModal();
+});
+ui['review-bridge-cancel'].addEventListener('click', () => bridgeDialog.close());
+ui['review-bridge-file'].addEventListener('change', async () => {
+  const input = ui['review-bridge-file'];
+  const file = input.files[0];
+  bridgeReview = undefined;
+  ui['review-bridge-comment'].replaceChildren();
+  ui['review-bridge-comment-field'].hidden = true;
+  renderBridgeReview();
+  if (!file) return;
+  try {
+    if (file.size > bridgeReviewLimit) throw new Error('1MB 이하의 review.json 파일을 선택하세요.');
+    const source = await file.text();
+    if (!bridgeDialog.open || input.files[0] !== file) return;
+    bridgeReview = parseBridgeReview(JSON.parse(source));
+    ui['review-bridge-comment'].replaceChildren(...bridgeReview.comments.map(({ number, text }, index) =>
+      new Option('#' + number + ' ' + text.replace(/\s+/g, ' ').slice(0, 150), index)));
+    ui['review-bridge-comment-field'].hidden = false;
+    renderBridgeReview();
+  } catch (error) {
+    if (!bridgeDialog.open || input.files[0] !== file) return;
+    ui['review-bridge-status'].textContent = error instanceof SyntaxError ? 'review.json 파일을 읽을 수 없습니다.' : error.message;
+  }
+});
+ui['review-bridge-comment'].addEventListener('change', renderBridgeReview);
+ui['review-bridge-form'].addEventListener('submit', event => {
+  event.preventDefault();
+  const frame = frames.get(selected);
+  const comment = bridgeReview?.comments[ui['review-bridge-comment'].value];
+  if (busy || !frame?.html || !comment || comment.text.length > areaMessage.maxLength) return;
+  const matches = matchesBridgeDocument(bridgeReview.document, frame, projectPath, location.origin);
+  const anchor = matches ? comment.anchor : null;
+  const reviewImportId = anchor ? ++bridgeImportSequence : undefined;
+  pendingBridgeReview = { frameId: frame.id, reviewImportId, text: comment.text };
+  bridgeDialog.close();
+  if (screenEditing) exitScreenEdit(true, false);
+  if (anchor) {
+    boardAction('workspace:review-import', { id: frame.id, reviewImportId, anchor });
+  } else {
+    boardAction('workspace:html-open', { id: frame.id, inspect: true });
+    notice('가져온 코멘트를 적용할 요소를 선택하세요.', false, true);
+  }
+});
+
 function areaForDialogue(frameId) {
   if (screenEditing) return screenEditing.selection;
   return dialogueArea?.frameId === frameId ? dialogueArea : undefined;
@@ -2770,6 +2843,8 @@ function renderWork() {
   ui['edit-screen'].textContent = html ? '영역 수정' : 'AI로 화면 수정';
   ui['edit-screen'].disabled = busy;
   ui['edit-screen'].setAttribute('aria-pressed', String(Boolean(screenEditing)));
+  ui['review-bridge-import'].hidden = !html;
+  ui['review-bridge-import'].disabled = busy || Boolean(openingAreaRequest);
   ui['no-linked-policy'].hidden = Boolean(framePolicies(id).length || activePolicy(id) || record.sourcePolicy || editing);
   ui['policy-editor'].hidden = !editing;
   ui['save-policy-draft'].disabled = busy;
@@ -4025,6 +4100,7 @@ function loadComposer() {
 function select(id) {
   if (!frames.has(id) || id === selected) return;
   selected = id;
+  pendingBridgeReview = undefined;
   if (!conversationLibrary) {
     const libraryUrl = projectUrl('/conversations?' + new URLSearchParams({ screen: id }));
     ui['conversation-library-link'].href = libraryUrl;
@@ -4121,6 +4197,7 @@ addEventListener('message', event => {
       if (item.frameId !== selected || !item.anchor?.cssPath || !item.section ||
           typeof item.label !== 'string' || !Number.isFinite(item.point?.x) || !Number.isFinite(item.point?.y) ||
           openingAreaRequest) break;
+      if (item.reviewImportId && item.reviewImportId !== pendingBridgeReview?.reviewImportId) break;
       selectedArea = { frameId: item.frameId, label: item.label, anchor: item.anchor, section: item.section,
         artifact: frames.get(item.frameId)?.artifact ?? project?.artifact };
       if (frames.get(item.frameId)?.html && item.htmlContext) {
@@ -4128,9 +4205,27 @@ addEventListener('message', event => {
       }
       areaPoint = item.point;
       areaComposerOpen = true;
-      areaMessage.value = areaDrafts.get(areaDraftKey(selectedArea)) ?? '';
+      const draftKey = areaDraftKey(selectedArea);
+      let draft = areaDrafts.get(draftKey) ?? '';
+      if (pendingBridgeReview?.frameId === item.frameId && pendingBridgeReview.reviewImportId === item.reviewImportId) {
+        const imported = pendingBridgeReview.text;
+        pendingBridgeReview = undefined;
+        const combined = draft && draft !== imported ? draft + '\n\n' + imported : imported;
+        if (combined.length <= areaMessage.maxLength) {
+          draft = combined;
+          areaDrafts.set(draftKey, draft);
+          notice('');
+        } else notice('기존 수정 요청과 가져온 코멘트를 합치면 3,500자를 넘습니다.', true);
+      }
+      areaMessage.value = draft;
       renderAreaContext();
       if (!areaComposer.hidden && !matchMedia('(pointer: coarse)').matches) areaMessage.focus({ preventScroll: true });
+      break;
+    case 'board:review-import-miss':
+      if (pendingBridgeReview?.frameId === item.frameId && pendingBridgeReview.reviewImportId === item.reviewImportId) {
+        pendingBridgeReview.reviewImportId = undefined;
+        notice('원래 요소를 확정할 수 없습니다. 수정할 요소를 직접 선택하세요.', false, true);
+      }
       break;
     case 'board:area-position':
       if (item.frameId === selectedArea?.frameId && Number.isFinite(item.point?.x) && Number.isFinite(item.point?.y)) {

@@ -67,6 +67,7 @@
       </div>
       <div class="toolbar-work" role="group" aria-label="선택한 화면 작업">
         <button id="edit-screen" type="button" class="secondary" aria-pressed="false" hidden>AI로 화면 수정</button>
+        <button id="review-bridge-import" type="button" class="tool" hidden>검토 가져오기</button>
         <button id="ai-toggle" type="button" class="tool toolbar-ai" aria-controls="panel-ai" aria-expanded="false" disabled>AI 대화</button>
         <button id="properties-toggle" type="button" class="primary" aria-controls="inspector" aria-expanded="false" disabled>화면 검토</button>
       </div>
@@ -669,6 +670,20 @@
       <footer class="canvas-create-footer">
         <button type="button" id="screen-from-unlinked-policy" class="secondary">새 화면 등록</button>
         <button type="submit" id="attach-unlinked-policy-submit" class="primary">화면에 연결</button>
+      </footer>
+    </form>
+  </dialog>
+  <dialog id="review-bridge-dialog" class="canvas-create-dialog" aria-labelledby="review-bridge-title">
+    <header><h2 id="review-bridge-title">HTML Review Bridge 가져오기</h2></header>
+    <form id="review-bridge-form" class="canvas-create-form">
+      <div class="canvas-create-fields">
+        <label class="canvas-create-field">검토 파일<input id="review-bridge-file" type="file" accept=".json,application/json"></label>
+        <label class="canvas-create-field" id="review-bridge-comment-field" hidden>코멘트<select id="review-bridge-comment"></select></label>
+        <p id="review-bridge-status" class="screen-notes" role="status"></p>
+      </div>
+      <footer class="canvas-create-footer">
+        <button id="review-bridge-cancel" type="button" class="secondary">취소</button>
+        <button id="review-bridge-load" type="submit" class="primary" disabled>영역과 요청 불러오기</button>
       </footer>
     </form>
   </dialog>

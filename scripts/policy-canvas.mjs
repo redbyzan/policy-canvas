@@ -165,6 +165,7 @@ function commandDev(options = {}) {
   if (!existsSync(sources)) writeFileSync(sources, '{}\n');
   // Project-local isolation: drop inherited POLICY_CANVAS_* settings, then set our own.
   const env = { ...process.env };
+  const reviewBridgeBundle = env.POLICY_CANVAS_REVIEW_BRIDGE_BUNDLE;
   for (const key of Object.keys(env)) if (key.startsWith('POLICY_CANVAS_')) delete env[key];
   Object.assign(env, {
     POLICY_CANVAS_LOCAL_HANDOFF: '1',
@@ -175,6 +176,7 @@ function commandDev(options = {}) {
     POLICY_CANVAS_IMPLEMENTATION_ROOT: process.cwd(),
     ...(options.cucumber === 'local' && { POLICY_CANVAS_CUCUMBER: '1' }),
     POLICY_CANVAS_SOURCES: sources,
+    ...(reviewBridgeBundle && { POLICY_CANVAS_REVIEW_BRIDGE_BUNDLE: resolve(reviewBridgeBundle) }),
     ...(operationRegistry && { POLICY_CANVAS_OPERATION_REGISTRY: operationRegistry }),
   });
   if (process.getuid) {

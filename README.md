@@ -273,6 +273,8 @@ AI 대화에서는 작업할 화면을 고정합니다. 대화 중 다른 화면
 
 ### HTML Review Bridge로 화면 영역 선택
 
+HTML Review Bridge에서 검토 묶음을 내보낸 뒤 해당 HTML 화면의 **검토 가져오기**에서 `review.json`을 엽니다. 코멘트를 고르면 캔버스가 화면 지문 또는 주소를 확인하고, 일치하는 요소를 강조하며 수정 요청을 채웁니다. 캡처에 요소 정보가 없거나 위치가 달라졌으면 현재 화면에서 대상 요소를 선택합니다. 캔버스에서 영역과 요청을 확인한 뒤 **시안 만들기**를 누릅니다.
+
 공용 대화 레이아웃에서 HTML 영역을 클릭하면 선택 테두리와 작성 말풍선이 표시됩니다. 편집 규칙을 연결한 영역에는 바꿀 수 있는 속성이 표시됩니다. 요청을 적고 **시안 만들기**를 누르면 오른쪽 대화에 요청과 답변이 표시되고 캔버스에 시안이 열립니다. 같은 말풍선에서 **질문 보내기**로 영역에 관해 물을 수 있습니다.
 
 로컬 시범은 HTML Review Bridge의 원본 코어를 별도 체크아웃에서 빌드합니다. 캔버스의 어댑터는 원본의 `buildElementAnchor`와 `inferSectionFromElement`를 호출해 결과를 브라우저와 서버 사이에 전달합니다.
@@ -288,7 +290,7 @@ git -C "$bridge_dir" checkout --detach 9e124179d6c563b1d683149d5d3ad4556955b545
 POLICY_CANVAS_REVIEW_BRIDGE_BUNDLE="$bundle_file" npm start
 ```
 
-같은 주소의 `?screen=layout&review=pm`에서 실제 HTML 영역을 검토합니다.
+같은 주소의 `?screen=layout&review=pm`에서 공용 대화 레이아웃을 검토합니다. 같은 환경 변수로 `npm exec -- policy-canvas dev`를 실행하면 등록된 HTML 화면에서도 번들이 선택 요소의 앵커와 섹션 문맥을 캔버스에 제공합니다.
 
 ### 캔버스에서 화면 수정 시안 만들기
 

@@ -467,6 +467,11 @@
     node.dataset.live = 'true';
     media.append(frame);
     preview = { frameId, frame, node, image, hit, controls, status };
+    frame.addEventListener('load', () => {
+      if (preview?.frame !== frame) return;
+      preview.loaded = true;
+      selectImportedArea();
+    });
     select(frameId);
     focus(frameId, true);
     return preview;
@@ -503,6 +508,12 @@
     const result = mountPreview(frameId, projectPath + '/frame?' + query, 'HTML 화면', 'HTML 닫기',
       inspect ? '수정할 요소를 선택하세요.' : '등록된 HTML 화면');
     result.htmlMode = mode;
+  }
+
+  function selectImportedArea() {
+    if (!preview?.loaded || !preview.reviewImport) return;
+    preview.frame.contentWindow?.postMessage({ ...preview.reviewImport, type: 'policy-canvas:review-import' }, '*');
+    preview.reviewImport = undefined;
   }
 
   function showDesign(frameId, designRevision) {
@@ -680,10 +691,12 @@
       if (event.data?.type === 'policy-canvas:area') {
         if (preview.pmMode !== 'inspect' && !preview.htmlMode && !preview.editing &&
             !(preview.designView && frames.get(preview.frameId)?.html)) return;
-        const { anchor, section, label, point, htmlContext } = event.data;
+        const { anchor, section, label, point, htmlContext, reviewImportId } = event.data;
         preview.areaPoint = [point?.x, point?.y].every(value => Number.isFinite(value) && value >= 0 && value <= 1)
           ? point : { x: .5, y: .5 };
-        notify('board:area', { frameId: preview.frameId, anchor, section, label, htmlContext, point: areaPosition() });
+        notify('board:area', { frameId: preview.frameId, anchor, section, label, htmlContext, reviewImportId, point: areaPosition() });
+      } else if (preview.htmlMode === 'inspect' && event.data?.type === 'policy-canvas:review-import-miss') {
+        notify('board:review-import-miss', { frameId: preview.frameId, reviewImportId: event.data.reviewImportId });
       } else if (preview.pmMode) {
         const { type, step, version } = event.data ?? {};
         const comparison = preview.pmMode === 'compare';
@@ -737,6 +750,13 @@
         break;
       case 'workspace:pm-open': openPmPilot(action.id, action.mode); break;
       case 'workspace:html-open': openHtmlScreen(action.id, action.inspect === true); break;
+      case 'workspace:review-import':
+        openHtmlScreen(action.id, true);
+        if (preview?.frameId === action.id && preview.htmlMode === 'inspect') {
+          preview.reviewImport = { reviewImportId: action.reviewImportId, anchor: action.anchor };
+          selectImportedArea();
+        }
+        break;
       case 'workspace:pm-close':
         if (preview?.pmMode) closePreview();
         break;

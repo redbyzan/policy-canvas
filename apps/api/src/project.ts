@@ -47,6 +47,8 @@ const isConversationTarget = (value: unknown): value is string => value === proj
 const pmReviewSource = readFileSync(new URL('../../../pilot/pm-review.feature', import.meta.url), 'utf8');
 const bridgeBundle = process.env.POLICY_CANVAS_REVIEW_BRIDGE_BUNDLE;
 const reviewBridge = bridgeBundle ? readFileSync(bridgeBundle, 'utf8').replace(/<\/script/gi, '<\\/script') : '';
+const registeredHtmlBridge = reviewBridge.includes('data-policy-canvas-anchor-only')
+  ? '<script data-policy-canvas-anchor-only>' + reviewBridge + '</script>' : '';
 
 interface Proposal {
   id: string;
@@ -115,6 +117,7 @@ const staticFiles = new Map<string, [file: string, type: string, directory?: str
   ['/composer-suggestion.js', ['composer-suggestion.js', 'text/javascript']],
   ['/policy-document.js', ['policy-document.js', 'text/javascript']],
   ['/review-prototype.mjs', ['review-prototype.mjs', 'text/javascript', fileURLToPath(new URL('../../../lib/', import.meta.url))]],
+  ['/review-bridge-import.mjs', ['review-bridge-import.mjs', 'text/javascript', fileURLToPath(new URL('../../../lib/', import.meta.url))]],
   ['/workflow-machine.mjs', ['workflow-machine.mjs', 'text/javascript', fileURLToPath(new URL('../../../lib/', import.meta.url))]],
   ['/composer-edit.mjs', ['composer-edit.mjs', 'text/javascript', fileURLToPath(new URL('../../../lib/', import.meta.url))]],
   ['/attachment-rules.mjs', ['attachment-rules.mjs', 'text/javascript', fileURLToPath(new URL('../../../lib/', import.meta.url))]],
@@ -1110,7 +1113,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
             url.searchParams.has('pm') || url.searchParams.has('handoff-check')) {
           reject('등록된 HTML 화면을 찾지 못했습니다.', 404);
         }
-        let adapter = isolatedStorage + canvasZoomBridge;
+        let adapter = isolatedStorage + canvasZoomBridge + registeredHtmlBridge;
         const activeEditor = editId === null ? undefined : editorFor(editId, url.searchParams.get('design'));
         const work = screenWork(htmlId ?? editId ?? '');
         for (const editor of frameEditors) {
