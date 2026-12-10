@@ -6,7 +6,8 @@ import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { OnboardError, buildOnboarding, isOwnedBuild, writeOnboarding } from '../lib/onboard.mjs';
 import { installSkills } from '../lib/skills-install.mjs';
-import { approveCommand, localOrigin, readCliProof, resolveTarget, reviewCommand, signDevelopmentCompletion, statusCommand } from '../lib/policy-review-client.mjs';
+import { approveCommand, localOrigin, readCliProof, resolveTarget, reviewCommand, statusCommand, terminalText } from '../lib/policy-review-client.mjs';
+import { developmentClient, developmentRequestId } from '../lib/development-request-client.mjs';
 import { completePolicyImplementation, verifyPolicyImplementation } from '../lib/policy-implementation.mjs';
 import { AstBuilder, GherkinClassicTokenMatcher, Parser } from '@cucumber/gherkin';
 import { IdGenerator } from '@cucumber/messages';
@@ -388,30 +389,29 @@ else if (command === 'verify-implementation') {
     if (!verifyPolicyImplementation(process.cwd(), options.project)) fail('연결된 구현 검사가 실패했습니다.');
   } catch (error) { fail(error.message); }
 }
-else if (command === 'complete-request') {
-  const { project, request, url } = options;
-  if (!/^[a-z0-9-]{1,64}$/.test(project ?? '') || !/^dev-[a-f0-9]{32}$/.test(request ?? '')) {
-    fail('--project <프로젝트 ID> --request <개발 요청 ID>를 지정해 주세요.');
+else if (['development-requests', 'attach-evidence', 'complete-request'].includes(command)) {
+  const { project, request, url, file } = options;
+  if (!/^[a-z0-9-]{1,64}$/.test(project ?? '') ||
+      ((request !== undefined || command !== 'development-requests') && !developmentRequestId.safeParse(request).success)) {
+    fail('--project <프로젝트 ID>와 필요한 경우 --request <개발 요청 ID>를 지정해 주세요.');
   }
+  if (command === 'attach-evidence' && !file?.trim()) fail('--file <프로젝트 안의 HTML 또는 이미지 경로>를 지정해 주세요.');
   try {
-    const origin = localOrigin(url ?? 'http://127.0.0.1:' + parsePort(readConfig().port));
-    const endpoint = origin + '/p/' + project + '/api/';
-    const call = async (route, options) => {
-      const response = await fetch(endpoint + route, { ...options, redirect: 'error', signal: AbortSignal.timeout(12_000) });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error ?? '정책 캔버스 HTTP ' + response.status);
-      return data;
-    };
-    const { version } = await call('development-requests?id=' + request);
-    if (!/^[a-f0-9]{64}$/.test(version ?? '')) throw new Error('개발 요청 버전을 찾지 못했습니다.');
-    const at = Date.now();
-    const proof = signDevelopmentCompletion(readCliProof(resolve(cliApprovalProofFile)),
-      { origin, projectId: project, requestId: request, version, at });
-    const { completion } = await call('cli-development-completion', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ requestId: request, version, at, proof }),
-    });
-    process.stdout.write('개발 완료를 기록했습니다. ' + completion.commit + '\n');
+    const client = developmentClient(url ?? 'http://127.0.0.1:' + parsePort(readConfig().port));
+    if (command === 'complete-request') {
+      const { completion } = await client.complete(project, request, resolve(cliApprovalProofFile));
+      process.stdout.write('개발 완료를 기록했습니다. ' + completion.commit + '\n');
+    } else {
+      let data;
+      if (command === 'attach-evidence') data = await client.attach(project, request, file);
+      else if (!request) data = await client.list(project);
+      else {
+        const detail = await client.read(project, request);
+        const { inboxUrl, files } = client.links(project, request, detail.request.evidence);
+        data = { ...detail, inboxUrl, request: { ...detail.request, evidence: files } };
+      }
+      process.stdout.write(terminalText(JSON.stringify(data, null, 2)).text + '\n');
+    }
   } catch (error) { fail(error.message); }
 }
 else if (command === 'complete-implementation') {
@@ -433,9 +433,10 @@ else if (command === 'mcp') {
   try {
     const { runAgentReviewMcp } = await import('../lib/agent-review-mcp.mjs');
     const { version } = JSON.parse(readFileSync(resolve(packageRoot, 'package.json'), 'utf8'));
-    await runAgentReviewMcp({ origin, version, developmentKeyFile: resolve(codexDevelopmentKeyFile) });
+    await runAgentReviewMcp({ origin, version, developmentKeyFile: resolve(codexDevelopmentKeyFile),
+      cliProofFile: resolve(cliApprovalProofFile) });
   } catch (error) {
     fail(error.message);
   }
 }
-else fail('사용법: policy-canvas <init|dev|check|review|approve|review-status|verify-implementation|complete-implementation|complete-request|onboard|skills install|mcp> [옵션]');
+else fail('사용법: policy-canvas <init|dev|check|review|approve|review-status|verify-implementation|complete-implementation|development-requests|attach-evidence|complete-request|onboard|skills install|mcp> [옵션]');

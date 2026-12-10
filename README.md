@@ -295,6 +295,8 @@ AI 대화에서는 작업할 화면을 고정합니다. 대화 중 다른 화면
 
 **프로젝트 관리 → 개발 수신함**에서 받은 요청을 선택한 뒤 **검수 자료 추가**를 엽니다. 프로젝트에 있는 파일은 로컬 경로를 입력하고, 다른 위치의 파일은 파일 선택을 사용합니다. HTML 보고서는 브라우저에서 열리고 PNG, JPEG, WebP 이미지는 수신함 안에서 바로 확인합니다. 보고서의 스타일과 이미지는 HTML 안에 포함해 저장하세요. 첨부본은 해당 로컬 캔버스의 요청에 보관되며, MCP 수신함도 같은 자료 링크를 반환합니다.
 
+터미널의 `policy-canvas development-requests --project <프로젝트 ID> [--request <요청 ID>]`로 수신함과 첨부 링크를 조회합니다. `policy-canvas attach-evidence --project <프로젝트 ID> --request <요청 ID> --file reports/검수보고.html`로 프로젝트 안의 검수 파일을 첨부합니다. MCP에서는 `policy_canvas_development_requests`, `policy_canvas_attach_development_evidence`, `policy_canvas_complete_development_request`를 사용합니다.
+
 만들어 둔 시안은 **프로토타입 → AI 수정 시안 → 시안 실행**에서 확인합니다. 한 화면에 시안이 여러 개면 열어 볼 영역을 선택합니다.
 
 ### AI 대화 전송과 응답
