@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isReviewFrameId, parseReviewResponse } from '../../../packages/contracts/review.mjs';
-import { policyDocument } from '../../../lib/policy-document.mjs';
+import { policyDocument, policyReadingView } from '../../../lib/policy-document.mjs';
 import { cliApprovalMessage } from '../../../lib/policy-review-client.mjs';
 import { policyImplementation, runPolicyCucumber } from '../../../lib/policy-implementation.mjs';
 import { createCodexConnector } from '../../../lib/codex.mjs';
@@ -1363,9 +1363,10 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     if (req.method !== 'POST' || !url.pathname.startsWith('/api/')) reject('요청한 화면을 찾지 못했습니다.', 404);
     if (req.headers.origin !== origin || req.headers['x-policy-session'] !== requestKey) reject('이 브라우저의 작업 세션을 확인해 주세요.', 403);
     if (url.pathname === '/api/policy-document') {
-      const { source } = await json(req, 128_000);
+      const sourceLimit = 512 * 1024 + 32; // Imported policy plus a Gherkin fence.
+      const { source } = await json(req, sourceLimit * 6 + 64);
       if (typeof source !== 'string') reject('확인할 정책 내용을 선택해 주세요.', 400);
-      return respond(res, 200, { document: source.length <= 32_000 ? policyDocument(source) : null });
+      return respond(res, 200, { document: Buffer.byteLength(source) <= sourceLimit ? policyReadingView(source) : null });
     }
     if (url.pathname === '/api/policy-implementation' || url.pathname === '/api/policy-implementation/run') {
       const { frameId, policyId, digest, scenario } = await json(req);

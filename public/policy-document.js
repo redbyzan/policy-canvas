@@ -56,6 +56,17 @@ function appendSections(parent, sections, level) {
 
 export function renderPolicyDocument(container, policy, source, level = 3) {
   container.replaceChildren();
+  if (policy && 'html' in policy) {
+    const markdown = element('div', '', 'policy-document-markdown');
+    // The API renders Markdown with raw HTML disabled and validates link destinations.
+    markdown.innerHTML = policy.html;
+    for (const block of markdown.querySelectorAll('[data-policy-gherkin]')) {
+      const document = policy.gherkin[Number(block.dataset.policyGherkin)];
+      renderPolicyDocument(block, document, '', Math.min(level + 1, 6));
+    }
+    container.append(markdown);
+    return;
+  }
   if (!policy?.sections.length) {
     if (source) container.append(element('p', source, 'policy-document-text'));
     return;

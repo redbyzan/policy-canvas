@@ -257,6 +257,38 @@
           ]
         }
       }
+    ],
+    "policy-canvas-minimap": [
+      {
+        "policyFile": "policies/projects/canvas-minimap.feature",
+        "policySha256": "868d470fc169c35ada5e26ad03cc801ebc5121c6504859d5614fa919495ae616",
+        "scenario": "전체 프레임과 현재 보이는 영역을 미니맵에서 확인한다",
+        "implementation": [
+          {
+            "path": "public/canvas-bridge.js",
+            "anchor": "function mountMinimap() {",
+            "lines": 99,
+            "description": "프레임 배치와 현재 영역을 표시하고 드래그와 방향키로 캔버스 이동"
+          },
+          {
+            "path": "public/canvas-bridge.css",
+            "anchor": "position: absolute; left: 16px; bottom: 16px; z-index: 2; box-sizing: border-box;",
+            "lines": 25,
+            "description": "캔버스 왼쪽 하단 미니맵과 태블릿 이동 도구 배치"
+          }
+        ],
+        "checks": [],
+        "baseCommit": "e60766421b09fd8f183df5a1f8a41e5cb1996ba2",
+        "cucumber": {
+          "support": [
+            "test/cucumber/canvas-product.steps.mjs"
+          ],
+          "inputs": [
+            "test/cucumber/canvas-fixture.mjs",
+            "lib/onboard-board.mjs"
+          ]
+        }
+      }
     ]
   }
 }

@@ -47,6 +47,7 @@
     "import:chat": "node scripts/import-chat.mjs",
     "pretest": "npm run build --workspace @policy-canvas/api",
     "test": "node --test test/*.test.mjs",
+    "test:canvas-minimap": "npm run build --workspace @policy-canvas/api && cucumber-js --import test/cucumber/canvas-product.steps.mjs policies/projects/canvas-minimap.feature",
     "import:agent": "node scripts/import-agent-screens.mjs",
     "import:canvas": "node scripts/import-policy-canvas.mjs",
     "prepack": "npm run build",
@@ -59,6 +60,7 @@
     "@modelcontextprotocol/ext-apps": "1.7.5",
     "@modelcontextprotocol/sdk": "1.32.2",
     "express": "^5.1.0",
+    "markdown-it": "15.0.3",
     "smol-toml": "1.9.1",
     "zod": "4.6.7"
   },
