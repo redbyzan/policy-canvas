@@ -3897,6 +3897,7 @@ function renderImplementation(entry, context) {
       : previous
       ? 'Cucumber ' + (previous.status === 'passed' ? '통과' : '실패') + ' · ' + previous.cases + '개 사례 · ' +
         (previous.outcomes.PASSED ?? 0) + '개 단계 통과 · ' + formatReviewTime(previous.checkedAt)
+      : entry.cucumber.legacy ? '이전 방식으로 실행한 기록입니다 · Cucumber 테스트를 다시 실행해 주세요'
       : entry.cucumber.completedAt ? '개발 완료 · Cucumber 테스트 실행 가능' : '현재 코드의 Cucumber 결과 없음';
     if (previous) result.dataset.result = previous.status;
     line.append(result);
