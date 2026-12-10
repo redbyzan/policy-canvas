@@ -13,14 +13,14 @@ After(async function () {
   await Promise.all((this.fixtures ?? []).map(project => project.close()));
 });
 
-async function project(world, name, id, port) {
-  const directory = await fixture(name, id, port);
+async function project(world, name, id, port, extraFrames) {
+  const directory = await fixture(name, id, port, extraFrames);
   (world.fixtures ??= []).push(directory);
   return directory;
 }
 
-async function launch(world) {
-  const directory = await project(world);
+async function launch(world, extraFrames) {
+  const directory = await project(world, undefined, undefined, undefined, extraFrames);
   world.server = directory.launch(await unusedPort());
   await waitForServer(world.server, world.server.origin);
 }
@@ -140,6 +140,101 @@ function waitForCamera(world) {
     requestAnimationFrame(settle);
   }));
 }
+
+function minimapSnapshot(board) {
+  return board.getByRole('complementary', { name: '캔버스 미니맵' }).evaluate(map => {
+    function rect(element) {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return { x, y, width, height };
+    }
+    return {
+      map: rect(map),
+      view: rect(document.querySelector('#policy-canvas-viewport')),
+      indicator: rect(map.querySelector('.canvas-minimap-visible')),
+      frames: [...map.querySelectorAll('.canvas-minimap-frame')].map(mark => ({
+        marker: rect(mark),
+        frame: rect(document.querySelector('.canvas-artboard[data-frame-id="' + mark.dataset.frameId + '"] .artboard-preview')),
+      })),
+    };
+  });
+}
+
+Given('제품 화면 프레임이 있는 캔버스를 열었다', async function () {
+  await launch(this, 2);
+  const page = await open(this, 'screen=target');
+  this.board = page.frameLocator('#board-frame');
+  await this.board.getByRole('button', { name: 'HTML 닫기', exact: true }).click();
+  await waitForCamera(this.board.locator('#canvas-world'));
+  this.initialMap = await minimapSnapshot(this.board);
+});
+
+When('사용자가 캔버스를 이동하거나 확대·축소한다', async function () {
+  const world = this.board.locator('#canvas-world');
+  const viewport = await this.board.locator('#policy-canvas-viewport').boundingBox();
+  await this.page.mouse.move(viewport.x + 24, viewport.y + 24);
+  await this.page.mouse.wheel(350, 0);
+  await waitForCamera(world);
+  this.pannedMap = await minimapSnapshot(this.board);
+  await this.page.getByRole('button', { name: '확대', exact: true }).click();
+  await this.page.getByRole('button', { name: '확대', exact: true }).click();
+  await waitForCamera(world);
+  this.zoomedMap = await minimapSnapshot(this.board);
+  await this.page.getByRole('button', { name: '축소', exact: true }).click();
+  await waitForCamera(world);
+  this.zoomedOutMap = await minimapSnapshot(this.board);
+});
+
+Then('캔버스 왼쪽 하단의 미니맵에 전체 프레임 배치를 표시하고, 현재 보이는 영역을 테두리로 표시한다. 이동하거나 배율이 바뀌면 테두리의 위치와 크기를 갱신한다', async function () {
+  const { initialMap, pannedMap, zoomedMap, zoomedOutMap } = this;
+  const offset = map => map.indicator.x - map.frames[0].marker.x;
+  const relativeWidth = map => map.indicator.width / map.frames[0].marker.width;
+  assert.ok(offset(pannedMap) > offset(initialMap) + 1,
+    '미니맵의 현재 영역이 이동해야 합니다. ' + offset(initialMap) + ' → ' + offset(pannedMap) +
+    ' / ' + initialMap.frames[0].frame.x + ' → ' + pannedMap.frames[0].frame.x);
+  assert.ok(relativeWidth(zoomedMap) < relativeWidth(pannedMap), '확대하면 프레임에 비해 현재 영역이 작아져야 합니다.');
+  assert.ok(relativeWidth(zoomedOutMap) > relativeWidth(zoomedMap), '축소하면 프레임에 비해 현재 영역이 커져야 합니다.');
+
+  for (const { map, view, frames, indicator } of [initialMap, pannedMap, zoomedMap, zoomedOutMap]) {
+    assert.equal(map.x - view.x, 16);
+    assert.equal(view.y + view.height - map.y - map.height, 16);
+    assert.equal(frames.length, 3);
+    const scale = indicator.width / view.width;
+    assert.ok(scale > 0);
+    for (const { marker, frame } of frames) {
+      for (const dimension of ['width', 'height']) {
+        assert.ok(Math.abs(marker[dimension] - frame[dimension] * scale) < 0.1);
+      }
+      for (const axis of ['x', 'y']) {
+        assert.ok(Math.abs(marker[axis] - indicator[axis] - (frame[axis] - view[axis]) * scale) < 0.1);
+      }
+    }
+  }
+
+  const world = this.board.locator('#canvas-world');
+  const handle = this.board.getByRole('button', { name: '미니맵에서 캔버스 이동' });
+  const before = await measure(world);
+  const box = await handle.boundingBox();
+  const startX = box.x + box.width / 2;
+  const startY = box.y + box.height / 2;
+  await this.page.mouse.move(startX, startY);
+  await this.page.mouse.down();
+  await this.page.mouse.move(startX + 16, startY + 10, { steps: 4 });
+  await waitForCamera(world);
+  const dragged = await measure(world);
+  const duringDrag = await minimapSnapshot(this.board);
+  await this.page.mouse.up();
+  await waitForCamera(world);
+  assert.equal(dragged.scale, before.scale);
+  assert.ok(dragged.left < before.left && dragged.top < before.top, '박스를 오른쪽 아래로 끌면 캔버스 내용이 왼쪽 위로 이동해야 합니다.');
+  assert.ok(Math.abs(duringDrag.indicator.x - zoomedOutMap.indicator.x - 16) < 1);
+  assert.ok(Math.abs(duringDrag.indicator.y - zoomedOutMap.indicator.y - 10) < 1);
+  assert.deepEqual(await measure(world), dragged);
+  await handle.press('ArrowLeft');
+  const nudged = await measure(world);
+  assert.equal(nudged.scale, dragged.scale);
+  assert.equal(nudged.top, dragged.top);
+  assert.ok(Math.abs(nudged.left - dragged.left - 48) < 0.5);
+});
 
 When('Mac에서는 Command, Windows에서는 Ctrl을 누른 채 사용자가 위 또는 아래로 스크롤한다', async function () {
   const page = this.page;

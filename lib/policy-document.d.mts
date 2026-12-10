@@ -6,4 +6,6 @@ interface PolicyScenario {
 interface PolicyRule { kind: 'rule'; title: string; description: string; sections: PolicySection[] }
 type PolicySection = PolicyScenario | PolicyRule;
 export interface PolicyDocument { title: string; description: string; sections: PolicySection[] }
+export interface PolicyMarkdown { html: string; gherkin: PolicyDocument[] }
 export function policyDocument(source: unknown): PolicyDocument | null;
+export function policyReadingView(source: unknown): PolicyDocument | PolicyMarkdown | null;

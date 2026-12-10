@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { contract, documentDraftFrom, documentInteraction, draftFrom } from '../lib/policy.mjs';
-import { policyDocument } from '../lib/policy-document.mjs';
+import { policyDocument, policyReadingView } from '../lib/policy-document.mjs';
 
 const project = { commit: 'a'.repeat(40), artifact: 'b'.repeat(64), contract };
 const proposal = { ...contract, title: '일반 챗봇의 응답 기록', scenario: '질문과 답변을 같은 대화에 남긴다', sampleMessage: '주간 문의를 정리해 주세요.' };
@@ -83,4 +83,55 @@ test('정책 문서가 공통 조건, 규칙, 예시 표와 단계의 첨부 내
   assert.deepEqual(scenario.steps[0].table, [['field', 'value'], ['name', 'test']]);
   assert.deepEqual(scenario.steps[3], { label: '하지만', text: 'no duplicate is created', note: '<literal text>' });
   assert.deepEqual(scenario.examples[0].rows, [['name'], ['Ana']]);
+});
+
+test('정책 읽기 화면은 등록된 feature의 Markdown 펜스를 벗겨 시나리오를 표시한다', () => {
+  const { source } = documentDraftFrom(devicePolicy, project, { id: 'agent-phone-pair' });
+  const wrapped = ['```gherkin', source.trimEnd(), '```', ''].join('\r\n');
+  assert.deepEqual(policyReadingView(wrapped), policyDocument(source));
+});
+
+test('혼합 Markdown 정책은 Gherkin과 일반 코드 및 주변 설명을 원래 순서로 표시한다', () => {
+  const { source } = documentDraftFrom(devicePolicy, project, { id: 'agent-phone-pair' });
+  const mixed = [
+    '## 범위', '', '- **등록된 PC**', '', '| 값 |', '| --- |', '| 연결 |', '',
+    '~~~feature', source.trimEnd(), '~~~', '', '```text', '별도 기록', '```', '', '### 참고',
+  ].join('\n');
+  const { html, gherkin } = policyReadingView(mixed);
+  assert.match(html, /<h3>범위<\/h3>[\s\S]*<li><strong>등록된 PC<\/strong><\/li>[\s\S]*<table>/);
+  assert.match(html, /data-policy-gherkin="0"[\s\S]*<pre><code class="language-text">별도 기록[\s\S]*<h4>참고<\/h4>/);
+  assert.deepEqual(gherkin, [policyDocument(source)]);
+});
+
+test('지원하지 않는 Gherkin과 HTML은 읽기 화면에서 텍스트로 표시한다', () => {
+  const source = [
+    '<img src=x onerror="alert(1)">', '', '[링크](javascript:alert%281%29)', '',
+    '```gherkin', '기능을 해석할 수 없는 텍스트', '```',
+  ].join('\n');
+  const { html, gherkin } = policyReadingView(source);
+  assert.deepEqual(gherkin, []);
+  assert.match(html, /&lt;img/);
+  assert.match(html, /<pre><code class="language-gherkin">기능을 해석할 수 없는 텍스트/);
+  assert.doesNotMatch(html, /<img|href=/);
+});
+
+test('정책 Markdown의 외부 링크는 새 탭에서 열리고 이미지는 대체 텍스트를 표시한다', () => {
+  const source = [
+    '[문서](https://example.com/docs)', '[문의](mailto:support@example.com)',
+    '[로컬 경로](/internal)', '[파일](vscode://docs/overview)',
+    '![<미리보기>](https://example.com/preview.png)',
+  ].join('\n\n');
+  const { html } = policyReadingView(source);
+  assert.match(html, /<a href="https:\/\/example\.com\/docs" target="_blank" rel="noopener noreferrer">문서<\/a>/);
+  assert.match(html, /<a href="mailto:support@example\.com" target="_blank" rel="noopener noreferrer">문의<\/a>/);
+  assert.match(html, /<p>&lt;미리보기&gt;<\/p>/);
+  assert.doesNotMatch(html, /href="(?:\/internal|vscode:)|<img/);
+});
+
+test('정책 Markdown 표는 인라인 스타일 없이 열 정렬을 보존한다', () => {
+  const { html } = policyReadingView('| A | B | C |\n| :--- | :---: | ---: |\n| a | b | c |');
+  assert.match(html, /<th class="policy-document-align-left">A<\/th>/);
+  assert.match(html, /<td class="policy-document-align-center">b<\/td>/);
+  assert.match(html, /<td class="policy-document-align-right">c<\/td>/);
+  assert.doesNotMatch(html, /style=/);
 });

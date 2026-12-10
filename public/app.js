@@ -4192,7 +4192,10 @@ addEventListener('message', event => {
         notice('선택 영역과 디자인 규칙이 현재 화면 버전에서 일치하지 않습니다.', true);
       }
       break;
-    case 'board:screens': ui['screens-toggle'].setAttribute('aria-expanded', String(item.open)); break;
+    case 'board:screens':
+      ui['screens-toggle'].setAttribute('aria-expanded', String(item.open));
+      if (!item.open && item.restoreFocus) ui['screens-toggle'].focus({ preventScroll: true });
+      break;
     case 'board:closed-run':
       if (currentRun?.token === item.token) currentRun = undefined;
       break;

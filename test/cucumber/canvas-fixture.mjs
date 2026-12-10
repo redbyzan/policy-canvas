@@ -48,7 +48,7 @@ export async function waitForServer(server, origin) {
   throw new Error('캔버스 시작 시간 초과 ' + server.output());
 }
 
-export async function fixture(name = '검증 프로젝트', id = 'cucumber-product', configuredPort = 18479) {
+export async function fixture(name = '검증 프로젝트', id = 'cucumber-product', configuredPort = 18479, extraFrames = 0) {
   const directory = await mkdtemp(join(tmpdir(), 'canvas-cucumber-'));
   const project = join(directory, 'build');
   const local = join(directory, '.policy-canvas');
@@ -60,7 +60,12 @@ export async function fixture(name = '검증 프로젝트', id = 'cucumber-produ
   const frame = { id: 'target', title: '대화 상세', surface: '제품 화면', device: '웹', notes: '대화 기록을 확인합니다.',
     commit, artifact: hash(html), html: true, gap: '등록된 HTML 화면', width: 1000, height: 650,
     sources: [{ path: 'fixture.html' }], policyIds: [] };
-  const board = renderBoard(name, commit, { frames: [frame], policies: [], specimens: [] });
+  const frames = [frame];
+  for (let index = 1; index <= extraFrames; index++) {
+    const id = 'frame-' + index;
+    frames.push({ ...frame, id, title: '제품 화면 ' + index, artifact: hash(id), html: false });
+  }
+  const board = renderBoard(name, commit, { frames, policies: [], specimens: [] });
   const colors = { canvas: '--canvas', surface: '--surface', border: '--border', ink: '--ink', muted: '--muted', accent: '--accent' };
   const json = (path, value) => writeFile(path, JSON.stringify(value));
   await Promise.all([

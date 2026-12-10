@@ -131,8 +131,14 @@
     }
   }
 
-  byId('screens-heading').textContent = '화면';
+  const navigationHeading = byId('screens-heading');
+  navigationHeading.textContent = '화면 목록';
+  navigationHeading.tabIndex = -1;
   const navigationPane = byId('canvas-navigation');
+  navigationPane.setAttribute('aria-labelledby', navigationHeading.id);
+  const closeNavigation = makeButton('닫기', () => setNavigation(false, true));
+  closeNavigation.setAttribute('aria-label', '화면 목록 닫기');
+  navigationHeading.parentElement.append(closeNavigation);
   const navigation = byId('canvas-screens');
   const filters = document.createElement('div');
   filters.className = 'screen-filters';
@@ -198,13 +204,117 @@
     zoomFromPointer(event.deltaY * unit, event.clientX, event.clientY);
   }, { capture: true, passive: false });
 
-  function boundsOf(targets) {
-    const boxes = targets.map(target => target.getBoundingClientRect());
+  function boundsOf(boxes) {
     const left = Math.min(...boxes.map(box => box.left));
     const top = Math.min(...boxes.map(box => box.top));
     return { left, top, width: Math.max(...boxes.map(box => box.right)) - left,
       height: Math.max(...boxes.map(box => box.bottom)) - top };
   }
+
+  function mountMinimap() {
+    if (!nodes.size) return;
+    const map = document.createElement('aside');
+    map.className = 'canvas-minimap';
+    map.setAttribute('aria-label', '캔버스 미니맵');
+    map.innerHTML = '<strong>미니맵</strong><div class="canvas-minimap-plot"></div>';
+    const plot = map.lastElementChild;
+    const marks = [...nodes].map(([id, node]) => {
+      const mark = document.createElement('span');
+      mark.className = 'canvas-minimap-frame';
+      mark.dataset.frameId = id;
+      plot.append(mark);
+      return { mark, preview: node.querySelector('.artboard-preview') ?? node };
+    });
+    const visible = document.createElement('button');
+    visible.type = 'button';
+    visible.className = 'canvas-minimap-visible';
+    visible.setAttribute('aria-label', '미니맵에서 캔버스 이동');
+    plot.append(visible);
+    stage.append(map);
+
+    let projection;
+    let drag;
+
+    function render() {
+      const view = viewport.getBoundingClientRect();
+      const width = plot.clientWidth;
+      const height = plot.clientHeight;
+      if (!view.width || !view.height || width <= 8 || height <= 8) return;
+      const boxes = marks.map(({ preview }) => preview.getBoundingClientRect());
+      const worldBox = world.getBoundingClientRect();
+      // Keep the landmarks and scale fixed while the pointer moves the visible area.
+      if (!drag) {
+        const extent = boundsOf([...boxes, view]);
+        const scale = Math.min((width - 8) / extent.width, (height - 8) / extent.height);
+        projection = {
+          scale,
+          x: (width - extent.width * scale) / 2 + (worldBox.left - extent.left) * scale,
+          y: (height - extent.height * scale) / 2 + (worldBox.top - extent.top) * scale,
+        };
+      }
+      const { scale, x, y } = projection;
+      function place(mark, box) {
+        mark.style.left = x + (box.left - worldBox.left) * scale + 'px';
+        mark.style.top = y + (box.top - worldBox.top) * scale + 'px';
+        mark.style.width = box.width * scale + 'px';
+        mark.style.height = box.height * scale + 'px';
+      }
+      marks.forEach(({ mark }, index) => place(mark, boxes[index]));
+      place(visible, view);
+    }
+
+    let pending = false;
+    function update() {
+      if (pending) return;
+      pending = true;
+      requestAnimationFrame(() => {
+        pending = false;
+        render();
+      });
+    }
+
+    visible.addEventListener('pointerdown', event => {
+      if (!event.isPrimary || event.button !== 0 || drag) return;
+      render();
+      if (!projection) return;
+      focusRequest++;
+      drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      visible.setPointerCapture(event.pointerId);
+      visible.toggleAttribute('data-dragging', true);
+    });
+    visible.addEventListener('pointermove', event => {
+      if (drag?.id !== event.pointerId) return;
+      const { x, y } = drag;
+      drag.x = event.clientX;
+      drag.y = event.clientY;
+      wheel({ deltaX: (drag.x - x) / projection.scale, deltaY: (drag.y - y) / projection.scale });
+    });
+    function finishDrag(event) {
+      if (drag?.id !== event.pointerId) return;
+      drag = undefined;
+      visible.toggleAttribute('data-dragging', false);
+      update();
+    }
+    for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) visible.addEventListener(name, finishDrag);
+
+    const arrowMovement = { ArrowLeft: [-48, 0], ArrowRight: [48, 0], ArrowUp: [0, -48], ArrowDown: [0, 48] };
+    visible.addEventListener('keydown', event => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const delta = Object.hasOwn(arrowMovement, event.key) && arrowMovement[event.key];
+      if (!delta) return;
+      event.preventDefault();
+      focusRequest++;
+      wheel({ deltaX: delta[0], deltaY: delta[1] });
+    });
+
+    const observer = new ResizeObserver(update);
+    observer.observe(world);
+    observer.observe(plot);
+    for (const { preview } of marks) observer.observe(preview);
+    return update;
+  }
+
+  const updateMinimap = mountMinimap();
 
   function fitFrames(targets, fullHeight) {
     if (!targets.length) return;
@@ -212,7 +322,7 @@
     requestAnimationFrame(() => {
       if (ticket !== focusRequest) return;
       const view = viewport.getBoundingClientRect();
-      const frame = boundsOf(targets);
+      const frame = boundsOf(targets.map(target => target.getBoundingClientRect()));
       if (!view.width || !view.height || !frame.width || !frame.height) return;
       const scale = parseFloat(viewport.style.getPropertyValue('--camera-zoom')) || 1;
       const height = Math.max(view.height * .65, view.height - (compact.matches ? 96 : 48));
@@ -227,7 +337,7 @@
       requestAnimationFrame(() => requestAnimationFrame(() => {
         if (ticket !== focusRequest) return;
         const currentView = viewport.getBoundingClientRect();
-        const currentFrame = boundsOf(targets);
+        const currentFrame = boundsOf(targets.map(target => target.getBoundingClientRect()));
         const room = Math.max(currentView.height * .75, currentView.height - (compact.matches ? 68 : 0));
         const visible = Math.min(Math.max(room * .8, room - 48), currentFrame.height);
         wheel({
@@ -250,9 +360,10 @@
     refreshSelection();
   }
 
-  function setNavigation(open) {
+  function setNavigation(open, restoreFocus = false) {
     layout.toggleAttribute('data-screens-open', open);
-    notify('board:screens', { open });
+    if (open) navigationHeading.focus({ preventScroll: true });
+    notify('board:screens', { open, restoreFocus });
   }
 
   function statusFor(frame) {
@@ -289,7 +400,7 @@
   function select(id, fit = false) {
     if (!frames.has(id)) return;
     if ((preview?.editing || preview?.designView || preview?.pmMode || preview?.htmlMode) && preview.frameId !== id) closePreview({ switchingScreen: true });
-    if (layout.hasAttribute('data-screens-open')) setNavigation(false);
+    if (id !== selected && layout.hasAttribute('data-screens-open')) setNavigation(false);
     selected = id;
     overview = false;
     refreshSelection();
@@ -520,13 +631,17 @@
     const entry = event.target.closest('[data-choice-key]');
     if (!entry) return;
     event.stopPropagation();
+    setNavigation(false, true);
     select(entry.dataset.choiceKey, true);
   }, true);
   document.addEventListener('pointerdown', event => {
     if (layout.hasAttribute('data-screens-open') && !navigationPane.contains(event.target)) setNavigation(false);
   });
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && layout.hasAttribute('data-screens-open')) setNavigation(false);
+    if (event.key === 'Escape' && !event.isComposing && layout.hasAttribute('data-screens-open')) {
+      event.preventDefault();
+      setNavigation(false, true);
+    }
   });
 
   new MutationObserver(refreshSelection).observe(navigation, { childList: true, subtree: true });
@@ -653,11 +768,13 @@
   showImage(nodes.get(selected));
   new MutationObserver(() => {
     updateImages();
+    updateMinimap?.();
     publishAreaPosition();
   }).observe(world, { subtree: true, attributes: true, attributeFilter: ['style'] });
   new ResizeObserver(() => {
     if (firstVisible && !overview) focus(selected, true);
     updateImages();
+    updateMinimap?.();
     publishAreaPosition();
   }).observe(viewport);
   refreshTags();
