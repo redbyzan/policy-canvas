@@ -1254,6 +1254,20 @@ function renderHistory() {
       content.textContent = item.text;
       body.append(content);
     }
+    if (item.role === 'assistant' && item.sources?.length) {
+      const heading = document.createElement('small');
+      heading.className = 'message-sources-heading';
+      heading.textContent = '답변 근거';
+      const sources = document.createElement('ul');
+      sources.className = 'message-sources';
+      sources.setAttribute('aria-label', '답변에 사용한 근거');
+      sources.append(...item.sources.map(source => {
+        const entry = document.createElement('li');
+        entry.textContent = source.label + ' · 버전 ' + source.version;
+        return entry;
+      }));
+      body.append(heading, sources);
+    }
     if (item.role === 'assistant' && item.policyRequest) {
       const button = document.createElement('button');
       button.type = 'button';

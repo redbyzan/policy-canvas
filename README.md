@@ -328,6 +328,10 @@ AI 정책 대화를 처음 열면 작업 화면 이름이 담긴 시작 문장�
 
 `apps/web`은 React 화면, `apps/api`는 Express·TypeScript 서버, `packages/contracts`는 서버와 브라우저의 읽기 응답 검증을 담당합니다. npm 워크스페이스와 루트 잠금 파일을 사용합니다. `npm start`와 `node server.mjs`는 빌드한 API를 실행합니다. API는 기존 포트에서 HTML과 API를 함께 제공하고 기기 게이트웨이는 기존 진입점으로 실행합니다.
 
+## Canvas AI의 정책 근거 조회
+
+Canvas AI는 작업 화면에 연결된 정책과 시나리오를 **답변 근거**로 조회할 수 있습니다. `policies/implementations.json`에 등록한 테스트와 구현 구간도 조회 목록에 포함됩니다. 읽기 전용 로컬 MCP(`policy_context_list`, `policy_context_read`)로 목록을 본 뒤 필요한 항목만 한 번에 읽습니다. 실제로 읽은 자료는 답변 아래에 이름과 버전으로 표시합니다. 테스트 연결과 해당 버전에서 실행한 결과를 각각 확인할 수 있습니다. 기존 정책의 수정 초안은 AI가 그 정책의 원문을 읽고 버전이 유효한 경우에 저장됩니다. Codex에서 조회 도구 연결을 확인할 수 없는 경우 Canvas가 연결 오류를 표시합니다.
+
 ## 반복 빌드 캐시
 
 개발 중 API와 검토 화면을 반복해서 빌드할 때 `npm run build:cached`를 사용합니다. Turborepo가 두 워크스페이스의 `dist`만 로컬 캐시에서 복원합니다. 공유 검토 계약이 바뀌면 두 빌드가 다시 실행되고, API 타입 선언과 웹의 Vite 환경 변경은 사용하는 빌드를 무효화합니다.

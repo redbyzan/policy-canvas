@@ -28,3 +28,13 @@ export interface VerificationTarget {
   npmScript?: string;
 }
 export function verificationTargets(root: string | undefined, project: string, source: string | undefined): VerificationTarget[];
+
+export const policySource: (source: string) => string;
+export interface RegisteredContext {
+  scenario: string;
+  policyFile: string;
+  status: 'unverified' | 'registered' | 'passed' | 'failed';
+  checks: { path: string; test: string; sha256: string; text: string }[];
+  implementation: { path: string; line: number; excerpt: string; sha256: string; description: string }[];
+}
+export function registeredContext(root: string | undefined, project: string, source: string): RegisteredContext[];

@@ -1,5 +1,6 @@
 import type { DocumentPreview, Upload } from './attachments.mjs';
 import type { DesignEditRule } from './composer-edit.mjs';
+import type { ContextGrant } from './policy-context-mcp.mjs';
 import type { ScreenCatalog } from './screen-authoring.mjs';
 
 export function createCodexConnector(): {
@@ -8,7 +9,7 @@ export function createCodexConnector(): {
     models: { id: string; label: string; default: boolean }[];
     version?: string;
   }>;
-  collaborate(model: string, prompt: string, documentOnly?: boolean, signal?: AbortSignal, uploads?: Upload[], catalog?: ScreenCatalog): Promise<{
+  collaborate(model: string, prompt: string, documentOnly?: boolean, signal?: AbortSignal, uploads?: Upload[], catalog?: ScreenCatalog, context?: ContextGrant): Promise<{
     result: {
       reply?: unknown;
       followUp?: unknown;
@@ -16,6 +17,7 @@ export function createCodexConnector(): {
       readyToDraft?: boolean;
       proposal?: unknown;
       screen?: unknown;
+      evidenceIds?: unknown;
     } | null;
     documents: DocumentPreview[];
   }>;
