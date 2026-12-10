@@ -3,6 +3,7 @@ import { attachmentAccept, attachmentBytes, attachmentFormat, attachmentLimit } 
 import { reviewPrototypeUrl } from './review-prototype.mjs';
 import { bridgeReviewLimit, bridgeReviewTarget, parseBridgeReview } from './review-bridge-import.mjs';
 import { areaTranslateParts, designBaselineValue, designPropertyLabel, htmlAreaProposalPatch, isAreaChildOrder, isHtmlAreaPatch, isScreenEditValue, matchesDesignArea } from './composer-edit.mjs';
+import { mountDevelopmentInbox } from './development-inbox.js';
 import { renderPolicyDocument } from './policy-document.js';
 import { parseStateEvent, verificationCases, workflowStates } from './workflow-machine.mjs';
 
@@ -3965,6 +3966,7 @@ const developmentStatuses = {
   draft: '전송 전', sent: '전송됨', queued: 'Codex 알림 전송', awaiting: '개발 승인 대기',
   approved: '개발 승인', completed: '개발 완료', declined: '반려', stale: '새 버전 필요',
 };
+const openDevelopmentInbox = mountDevelopmentInbox({ ui, request, projectUrl, statuses: developmentStatuses });
 function screenChangeDescription(change) {
   const edit = change.elementEdit;
   if (!edit) return change.description;
@@ -4070,6 +4072,12 @@ async function refreshDevelopmentOutbox(session) {
           panel.append(send, feedback);
         }
         row.append(panel);
+      }
+      if (item.current && item.status !== 'draft') {
+        const link = document.createElement('a');
+        link.href = projectUrl('/?' + new URLSearchParams({ inbox: item.id }));
+        link.textContent = '수신함에서 열기';
+        row.append(link);
       }
       showDevelopmentCompletion(row, item.completion);
       return row;
@@ -4850,6 +4858,8 @@ async function start(retry = false, requestedScreen) {
       renderConversationLibrary();
     } else if (project?.canvas) openBoard(retry, requestedScreen);
     else canvasLoadError('프로젝트의 캔버스 화면을 불러오지 못했습니다.');
+    const inboxRequest = pageParams.get('inbox');
+    if (!retry && /^dev-[a-f0-9]{32}$/.test(inboxRequest ?? '')) openDevelopmentInbox(inboxRequest);
   } catch (error) {
     if (conversationLibrary) {
       ui['conversation-library-status'].textContent = error.message;

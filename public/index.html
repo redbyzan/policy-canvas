@@ -40,6 +40,7 @@
             </ul>
             <p class="top-menu-heading top-menu-canvas" id="project-menu-manage">작업 관리</p>
             <ul class="top-menu-list" aria-labelledby="project-menu-manage">
+              <li><button class="top-menu-item" type="button" id="open-development-inbox" aria-haspopup="dialog"><strong>개발 수신함</strong><small>개발 요청과 검수 자료</small></button></li>
               <li><button class="top-menu-item" type="button" id="open-development-outbox" aria-haspopup="dialog"><strong>전송함</strong><small>개발 요청 전송 상태</small></button></li>
               <li class="top-menu-canvas"><button id="open-deleted-screens" type="button" class="top-menu-item" aria-haspopup="dialog" disabled><strong>삭제한 화면<span class="deleted-screens-count" id="deleted-screens-count" aria-hidden="true" hidden></span></strong><small>캔버스에 다시 복구</small></button></li>
               <li class="top-menu-canvas"><button id="open-unlinked-policies" type="button" class="top-menu-item" aria-haspopup="dialog" hidden>연결 대기 정책</button></li>
@@ -915,6 +916,47 @@
       <img id="attachment-preview-image" alt="" hidden>
       <p id="attachment-preview-note" class="screen-notes" hidden></p>
       <pre id="attachment-preview-document" tabindex="0" aria-label="문서 미리보기" hidden></pre>
+    </div>
+  </dialog>
+  <dialog id="development-inbox" class="handoff-dialog" aria-labelledby="development-inbox-title">
+    <header class="handoff-header">
+      <h2 id="development-inbox-title">개발 수신함</h2>
+      <button id="close-development-inbox" type="button" class="tool" autofocus>닫기</button>
+    </header>
+    <div class="handoff-body">
+      <label class="canvas-create-field" id="development-inbox-select-field" hidden>
+        받은 개발 요청
+        <select id="development-inbox-select"></select>
+      </label>
+      <p class="screen-notes" id="development-inbox-status" role="status"></p>
+      <section id="development-inbox-detail" hidden aria-label="개발 요청 상세">
+        <p class="screen-notes" id="development-inbox-request-info"></p>
+        <p id="development-inbox-instruction"></p>
+        <details id="development-inbox-source" hidden>
+          <summary>요청 원문</summary>
+          <pre id="development-inbox-description" class="development-request-gherkin" tabindex="0"></pre>
+        </details>
+        <h3>검수 자료</h3>
+        <p class="screen-notes" id="development-inbox-empty">첨부된 검수 자료가 없습니다.</p>
+        <ul id="development-inbox-files" class="development-evidence-list" aria-label="첨부한 검수 자료"></ul>
+        <details class="development-evidence-add">
+          <summary>검수 자료 추가</summary>
+          <form id="development-evidence-form" novalidate>
+            <label class="canvas-create-field">
+              프로젝트 안의 파일 경로
+              <input id="development-evidence-path" type="text" maxlength="4096" spellcheck="false"
+                placeholder="예: reports/검수보고.html">
+            </label>
+            <label class="canvas-create-field">
+              또는 파일 선택
+              <input id="development-evidence-file" type="file" accept=".html,.htm,.png,.jpg,.jpeg,.webp">
+            </label>
+            <p class="screen-notes">HTML 보고서와 PNG, JPEG, WebP 이미지를 첨부할 수 있습니다. 파일당 최대 8MB입니다.</p>
+            <button id="development-evidence-submit" class="secondary" type="submit">검수 자료 첨부</button>
+            <p class="screen-notes" id="development-evidence-status" role="status"></p>
+          </form>
+        </details>
+      </section>
     </div>
   </dialog>
   <dialog id="development-outbox" class="handoff-dialog" aria-labelledby="development-outbox-title">

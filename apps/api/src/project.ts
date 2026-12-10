@@ -10,6 +10,7 @@ import { isReviewFrameId, parseReviewResponse } from '../../../packages/contract
 import { policyDocument, policyReadingView } from '../../../lib/policy-document.mjs';
 import { cliApprovalMessage, developmentCompletionMessage } from '../../../lib/policy-review-client.mjs';
 import { developmentCommit } from './development-completion.js';
+import { prepareEvidence, readEvidence, storeEvidence } from './development-evidence.js';
 import { policyImplementation, runPolicyCucumber } from '../../../lib/policy-implementation.mjs';
 import { createCodexConnector } from '../../../lib/codex.mjs';
 import { autoSectionRule, cssDesignTokens, designBaselineValue, designEditRules, designPropertyLabel, htmlAreaProposalPatch, htmlAreaRule,
@@ -116,6 +117,7 @@ const staticFiles = new Map<string, [file: string, type: string, directory?: str
   ['/', ['index.html', 'text/html']], ['/conversations', ['index.html', 'text/html']], ['/app.js', ['app.js', 'text/javascript']],
   ['/styles.css', ['styles.css', 'text/css']], ['/colors.css', ['colors.css', 'text/css']],
   ['/composer-suggestion.js', ['composer-suggestion.js', 'text/javascript']],
+  ['/development-inbox.js', ['development-inbox.js', 'text/javascript']],
   ['/policy-document.js', ['policy-document.js', 'text/javascript']],
   ['/review-prototype.mjs', ['review-prototype.mjs', 'text/javascript', fileURLToPath(new URL('../../../lib/', import.meta.url))]],
   ['/review-bridge-import.mjs', ['review-bridge-import.mjs', 'text/javascript', fileURLToPath(new URL('../../../lib/', import.meta.url))]],
@@ -140,6 +142,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
   const { id, name, projectRoot, stateDirectory } = location;
   const statePath = resolve(stateDirectory, 'workspace.json');
   const attachmentRoot = resolve(stateDirectory, 'attachment-previews');
+  const evidenceDirectory = resolve(stateDirectory, 'development-evidence');
   let state = readWorkspace({ history: [], revision: 0 });
   mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
   try { state = readWorkspace(JSON.parse(readFileSync(statePath, 'utf8'))); }
@@ -819,10 +822,11 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       request.openedAt ? 'awaiting' : request.queuedAt ? 'queued' : 'sent');
     return { ...developmentRequestSummary(request), status, current,
       ...(request.brief.change && { change: request.brief.change, version: request.version }), completion: request.completion,
+      evidence: request.evidence,
       updatedAt: request.completion?.at ?? request.decision?.at ??
       request.openedAt ?? request.queuedAt ?? request.sentAt };
   }
-  function updateDevelopmentRequest(request: AgentDevelopmentRequest, fields: Pick<AgentDevelopmentRequest, 'queuedAt' | 'openedAt' | 'decision' | 'completion'>) {
+  function updateDevelopmentRequest(request: AgentDevelopmentRequest, fields: Pick<AgentDevelopmentRequest, 'queuedAt' | 'openedAt' | 'decision' | 'completion' | 'evidence'>) {
     const key = developmentRequestKey(request);
     const latest = state.developmentRequests?.[key];
     if (!isCurrent() || latest?.id !== request.id || latest.pending || !availableDevelopmentRequest(latest, developmentRepository())) {
@@ -834,6 +838,21 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
   }
   function requiresDevelopmentApproval(request: AgentDevelopmentRequest) {
     return request.approvalRequired ?? Boolean(developmentKey || request.queuedAt || request.openedAt);
+  }
+
+  function receivedDevelopmentRequest(requestId: unknown, repository: string | null) {
+    if (typeof requestId !== 'string' || !/^dev-[a-f0-9]{32}$/.test(requestId)) {
+      reject('개발지시서 ID를 확인해 주세요.', 400);
+    }
+    const request = Object.values(state.developmentRequests ?? {}).find(delivery => delivery.id === requestId);
+    if (!request || request.pending) reject('이 프로젝트의 수신함에서 개발지시서를 찾지 못했습니다.', 404);
+    if (!availableDevelopmentRequest(request, repository)) {
+      reject('승인 버전 또는 대상 저장소가 바뀌었습니다. 최신 개발지시서를 보내 주세요.', 409);
+    }
+    if (requiresDevelopmentApproval(request) && request.decision?.value !== 'approved') {
+      reject('연결된 Codex 세션에서 이 지시서의 개발 승인을 먼저 확인해 주세요.', 409);
+    }
+    return request;
   }
 
   async function notifyDevelopmentRequests(notify: (projectId: string, requestId: string) => Promise<void>) {
@@ -1389,16 +1408,22 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
           .filter(request => !request.pending && availableDevelopmentRequest(request, repository))
           .sort((left, right) => right.sentAt.localeCompare(left.sentAt)).map(developmentRequestSummary) });
       }
-      if (!/^dev-[a-f0-9]{32}$/.test(requestId)) reject('개발지시서 ID를 확인해 주세요.', 400);
-      const request = requests.find(delivery => delivery.id === requestId);
-      if (!request || request.pending) reject('이 프로젝트의 수신함에서 개발지시서를 찾지 못했습니다.', 404);
-      if (!availableDevelopmentRequest(request, repository)) {
-        reject('승인 버전 또는 대상 저장소가 바뀌었습니다. 최신 개발지시서를 보내 주세요.', 409);
-      }
-      if (requiresDevelopmentApproval(request) && request.decision?.value !== 'approved') {
-        reject('연결된 Codex 세션에서 이 지시서의 개발 승인을 먼저 확인해 주세요.', 409);
-      }
+      const request = receivedDevelopmentRequest(requestId, repository);
       return respond(res, 200, { request: outboxEntry(request, repository), brief: request.brief, version: request.version });
+    }
+    if (req.method === 'GET' && url.pathname === '/development-evidence') {
+      const request = receivedDevelopmentRequest(url.searchParams.get('request'), developmentRepository());
+      const evidenceId = url.searchParams.get('file') ?? '';
+      const item = /^[a-f0-9]{64}$/.test(evidenceId) && request.evidence?.find(entry => entry.id === evidenceId);
+      if (!item) reject('요청에 첨부된 검수 자료를 찾지 못했습니다.', 404);
+      let bytes;
+      try { bytes = readEvidence(evidenceDirectory, item.id); }
+      catch { reject('등록한 검수 파일을 열 수 없습니다.', 404); }
+      res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+      res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+      res.writeHead(200, { 'Content-Type': item.mime === 'text/html' ? 'text/html; charset=utf-8' : item.mime,
+        'Content-Length': bytes.length });
+      return res.end(bytes);
     }
     if (req.method === 'GET' && url.pathname === '/api/operations') {
       const repository = listProjects().find(record => record.id === id)?.repository;
@@ -1418,6 +1443,20 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     }
     if (req.method !== 'POST' || !url.pathname.startsWith('/api/')) reject('요청한 화면을 찾지 못했습니다.', 404);
     if (req.headers.origin !== origin || req.headers['x-policy-session'] !== requestKey) reject('이 브라우저의 작업 세션을 확인해 주세요.', 403);
+    if (url.pathname === '/api/development-evidence') {
+      const body = await json(req, attachmentRequestBytes);
+      const request = receivedDevelopmentRequest(body.requestId, developmentRepository());
+      if (!isCurrent() || body.version !== request.version) reject('개발 요청을 다시 열고 첨부해 주세요.', 409);
+      let prepared;
+      try { prepared = prepareEvidence(body, process.env.POLICY_CANVAS_IMPLEMENTATION_ROOT); }
+      catch (error) { reject(error instanceof Error ? error.message : '검수 파일을 확인해 주세요.', 400); }
+      const evidence = request.evidence ?? [];
+      if (evidence.some(item => item.id === prepared.item.id)) return respond(res, 200, { evidence });
+      if (evidence.length >= 8) reject('한 요청에 검수 파일을 8개까지 첨부할 수 있습니다.', 409);
+      storeEvidence(evidenceDirectory, prepared.item.id, prepared.bytes);
+      const updated = updateDevelopmentRequest(request, { evidence: [...evidence, prepared.item] });
+      return respond(res, 201, { evidence: updated.evidence });
+    }
     if (url.pathname === '/api/policy-document') {
       const sourceLimit = 512 * 1024 + 32; // Imported policy plus a Gherkin fence.
       const { source } = await json(req, sourceLimit * 6 + 64);
