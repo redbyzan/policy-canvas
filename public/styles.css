@@ -1306,4 +1306,15 @@ button { min-height: var(--control-h); padding: 0 10px; border-radius: var(--con
 
 .message-sources-heading { display: block; margin-top: 8px; color: var(--muted, #667085); }
 .message-sources { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--muted, #667085); }
-.message-sources li { padding: 2px 8px; border: 1px solid currentColor; border-radius: 999px; opacity: 0.85; }
+.message-sources li { min-width: 0; overflow-wrap: anywhere; padding: 2px 8px; border: 1px solid currentColor; border-radius: 999px; opacity: 0.85; }
+
+.message-sources li.web-source { flex: 1 1 100%; border-radius: 8px; opacity: 1; }
+.web-excerpt summary, .web-screenshot summary { cursor: pointer; font-weight: 600; overflow-wrap: anywhere; }
+.web-excerpt summary:focus-visible, .web-screenshot summary:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.web-screenshot-meta, .web-source-note { display: block; margin-top: 4px; overflow-wrap: anywhere; }
+.web-screenshot-body { display: grid; gap: 6px; margin-top: 6px; min-width: 0; }
+.web-screenshot-status { margin: 0; }
+.web-screenshot-body img { display: block; max-width: 100%; max-height: 420px; width: auto; height: auto; border: 1px solid var(--line, #d0d5dd); border-radius: 6px; object-fit: contain; }
+.web-screenshot-body button { justify-self: start; }
+.web-excerpt { margin-top: 4px; }
+.web-excerpt-text { max-height: 280px; margin: 6px 0 0; padding: 8px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; border: 1px solid var(--line, #d0d5dd); border-radius: 6px; }

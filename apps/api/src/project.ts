@@ -13,8 +13,10 @@ import { developmentCommit } from './development-completion.js';
 import { prepareEvidence, readEvidence, storeEvidence } from './development-evidence.js';
 import { policyImplementation, runPolicyCucumber, verificationTargets } from '../../../lib/policy-implementation.mjs';
 import { createCodexConnector } from '../../../lib/codex.mjs';
-import { contextCards, createContextScope, type ContextSource } from '../../../lib/policy-context.mjs';
+import { contextCards, createContextScope, type ContextCitation, type ContextScope, type ContextSource } from '../../../lib/policy-context.mjs';
 import { contextPath, createContextMcp } from '../../../lib/policy-context-mcp.mjs';
+import { webScreenCard } from '../../../lib/web-screen.mjs';
+import { createScreenshotStore, referencedScreenshots } from './dialogue-screenshots.js';
 import { autoSectionRule, cssDesignTokens, designBaselineValue, designEditRules, designPropertyLabel, htmlAreaProposalPatch, htmlAreaRule,
   isComposerSpacing, isHtmlAreaPatch, isScreenEditValue, matchesDesignArea, pixelTokens, usesDeclaredCssTokens,
   type DesignEditRule, type ScreenEditValue } from '../../../lib/composer-edit.mjs';
@@ -150,6 +152,8 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
   mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
   try { state = readWorkspace(JSON.parse(readFileSync(statePath, 'utf8'))); }
   catch (error) { if (errorCode(error) !== 'ENOENT') throw error; }
+  const screenshots = createScreenshotStore(stateDirectory);
+  screenshots.sweep(referencedScreenshots(state), 10 * 60_000);
 
   let project: Project | null = null;
   let asset = '';
@@ -641,6 +645,31 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       rmSync(directory, { recursive: true, force: true });
       throw error;
     }
+  }
+  // Same scope rules as sent attachments, but the lookup key is a saved assistant citation, never a path.
+  function citedScreenshot(frameId: unknown, id: unknown, conversationId: unknown) {
+    if (!isConversationTarget(frameId) || typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id)) reject('이 대화에서 스크린샷을 찾지 못했습니다.', 404);
+    const cited = (conversationFor(frameId, conversationId) ?? screenWork(frameId)).history
+      .filter(message => message.role === 'assistant')
+      .flatMap(message => message.sources ?? [])
+      .find(source => source.kind === 'web' && source.preview?.status === 'saved' && source.preview.sha256 === id);
+    const bytes = cited?.preview && screenshots.read(id, cited.preview.bytes);
+    if (!bytes) reject('저장된 스크린샷을 찾지 못했습니다.', 404);
+    return bytes;
+  }
+  // Saves the exact ledger JPEG of each cited web screen. A failure keeps the text citation with a status.
+  function persistScreenshots(sources: ContextCitation[], scope: ContextScope | undefined) {
+    const created: string[] = [];
+    for (const source of sources) {
+      const preview = source.preview;
+      if (!preview) continue;
+      const bytes = scope?.screenshot(source);
+      const result = bytes ? screenshots.save(bytes, preview.sha256, preview.bytes) : { status: 'unavailable' as const, reason: 'storage' as const };
+      preview.status = result.status;
+      if (result.status === 'unavailable') preview.reason = result.reason;
+      else if (result.created) created.push(preview.sha256);
+    }
+    return created;
   }
   function sentAttachmentPreview(frameId: unknown, id: unknown, conversationId: unknown) {
     const [, turnId, index] = (typeof id === 'string' && /^([a-f0-9]{32})-(\d{1,2})$/.exec(id)) || [];
@@ -1444,6 +1473,14 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         'Content-Length': bytes.length });
       return res.end(bytes);
     }
+    if (req.method === 'GET' && url.pathname === '/api/dialogue-screenshot') {
+      if (req.headers['x-policy-session'] !== requestKey) reject('이 브라우저의 작업 세션을 확인해 주세요.', 403);
+      const bytes = citedScreenshot(url.searchParams.get('frame'), url.searchParams.get('id'), url.searchParams.get('conversation') ?? undefined);
+      res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': bytes.length, 'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin',
+        'Content-Security-Policy': "default-src 'none'; sandbox" });
+      return res.end(bytes);
+    }
     if (req.method === 'GET' && url.pathname === '/api/operations') {
       const repository = listProjects().find(record => record.id === id)?.repository;
       return respond(res, 200, { project: { id, name }, requestKey, revision: state.revision,
@@ -2032,7 +2069,10 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
           return reference;
         });
         const base = basePolicy(body.basePolicyId === undefined ? conversation?.basePolicyId : body.basePolicyId, frame, work);
-        const documentOnly = Boolean(base) || frame.capture === true || frame.surface !== '일반 챗봇' ||
+        const controller = new AbortController();
+        const webText = text || (propose ? chat.history.filter(item => item.role === 'user').at(-1)?.text ?? '' : '');
+        const webScreen = webScreenCard(webText, origin, controller.signal);
+        const documentOnly = Boolean(base || webScreen) || frame.capture === true || frame.surface !== '일반 챗봇' ||
           work.draft?.manifest.interaction === documentInteraction;
         if (typeof body.model !== 'string' || body.model.length > 100) reject('Codex 모델을 선택해 주세요.');
         const user: Message = {
@@ -2068,6 +2108,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
             });
           }
           const cards = await contextCards([...sources.values()], contextRoot, id);
+          if (webScreen) cards.unshift(webScreen);
           return { scope: cards.length ? createContextScope(cards) : undefined,
             workspacePolicyIndexed: Boolean(approved && sources.has(workspacePolicyId)) };
         })();
@@ -2077,7 +2118,6 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
             basePolicy: base ? { id: base.id, title: base.title, digest: base.digest } : null }
           : { references: refs.map(frameContext), catalog, selectedArea: selection,
             basePolicy: base ? { ...base, markdown: base.markdown.slice(0, 12000) } : null };
-        const controller = new AbortController();
         activeDialogue = { id: body.dialogueId, frameId, controller, conversationId: conversation?.id };
         const grant = scope && contextMcp.open('/p/' + id, scope, controller.signal);
         let collaboration;
@@ -2088,7 +2128,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
             currentScreenPreview: chat.screenProposal?.catalog === catalog.digest &&
               chat.screenProposal.build === project?.artifact
               ? chat.screenProposal.spec : null,
-          } : context, Boolean(scope)) + (catalog ? '\n\n' + screenAuthoringInstructions : '');
+          } : context, Boolean(scope), Boolean(scope?.visual)) + (catalog ? '\n\n' + screenAuthoringInstructions : '');
           collaboration = await connector.collaborate(body.model, prompt, documentOnly, controller.signal, uploads, catalog, grant, body.effort);
           controller.signal.throwIfAborted();
         } catch (error) {
@@ -2097,6 +2137,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         } finally {
           activeDialogue = undefined;
           grant?.close();
+          scope?.close();
         }
         const { result, documents } = collaboration;
         // A modification requires a read of the selected policy and its current version at save time.
@@ -2132,14 +2173,22 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
           const draft = documentOnly ? documentDraftFrom(proposal, project, frame, base) : draftFrom(proposal, project, frame);
           screen = withDraft(screen, draft, frameId);
         }
-        storeDialogue(user, uploads, documents, () => {
-          if (!conversation) return storeScreen(frameId, screen);
-          save({ ...state, revision: state.revision + 1,
-            screens: screen === work ? state.screens : { ...state.screens, [frameId]: screen },
-            conversations: { ...state.conversations, [conversation.id]: { ...conversation, ...next,
-              references: refs.map(item => item.id), basePolicyId: base?.id, updatedAt } },
+        // Evidence file first, then the history that references it; a failed commit removes only the file it created.
+        const createdShots = persistScreenshots(sources, scope);
+        try {
+          storeDialogue(user, uploads, documents, () => {
+            if (!conversation) return storeScreen(frameId, screen);
+            save({ ...state, revision: state.revision + 1,
+              screens: screen === work ? state.screens : { ...state.screens, [frameId]: screen },
+              conversations: { ...state.conversations, [conversation.id]: { ...conversation, ...next,
+                references: refs.map(item => item.id), basePolicyId: base?.id, updatedAt } },
+            });
           });
-        });
+        } catch (error) {
+          for (const sha of createdShots) screenshots.remove(sha);
+          throw error;
+        }
+        if (sources.some(source => source.preview)) screenshots.sweep(referencedScreenshots(state), 0);
       } else if (url.pathname === '/api/inspect-draft') {
         if (!canApprove(work, frameId) || body.digest !== work.draft.digest) reject('이 화면의 정책을 다시 열어 주세요.', 409);
         const until = String(Date.now() + 30 * 60_000);
