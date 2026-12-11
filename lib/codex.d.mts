@@ -25,4 +25,4 @@ export function createCodexConnector(): {
   editComposer(model: string, prompt: string, rule: DesignEditRule, signal?: AbortSignal, uploads?: Upload[], effort?: unknown): Promise<unknown>;
 };
 export function codexHandoffQueue(options: { cwd: string; threadId: string; remote?: string; origin: string }):
-  Promise<(projectId: string, requestId: string) => Promise<void>>;
+  Promise<(projectId: string, requestId: string, approvalUrl: string) => Promise<void>>;

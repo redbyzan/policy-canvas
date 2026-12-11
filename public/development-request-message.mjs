@@ -7,15 +7,34 @@ const skillGuidance = '구현 전에 policy-canvas 스킬의 Receive a developme
   '변경 파일과 시나리오별 테스트 결과(통과, 실패, 미실행)를 보고하세요. ' +
   '정책의 의미를 바꿔야 하면 다시 검토를 요청하세요. 반려되었거나 이전 버전인 요청에서는 구현을 시작하지 마세요.';
 
-export function developmentRequestMessage({ projectId, requestId, connected, notice = false, origin }) {
+export function developmentBriefText(brief) {
+  const { change, gherkin } = brief;
+  if (!change) return gherkin;
+  return [change.description, '',
+    ...(change.instruction ? ['작업지시', change.instruction, ''] : []),
+    ...(change.elementEdit ? ['선택 요소 변경 전후', JSON.stringify(change.elementEdit, null, 2), ''] : []),
+    '개발 작업 범위', ...change.scope.map(item => '• ' + item), '',
+    '검토한 정책 ' + change.inspected + '개',
+    ...change.findings.map(item => '• ' + [item.kind === 'conflict' ? '충돌 후보' : '영향 확인',
+      item.title, item.scenario, item.reason, item.sourcePath].filter(Boolean).join(' · ')),
+    ...(change.references?.length ? ['', '화면 등록 근거 파일', ...change.references.map(({ path }) => '• ' + path)] : []),
+    ...(gherkin ? ['', '연결할 정책 초안', gherkin] : [])].join('\n');
+}
+
+export function developmentRequestMessage({ projectId, requestId, connected, notice = false, origin, approvalUrl }) {
   const target = 'projectId=' + projectId + ', requestId=' + requestId;
   const inbox = origin && new URL('/p/' + projectId + '/?' + new URLSearchParams({ inbox: requestId }), origin).href;
   if (connected) {
+    const fallback = approvalUrl && ('MCP 호출이 실패하거나 도구가 없으면 바로 이 Codex 대화에서 ' +
+      'open_in_codex 도구를 호출하세요. target.type은 browser이고 target.url은 다음 전체 주소입니다. ' + approvalUrl +
+      ' 주소의 일부를 빼지 말고 도구로 실제 패널을 연 뒤 사용자에게 승인 또는 반려를 맡기세요. ' +
+      '이 승인창 주소는 답변에 복사하지 마세요. 저장된 개발 승인이 확인될 때까지 구현하지 마세요. ');
     return (notice ? 'Policy Canvas에 새 개발 요청이 도착했습니다. ' : '') +
       (inbox ? '요청 원본: ' + inbox + ' 이 요청과 같은 로컬 캔버스에 연결된 MCP를 사용하세요. ' : '') +
       '이 세션의 policy_canvas_confirm_development_request MCP 도구를 ' + target + '로 호출하여 개발자에게 확인을 요청하세요. ' +
-      '도구가 status=approved와 승인된 지시서를 돌려준 경우에만 개발을 진행하세요. ' +
-      '개발자 승인이 보류 중이거나 도구를 사용할 수 없으면 구현을 시작하지 말고 사용자에게 알린 뒤 기다리세요. ' + skillGuidance;
+      '도구가 status=approved와 승인된 지시서를 돌려주면 개발을 진행하세요. ' +
+      (fallback || '도구를 사용할 수 없으면 사용자에게 알리세요. ') +
+      '개발자 승인이 보류 중이면 구현을 시작하지 말고 기다리세요. ' + skillGuidance;
   }
   return 'Policy Canvas의 policy_canvas_development_requests MCP 도구를 ' + target + '로 호출하여 개발지시서를 열고, ' +
     '승인 정책과 화면 버전을 확인하세요. 확인한 뒤에는 개발자에게 어떻게 진행할지 지시를 물어보고, ' +

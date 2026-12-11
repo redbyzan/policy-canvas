@@ -5,7 +5,7 @@ import { bridgeReviewLimit, bridgeReviewTarget, parseBridgeReview } from './revi
 import { areaTranslateParts, designBaselineValue, designPropertyLabel, htmlAreaProposalPatch, isAreaChildOrder, isHtmlAreaPatch, isScreenEditValue, matchesDesignArea } from './composer-edit.mjs';
 import { mountDevelopmentInbox } from './development-inbox.js';
 import { renderPolicyDocument } from './policy-document.js';
-import { developmentRequestMessage } from './development-request-message.mjs';
+import { developmentBriefText, developmentRequestMessage } from './development-request-message.mjs';
 import { parseStateEvent, verificationCases, workflowStates } from './workflow-machine.mjs';
 
 const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(element => [element.id, element]));
@@ -4179,6 +4179,48 @@ const developmentStatuses = {
   approved: '개발 승인', completed: '개발 완료', declined: '반려', stale: '새 버전 필요',
 };
 const openDevelopmentInbox = mountDevelopmentInbox({ ui, request, projectUrl, statuses: developmentStatuses });
+
+async function openDevelopmentApproval(requestId) {
+  const dialog = ui['development-approval'];
+  const status = ui['development-approval-status'];
+  const actions = ui['development-approval-actions'];
+  const inbox = ui['development-approval-inbox'];
+  const token = new URLSearchParams(location.hash.slice(1)).get('token');
+  inbox.href = projectUrl('/?' + new URLSearchParams({ inbox: requestId }));
+  dialog.addEventListener('close', () => location.replace(inbox.href), { once: true });
+  dialog.showModal();
+  const decide = (action, version) => request('/api/browser-development-decision', { requestId, token, action, version });
+  const showStatus = entry => { status.textContent = developmentStatuses[entry.status] ?? entry.status; };
+  try {
+    const { request: entry, brief, version } = await decide('open');
+    ui['development-approval-brief'].textContent = brief.title;
+    ui['development-approval-target'].textContent = [brief.project.name, brief.repository, brief.build.commit].filter(Boolean).join(' · ');
+    const scope = ui['development-approval-scope'];
+    scope.textContent = developmentBriefText(brief);
+    scope.hidden = false;
+    showStatus(entry);
+    if (entry.status !== 'awaiting') return;
+    actions.hidden = false;
+    const buttons = [ui['development-approval-accept'], ui['development-approval-decline']];
+    for (const button of buttons) {
+      button.addEventListener('click', async () => {
+        for (const control of buttons) control.disabled = true;
+        try {
+          const result = await decide(button.value, version);
+          showStatus(result.request);
+          actions.hidden = true;
+          inbox.focus();
+        } catch (error) {
+          status.textContent = error.message;
+        } finally {
+          for (const control of buttons) control.disabled = false;
+        }
+      });
+    }
+  } catch (error) {
+    status.textContent = error.message;
+  }
+}
 function screenChangeDescription(change) {
   const edit = change.elementEdit;
   if (!edit) return change.description;
@@ -5026,6 +5068,12 @@ async function start(retry = false, requestedScreen) {
     const snapshot = await request('/api/workspace' + view);
     ({ state, project, requestKey, frameEditor } = snapshot);
     workspaceSource = workspaceSourceIdentity(snapshot);
+    const developmentApproval = pageParams.get('developmentApproval');
+    if (/^dev-[a-f0-9]{32}$/.test(developmentApproval ?? '')) {
+      document.title = '개발 승인 요청 · 정책 캔버스';
+      await openDevelopmentApproval(developmentApproval);
+      return;
+    }
     proposals = snapshot.proposals ?? [];
     reviewPrototypes = Array.isArray(snapshot.reviewPrototypes) ? snapshot.reviewPrototypes : [];
     frameEditors = snapshot.frameEditors ?? (frameEditor ? [frameEditor] : []);

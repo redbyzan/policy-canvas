@@ -963,6 +963,22 @@
       </section>
     </div>
   </dialog>
+  <dialog id="development-approval" class="handoff-dialog" aria-labelledby="development-approval-title">
+    <header class="handoff-header">
+      <h2 id="development-approval-title">개발 승인 요청</h2>
+      <a id="development-approval-inbox" class="tool">개발 수신함</a>
+    </header>
+    <div class="handoff-body">
+      <h3 id="development-approval-brief"></h3>
+      <p id="development-approval-target" class="screen-notes"></p>
+      <p id="development-approval-status" class="screen-notes" role="status">개발지시서를 불러오는 중입니다.</p>
+      <pre id="development-approval-scope" class="development-request-gherkin" tabindex="0" aria-label="개발지시서" hidden></pre>
+    </div>
+    <footer class="handoff-actions" id="development-approval-actions" hidden>
+      <button type="button" id="development-approval-decline" class="secondary" value="declined">반려</button>
+      <button type="button" id="development-approval-accept" class="primary" value="approved">개발 승인</button>
+    </footer>
+  </dialog>
   <dialog id="development-outbox" class="handoff-dialog" aria-labelledby="development-outbox-title">
     <header class="handoff-header">
       <h2 id="development-outbox-title">개발지시서 전송함</h2>

@@ -646,5 +646,28 @@ esac
     assert.equal((await post('screen-change-request-send', fields)).status, 200);
     assert.equal((await outbox()).requests[0].status, 'queued');
     assert.equal(readFileSync(queueLog, 'utf8').trim().split('\n').length, 6);
+
+    const approval = new URL(args[5].match(/http:\/\/\S+\?developmentApproval=\S+/)[0]);
+    assert.equal(approval.origin, origin);
+    assert.equal(approval.searchParams.get('developmentApproval'), request.id);
+    const token = new URLSearchParams(approval.hash.slice(1)).get('token');
+    assert.match(token, /^[a-f0-9]{64}$/);
+    assert.ok(args[5].includes('open_in_codex'));
+    const page = await fetch(approval);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /<dialog id="development-approval"/);
+    const decide = (action, patch) => post('browser-development-decision', { requestId: request.id, token, action, ...patch });
+    assert.equal((await decide('open', { token: '0'.repeat(64) })).status, 403);
+    assert.equal((await decide('approved', { version: request.version })).status, 409);
+    const { request: awaiting, brief, version } = await (await decide('open')).json();
+    assert.equal(awaiting.status, 'awaiting');
+    assert.equal(brief.screen.id, 'login');
+    assert.equal(version, request.version);
+    assert.equal((await fetch(api + 'development-requests?id=' + request.id)).status, 409);
+    assert.equal((await decide('approved', { version: '0'.repeat(64) })).status, 409);
+    const { request: approved } = await (await decide('approved', { version })).json();
+    assert.equal(approved.status, 'approved');
+    assert.equal((await decide('declined', { version })).status, 409);
+    assert.equal((await fetch(api + 'development-requests?id=' + request.id)).status, 200);
   });
 });

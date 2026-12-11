@@ -158,6 +158,7 @@ export interface AgentDevelopmentRequest {
   pending?: boolean;
   changeTarget?: string;
   queuedAt?: string;
+  queuedWithApprovalLink?: boolean;
   openedAt?: string;
   decision?: { value: 'approved' | 'declined'; at: string };
   completion?: DevelopmentCompletion;
