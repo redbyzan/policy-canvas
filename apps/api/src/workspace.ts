@@ -155,11 +155,13 @@ export interface AgentDevelopmentRequest {
   version: string;
   brief: DevelopmentBrief & { repository: string | null };
   approvalRequired?: boolean;
+  codexRecipient?: string | null;
   pending?: boolean;
   changeTarget?: string;
   queuedAt?: string;
+  queuedWithApprovalLink?: boolean;
   openedAt?: string;
-  decision?: { value: 'approved' | 'declined'; at: string };
+  decision?: { value: 'approved' | 'declined'; at: string; codexHandoff?: { threadId: string; queuedAt?: string } };
   completion?: DevelopmentCompletion;
   evidence?: DevelopmentEvidence[];
 }

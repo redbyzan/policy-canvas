@@ -24,7 +24,7 @@ const settingsKey = randomBytes(24).toString('hex');
 const codexTarget = process.env.POLICY_CANVAS_CODEX_THREAD;
 const handoffProjectId = projects[0]?.id;
 const configuredDevelopmentKey = process.env.POLICY_CANVAS_CODEX_DEVELOPMENT_KEY ?? '';
-const developmentKey = codexTarget && /^[a-f0-9]{64}$/.test(configuredDevelopmentKey) ? configuredDevelopmentKey : undefined;
+const developmentKey = /^[a-f0-9]{64}$/.test(configuredDevelopmentKey) ? configuredDevelopmentKey : undefined;
 // Local single-operator authority: whoever can read this 0600 file in the tracked state directory is the server's OS account.
 const cliProofFile = process.env.POLICY_CANVAS_CLI_PROOF ? resolve(process.env.POLICY_CANVAS_CLI_PROOF) : undefined;
 function cliAuthority(message: string, mac: string): string | undefined {
@@ -40,7 +40,7 @@ function instantiate(location: ProjectLocation, strictBuild = false) {
   const generation: symbol = Symbol();
   const runtime = createProjectHandler(location, settings.list, origin,
     (): boolean => handlers.get(location.id)?.generation === generation, strictBuild,
-    location.id === handoffProjectId ? developmentKey : undefined, cliAuthority);
+    developmentKey, cliAuthority, location.id === handoffProjectId ? codexTarget : undefined);
   return { generation, ...runtime };
 }
 for (const { id } of settings.list()) handlers.set(id, instantiate(settings.location(settings.settings(id))));
@@ -140,7 +140,7 @@ if (codexTarget && developmentKey && handoffProjectId) {
     delivering = true;
     try {
       if (!queue) {
-        queue = await codexHandoffQueue({ cwd: process.cwd(), threadId: codexTarget, remote: process.env.POLICY_CANVAS_CODEX_REMOTE });
+        queue = await codexHandoffQueue({ cwd: process.cwd(), threadId: codexTarget, origin, remote: process.env.POLICY_CANVAS_CODEX_REMOTE });
         console.log('Codex 개발 요청 알림을 이 세션에 연결했습니다.');
       }
       await handlers.get(handoffProjectId)?.notifyDevelopmentRequests(queue);

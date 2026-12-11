@@ -5,7 +5,7 @@ import { bridgeReviewLimit, bridgeReviewTarget, parseBridgeReview } from './revi
 import { areaTranslateParts, designBaselineValue, designPropertyLabel, htmlAreaProposalPatch, isAreaChildOrder, isHtmlAreaPatch, isScreenEditValue, matchesDesignArea } from './composer-edit.mjs';
 import { mountDevelopmentInbox } from './development-inbox.js';
 import { renderPolicyDocument } from './policy-document.js';
-import { developmentRequestMessage } from './development-request-message.mjs';
+import { developmentBriefText, developmentRequestMessage } from './development-request-message.mjs';
 import { parseStateEvent, verificationCases, workflowStates } from './workflow-machine.mjs';
 
 const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(element => [element.id, element]));
@@ -56,6 +56,7 @@ let project;
 let proposals = [];
 let reviewPrototypes = [];
 let requestKey;
+let workspaceSource;
 let developmentRequestSession;
 let frameEditor;
 let frameEditors = [];
@@ -124,15 +125,44 @@ function notice(text, error = false, linger = false) {
   if (text && !linger) noticeTimer = setTimeout(() => { ui.notice.hidden = true; }, 4500);
 }
 
+function workspaceSourceIdentity(snapshot) {
+  const record = snapshot.projects?.find(item => item.id === snapshot.activeProject);
+  return JSON.stringify([snapshot.activeProject, snapshot.project?.commit, snapshot.project?.artifact,
+    record?.repository, snapshot.design?.version]);
+}
+
+async function refreshWorkspaceSession(signal) {
+  const snapshot = await request('/api/workspace', undefined, signal);
+  if (!workspaceSource || workspaceSourceIdentity(snapshot) !== workspaceSource || typeof snapshot.requestKey !== 'string') {
+    throw new Error('프로젝트 연결이 변경되었습니다. 현재 프로젝트를 다시 열어 주세요.');
+  }
+  requestKey = snapshot.requestKey;
+  return snapshot.state.revision;
+}
+
 async function request(path, body, signal) {
-  const response = await fetch(projectUrl(path), body ? {
-    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Policy-Session': requestKey },
-    body: JSON.stringify({ revision: state.revision, frameId: selected, ...body }), signal,
-  } : undefined);
-  if (response.status === 401) throw new Error('이 브라우저에서 기기를 다시 연결해 주세요.');
-  const data = await response.json();
-  if (!response.ok) throw Object.assign(new Error(data.error || '요청이 완료되지 않았습니다.'), { status: response.status });
-  return data;
+  const payload = body && { revision: state.revision, frameId: selected, ...body };
+  async function send() {
+    const response = await fetch(projectUrl(path), payload ? {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Policy-Session': requestKey },
+      body: JSON.stringify(payload), signal,
+    } : { signal });
+    if (response.status === 401) throw new Error('이 브라우저에서 기기를 다시 연결해 주세요.');
+    const data = await response.json();
+    if (!response.ok) throw Object.assign(new Error(data.error || '요청이 완료되지 않았습니다.'),
+      { status: response.status, code: data.code });
+    return data;
+  }
+
+  try { return await send(); }
+  catch (error) {
+    // Confirmations need a fresh review signature as well as a fresh session key.
+    if (!payload || payload.reviewVersion || error.code !== 'workspace_session_changed') throw error;
+    if (await refreshWorkspaceSession(signal) !== payload.revision) {
+      throw new Error('프로젝트에 새 변경이 있습니다. 화면을 다시 열어 확인해 주세요.');
+    }
+    return send();
+  }
 }
 
 function setProperties(open) {
@@ -732,33 +762,37 @@ function renderChangeScope(container, change) {
   container.append(findings);
 }
 
+function renderScreenChangeReview({ title, change }, keepInstruction = false) {
+  ui['screen-change-title'].textContent = changeActions[change.action] + ' 전 정책 검토';
+  ui['screen-change-name'].textContent = title;
+  ui['screen-change-description'].textContent = screenChangeDescription(change);
+  ui['screen-change-error'].hidden = true;
+  const elementEdit = Boolean(change.elementEdit);
+  ui['screen-change-instruction-field'].hidden = !elementEdit;
+  if (!keepInstruction) ui['screen-change-instruction'].value = '';
+  ui['apply-and-open-development'].hidden = !elementEdit;
+  const confirm = ui['confirm-screen-change'];
+  confirm.textContent = '범위 확인 후 ' + changeActions[change.action];
+  confirm.classList.toggle('screen-delete-button', change.action === 'delete');
+  confirm.classList.toggle('primary', change.action !== 'delete' && !elementEdit);
+  confirm.classList.toggle('secondary', change.action === 'delete' || elementEdit);
+  renderChangeScope(ui['screen-change-scope'], change);
+}
+
 function reviewCanvasChange(path, payload, afterSave, sourceError, prepare) {
   return perform('정책과의 충돌을 확인하고 있습니다.', async () => {
     if (sourceError) sourceError.hidden = true;
     try {
       await prepare?.();
-      const preview = await request('/api/screen-change-preview', { ...payload, operation: path });
+      const revision = state.revision;
+      const preview = await request('/api/screen-change-preview', { ...payload, revision, operation: path });
       notice('');
-      const { version, title, change } = preview;
-      if (!change) {
+      if (!preview.change) {
         await afterSave(preview);
         return;
       }
-      pendingScreenChange = { path, payload, version, afterSave };
-      ui['screen-change-title'].textContent = changeActions[change.action] + ' 전 정책 검토';
-      ui['screen-change-name'].textContent = title;
-      ui['screen-change-description'].textContent = screenChangeDescription(change);
-      ui['screen-change-error'].hidden = true;
-      const elementEdit = Boolean(change.elementEdit);
-      ui['screen-change-instruction-field'].hidden = !elementEdit;
-      ui['screen-change-instruction'].value = '';
-      ui['apply-and-open-development'].hidden = !elementEdit;
-      const confirm = ui['confirm-screen-change'];
-      confirm.textContent = '범위 확인 후 ' + changeActions[change.action];
-      confirm.classList.toggle('screen-delete-button', change.action === 'delete');
-      confirm.classList.toggle('primary', change.action !== 'delete' && !elementEdit);
-      confirm.classList.toggle('secondary', change.action === 'delete' || elementEdit);
-      renderChangeScope(ui['screen-change-scope'], change);
+      pendingScreenChange = { path, payload, revision, preview, afterSave };
+      renderScreenChangeReview(preview);
       screenChangeDialog.showModal();
     } catch (error) {
       if (!sourceError) throw error;
@@ -769,19 +803,36 @@ function reviewCanvasChange(path, payload, afterSave, sourceError, prepare) {
   });
 }
 
+async function confirmScreenChange(review, instruction) {
+  const { path, payload } = review;
+  const submit = ({ revision, preview }) => request(path, { ...payload, revision, reviewVersion: preview.version, instruction });
+  try { return await submit(review); }
+  catch (error) {
+    if (error.code !== 'workspace_session_changed') throw error;
+    const revision = await refreshWorkspaceSession();
+    const preview = await request('/api/screen-change-preview', { ...payload, revision, operation: path });
+    if (!preview.change) throw new Error('변경할 시안이 바뀌었습니다. 현재 시안을 다시 열어 확인해 주세요.');
+    const refreshed = { ...review, revision, preview };
+    pendingScreenChange = refreshed;
+    if (preview.fingerprint && preview.fingerprint === review.preview.fingerprint) return submit(refreshed);
+    renderScreenChangeReview(preview, true);
+    throw new Error('세션이 갱신되는 동안 검토 내용이 변경되었습니다. 새 범위를 확인한 뒤 적용해 주세요.');
+  }
+}
+
 ui['cancel-screen-change'].addEventListener('click', () => { if (!busy) screenChangeDialog.close(); });
 screenChangeDialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
 screenChangeDialog.addEventListener('close', () => { pendingScreenChange = undefined; });
 ui['screen-change-form'].addEventListener('submit', event => {
   event.preventDefault();
   if (!pendingScreenChange) return;
-  const { path, payload, version, afterSave } = pendingScreenChange;
+  const review = pendingScreenChange;
   const openOutbox = event.submitter === ui['apply-and-open-development'];
   const instruction = ui['screen-change-instruction-field'].hidden ? undefined : ui['screen-change-instruction'].value.trim();
   withCreationFeedback(async () => {
-    const result = await request(path, { ...payload, reviewVersion: version, instruction });
+    const result = await confirmScreenChange(review, instruction);
     screenChangeDialog.close();
-    await afterSave(result);
+    await review.afterSave(result);
     if (openOutbox) ui['open-development-outbox'].click();
   }, ui['screen-change-error'], event.submitter ?? ui['confirm-screen-change'], ui['cancel-screen-change']);
 });
@@ -4124,10 +4175,53 @@ ui['ai-approve'].addEventListener('click', () => approveDraft(dialogueTarget()))
 
 const developmentOutbox = ui['development-outbox'];
 const developmentStatuses = {
-  draft: '전송 전', sent: '전송됨', queued: 'Codex 알림 전송', awaiting: '개발 승인 대기',
+  draft: '전송 전', sent: '수신함에 전송됨', queued: 'Codex 알림 등록됨', awaiting: '개발 승인 대기',
   approved: '개발 승인', completed: '개발 완료', declined: '반려', stale: '새 버전 필요',
 };
 const openDevelopmentInbox = mountDevelopmentInbox({ ui, request, projectUrl, statuses: developmentStatuses });
+
+async function openDevelopmentApproval(requestId) {
+  const dialog = ui['development-approval'];
+  const status = ui['development-approval-status'];
+  const actions = ui['development-approval-actions'];
+  const inbox = ui['development-approval-inbox'];
+  const token = new URLSearchParams(location.hash.slice(1)).get('token');
+  inbox.href = projectUrl('/?' + new URLSearchParams({ inbox: requestId }));
+  dialog.addEventListener('close', () => location.replace(inbox.href), { once: true });
+  dialog.showModal();
+  const decide = (action, version) => request('/api/browser-development-decision', { requestId, token, action, version });
+  const showStatus = entry => { status.textContent = entry.codexContinuationPending
+    ? '개발 승인 완료 · Codex 대화에 지시서를 전달합니다.' : developmentStatuses[entry.status] ?? entry.status; };
+  try {
+    const { request: entry, brief, version } = await decide('open');
+    ui['development-approval-brief'].textContent = brief.title;
+    ui['development-approval-target'].textContent = [brief.project.name, brief.repository, brief.build.commit].filter(Boolean).join(' · ');
+    const scope = ui['development-approval-scope'];
+    scope.textContent = developmentBriefText(brief);
+    scope.hidden = false;
+    showStatus(entry);
+    if (entry.status !== 'awaiting') return;
+    actions.hidden = false;
+    const buttons = [ui['development-approval-accept'], ui['development-approval-decline']];
+    for (const button of buttons) {
+      button.addEventListener('click', async () => {
+        for (const control of buttons) control.disabled = true;
+        try {
+          const result = await decide(button.value, version);
+          showStatus(result.request);
+          actions.hidden = true;
+          inbox.focus();
+        } catch (error) {
+          status.textContent = error.message;
+        } finally {
+          for (const control of buttons) control.disabled = false;
+        }
+      });
+    }
+  } catch (error) {
+    status.textContent = error.message;
+  }
+}
 function screenChangeDescription(change) {
   const edit = change.elementEdit;
   if (!edit) return change.description;
@@ -4160,19 +4254,31 @@ function showDevelopmentCompletion(row, completion) {
 
 let outboxRefresh;
 let outboxSession;
+function developmentOutboxStatus(item) {
+  if (item.codexContinuationPending) return '개발 승인 · Codex 알림 대기';
+  return item.codexNotificationPending ? 'Codex 알림 대기' : developmentStatuses[item.status] ?? item.status;
+}
+
 async function refreshDevelopmentOutbox(session) {
   const list = ui['development-outbox-list'];
   const reading = () => list.querySelector(':scope > li > details[open]') || list.contains(document.activeElement);
   try {
-    const { requests } = await request('/api/development-outbox');
+    const { requests, codexEnabled } = await request('/api/development-outbox');
     if (outboxSession !== session || !developmentOutbox.open) return;
     if (reading()) {
       const entries = new Map(requests.map(item => [item.id, item]));
-      for (const row of list.children) showDevelopmentCompletion(row, entries.get(row.dataset.requestId)?.completion);
+      for (const row of list.children) {
+        const item = entries.get(row.dataset.requestId);
+        if (!item) continue;
+        row.querySelector('.badge').textContent = developmentOutboxStatus(item);
+        showDevelopmentCompletion(row, item.completion);
+      }
       return;
     }
-    ui['development-outbox-status'].textContent = requests.length ? '' : '저장하거나 보낸 개발 요청이 없습니다.';
-    ui['development-outbox-status'].hidden = Boolean(requests.length);
+    const description = !requests.length ? '저장하거나 보낸 개발 요청이 없습니다.' :
+      !codexEnabled ? 'Codex 세션 연결이 필요합니다. 전송한 요청은 캔버스 수신함에서 확인할 수 있습니다.' : '';
+    ui['development-outbox-status'].textContent = description;
+    ui['development-outbox-status'].hidden = !description;
     ui['development-outbox-list'].replaceChildren(...requests.map(item => {
       const row = document.createElement('li');
       row.dataset.requestId = item.id;
@@ -4185,7 +4291,7 @@ async function refreshDevelopmentOutbox(session) {
       detail.append(title, meta);
       const status = document.createElement('span');
       status.className = 'badge';
-      status.textContent = developmentStatuses[item.status] ?? item.status;
+      status.textContent = developmentOutboxStatus(item);
       row.append(detail, status);
       if (item.change) {
         const panel = document.createElement('details');
@@ -4207,11 +4313,12 @@ async function refreshDevelopmentOutbox(session) {
           instruction.textContent = item.change.instruction;
           panel.append(heading, instruction);
         }
-        if (item.status === 'draft') {
+        if (item.status === 'draft' || item.canNotifyCodex) {
+          const notifyCodex = item.status !== 'draft';
           const send = document.createElement('button');
           send.type = 'button';
           send.className = 'primary';
-          send.textContent = '개발 요청 보내기';
+          send.textContent = notifyCodex ? 'Codex 세션에 알리기' : '개발 요청 보내기';
           const feedback = document.createElement('p');
           feedback.setAttribute('role', 'status');
           feedback.className = 'screen-notes';
@@ -4219,11 +4326,12 @@ async function refreshDevelopmentOutbox(session) {
             send.disabled = true;
             feedback.textContent = '개발 요청을 보내는 중입니다.';
             try {
-              const result = await request('/api/screen-change-request-send', { requestId: item.id, version: item.version });
+              const result = await request('/api/screen-change-request-send', { requestId: item.id, version: item.version, notifyCodex });
               state = result.state;
               send.hidden = true;
-              status.textContent = developmentStatuses.sent;
-              feedback.textContent = '개발 요청을 수신함에 보냈습니다.';
+              status.textContent = developmentOutboxStatus(result.request);
+              feedback.textContent = result.request.codexNotificationPending
+                ? '연결된 Codex 세션에 알릴 준비가 됐습니다.' : '개발 요청을 수신함에 보냈습니다.';
               summary.focus();
             } catch (error) {
               feedback.textContent = error.message;
@@ -4232,7 +4340,41 @@ async function refreshDevelopmentOutbox(session) {
           });
           panel.append(send, feedback);
         }
+        if (item.canReviewApproval && project?.id) {
+          const copy = document.createElement('button');
+          copy.type = 'button';
+          copy.className = 'secondary';
+          copy.textContent = '개발 승인 요청 문구 복사';
+          copy.addEventListener('click', async () => {
+            try {
+              await copyText(developmentRequestMessage({ projectId: project.id, requestId: item.id }), copy);
+              copy.textContent = '복사됨';
+            } catch { copy.textContent = '복사 실패 · 다시 시도'; }
+          });
+          panel.append(copy);
+        }
         row.append(panel);
+      }
+      if (item.canReviewApproval || item.canSwitchToManualApproval) {
+        const review = document.createElement('button');
+        review.type = 'button';
+        review.className = 'secondary';
+        review.textContent = item.canSwitchToManualApproval ? '직접 승인으로 전환' : '개발 승인 검토';
+        review.addEventListener('click', async () => {
+          review.disabled = true;
+          try {
+            const { approvalUrl } = await request('/api/manual-development-approval-link', {
+              requestId: item.id, version: item.version, switchToManual: item.canSwitchToManualApproval,
+            });
+            location.assign(approvalUrl);
+          } catch (error) {
+            const status = ui['development-outbox-status'];
+            status.textContent = error.message;
+            status.hidden = false;
+            review.disabled = false;
+          }
+        });
+        row.append(review);
       }
       if (item.current && item.status !== 'draft') {
         const link = document.createElement('a');
@@ -4282,11 +4424,12 @@ function showDevelopmentReceipt(session, receipt) {
   ui['development-request-id'].textContent = receipt.id;
   ui['development-request-receipt-note'].textContent = session.codexEnabled
     ? '연결된 Codex 세션에 알립니다. 전송함에서 개발 승인 상태를 확인할 수 있습니다.'
-    : '같은 캔버스에 연결된 코딩 에이전트에서 이 지시서를 열 수 있습니다.';
+    : '승인 요청 문구를 같은 캔버스에 연결된 에이전트에 붙여넣으세요. 개발 승인 후 지시서를 열 수 있습니다.';
+  ui['development-request-copy'].hidden = session.codexEnabled;
   ui['development-request-receipt'].hidden = false;
   ui['development-request-actions'].hidden = true;
   developmentStatus('');
-  ui['development-request-copy'].focus({ preventScroll: true });
+  ui[session.codexEnabled ? 'development-request-close' : 'development-request-copy'].focus({ preventScroll: true });
 }
 
 async function openDevelopmentRequest(frameId, trigger) {
@@ -4354,8 +4497,7 @@ ui['development-request-send'].addEventListener('click', async () => {
 ui['development-request-copy'].addEventListener('click', async event => {
   const session = developmentRequestSession;
   if (!session?.receipt) return;
-  const prompt = developmentRequestMessage({ projectId: session.projectId, requestId: session.receipt.id,
-    connected: Boolean(session.codexEnabled) });
+  const prompt = developmentRequestMessage({ projectId: session.projectId, requestId: session.receipt.id });
   try {
     await copyText(prompt, event.currentTarget);
     if (developmentRequestSession === session) developmentStatus('에이전트에 붙여넣을 문구를 복사했습니다.');
@@ -4961,6 +5103,13 @@ async function start(retry = false, requestedScreen) {
     const view = conversationLibrary ? '?view=conversations' : pmMode ? '?review=pm' : '';
     const snapshot = await request('/api/workspace' + view);
     ({ state, project, requestKey, frameEditor } = snapshot);
+    workspaceSource = workspaceSourceIdentity(snapshot);
+    const developmentApproval = pageParams.get('developmentApproval');
+    if (/^dev-[a-f0-9]{32}$/.test(developmentApproval ?? '')) {
+      document.title = '개발 승인 요청 · 정책 캔버스';
+      await openDevelopmentApproval(developmentApproval);
+      return;
+    }
     proposals = snapshot.proposals ?? [];
     reviewPrototypes = Array.isArray(snapshot.reviewPrototypes) ? snapshot.reviewPrototypes : [];
     frameEditors = snapshot.frameEditors ?? (frameEditor ? [frameEditor] : []);

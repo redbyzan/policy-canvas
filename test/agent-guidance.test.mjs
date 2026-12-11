@@ -34,11 +34,11 @@ test('all three AI authoring paths carry the shared Gherkin guidance and keep th
 
 test('copied and automatic development messages share one text and keep the approval semantics', () => {
   const ids = { projectId: 'demo', requestId: 'dev-' + 'a'.repeat(32) };
-  const connected = developmentRequestMessage({ ...ids, connected: true });
-  const notice = developmentRequestMessage({ ...ids, connected: true, notice: true });
-  const ordinary = developmentRequestMessage({ ...ids, connected: false });
-  assert.ok(notice.endsWith(connected) && notice.length > connected.length);
-  for (const message of [connected, ordinary]) {
+  const ordinary = developmentRequestMessage(ids);
+  const notice = developmentRequestMessage({ ...ids, notice: true });
+  const scoped = developmentRequestMessage({ ...ids, notice: true, approvalUrl: 'http://127.0.0.1:18473/?developmentApproval=fixture#token=fixture' });
+  assert.ok(notice.endsWith(ordinary) && notice.length > ordinary.length);
+  for (const message of [notice, ordinary, scoped]) {
     assert.match(message, /Receive a development brief/);
     assert.match(message, /Handoff and CI/);
     assert.match(message, /통과, 실패, 미실행/);
@@ -46,14 +46,13 @@ test('copied and automatic development messages share one text and keep the appr
     assert.match(message, /반려되었거나 이전 버전/);
     assert.ok(message.includes(ids.requestId));
   }
-  assert.match(connected, /policy_canvas_confirm_development_request/);
-  assert.match(connected, /status=approved/);
-  assert.match(connected, /승인이 보류 중/);
-  assert.doesNotMatch(ordinary, /보류/);
-  assert.doesNotMatch(connected, /지시를 물어/);
-  assert.match(ordinary, /policy_canvas_development_requests/);
-  assert.doesNotMatch(ordinary, /policy_canvas_confirm_development_request/);
-  assert.match(ordinary, /개발자에게 어떻게 진행할지 지시를 물어보고/);
+  assert.match(ordinary, /policy_canvas_confirm_development_request/);
+  assert.match(ordinary, /사용자에게 개발 승인 여부를 물어보세요/);
+  assert.match(ordinary, /status=approved/);
+  assert.match(ordinary, /개발 승인이 확인될 때까지 구현을 시작하지 말고/);
+  assert.doesNotMatch(ordinary, /handoffToken/);
+  assert.match(scoped, /handoffToken/);
+  assert.match(scoped, /open_in_codex/);
 });
 
 test('browser copy and the Codex queue import the shared message module and the server serves it', () => {
@@ -62,7 +61,7 @@ test('browser copy and the Codex queue import the shared message module and the 
   const project = readFileSync(new URL('../apps/api/src/project.ts', import.meta.url), 'utf8');
   assert.match(app, /from '\.\/development-request-message\.mjs'/);
   assert.match(app, /developmentRequestMessage\(\{ projectId: session\.projectId/);
-  assert.match(codex, /developmentRequestMessage\(\{ projectId, requestId, connected: true, notice: true \}\)/);
+  assert.match(codex, /developmentRequestMessage\(\{ \.\.\.notice, notice: true, origin \}\)/);
   assert.match(project, /\['\/development-request-message\.mjs', \['development-request-message\.mjs', 'text\/javascript'\]\]/);
 });
 
