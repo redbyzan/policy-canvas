@@ -8,6 +8,8 @@ import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { displayUrl, webScreenCard } from '../lib/web-screen.mjs';
 import { createScreenshotStore, referencedScreenshots } from '../apps/api/dist/dialogue-screenshots.js';
+import { loadProjects } from '../apps/api/dist/project-registry.js';
+import { readWorkspace } from '../apps/api/dist/workspace.js';
 
 async function server(t, handler) {
   const app = createServer(handler).listen(0, '127.0.0.1');
@@ -68,6 +70,34 @@ test('screenshot store is hash-addressed, capped, verified on read and swept onl
   assert.deepEqual(readdirSync(store.directory).sort(), [a.sha + '.jpg', 'keep.txt']);
   store.remove(a.sha);
   assert.deepEqual(readdirSync(store.directory), ['keep.txt']);
+});
+
+test('restored web citations retain their text and protect their own project screenshot', t => {
+  const root = mkdtempSync(join(tmpdir(), 'canvas-evidence-projects-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const registry = join(root, 'projects.json');
+  writeFileSync(registry, JSON.stringify([
+    { id: 'other-project', name: 'Other project', repository: 'example/other', directory: 'other-build' },
+  ]));
+  const [primary, other] = loadProjects(registry, join(root, 'primary-build'), root);
+  assert.notEqual(primary.stateDirectory, other.stateDirectory);
+  const mainStore = createScreenshotStore(primary.stateDirectory);
+  const otherStore = createScreenshotStore(other.stateDirectory);
+  const image = Buffer.from([0xff, 0xd8, 0x01, 0xff, 0xd9]);
+  const sha256 = createHash('sha256').update(image).digest('hex');
+  const url = 'https://example.test/guide';
+  const observedAt = '2026-12-11T00:00:00.000Z';
+  const citation = { kind: 'web', label: url, version: 'a'.repeat(12),
+    web: { url, observedAt, status: 'text', deliveredBytes: 5, truncation: 'none', excerpt: 'Hello' },
+    preview: { status: 'saved', sha256, bytes: image.length, url, capturedAt: observedAt, viewport: { width: 1280, height: 900 } } };
+  const restored = readWorkspace(JSON.parse(JSON.stringify({ revision: 1,
+    screens: { home: { history: [{ role: 'assistant', text: 'Hello', sources: [citation] }] } } })));
+  assert.deepEqual(restored.screens.home.history[0].sources, [citation]);
+  for (const store of [mainStore, otherStore]) assert.equal(store.save(image, sha256, image.length).status, 'saved');
+  otherStore.sweep(referencedScreenshots({ revision: 0, screens: {} }), 0);
+  mainStore.sweep(referencedScreenshots(restored), 0);
+  assert.deepEqual(mainStore.read(sha256, image.length), image);
+  assert.equal(otherStore.read(sha256, image.length), undefined);
 });
 
 // ---- Text-first reads with real Chromium against a synthetic local fixture. ----

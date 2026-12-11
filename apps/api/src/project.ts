@@ -2072,7 +2072,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         const controller = new AbortController();
         const webText = text || (propose ? chat.history.filter(item => item.role === 'user').at(-1)?.text ?? '' : '');
         const webScreen = webScreenCard(webText, origin, controller.signal);
-        const documentOnly = Boolean(base || webScreen) || frame.capture === true || frame.surface !== '일반 챗봇' ||
+        const documentOnly = Boolean(base) || frame.capture === true || frame.surface !== '일반 챗봇' ||
           work.draft?.manifest.interaction === documentInteraction;
         if (typeof body.model !== 'string' || body.model.length > 100) reject('Codex 모델을 선택해 주세요.');
         const user: Message = {
