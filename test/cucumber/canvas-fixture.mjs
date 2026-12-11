@@ -103,7 +103,7 @@ if (process.argv.includes('--version')) {
       if (stockFile && prompt.includes('새 화면 시안을 만드세요')) {
         fileReply = {
           reply: '파일을 바탕으로 화면을 만들었습니다.',
-          screen: { title: '재고 주문', summary: '품목과 수량을 보여 줍니다.', layout: 'stack', policy: null,
+          screen: { title: '재고 주문', summary: '품목과 수량을 보여 줍니다.\\n파일의 기준으로 주문을 검토합니다.', layout: 'stack', policy: null,
             sections: [{ componentId: 'properties', title: '품목', text: null, items: [{ label: '상품', value: '연필' }],
               spacing: prompt.includes('--pc-space-16') ? '--pc-space-16' : '--space-4' }] },
         };

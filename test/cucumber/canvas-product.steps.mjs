@@ -45,6 +45,7 @@ Given('승인된 정책이 있다', async function () {
 Given(/^프로젝트 캔버스를 열었고 HTML, 이미지, PDF, Markdown, PowerPoint\(PPT\/PPTX\), Excel\(XLS\/XLSX\), Word\(DOC\/DOCX\) 중 한 형식의 파일을 준비했다$/, async function () {
   const directory = await project(this);
   await rm(join(directory.directory, '.policy-canvas', 'state', 'project-sources.json'));
+  this.fileProject = directory;
   this.server = directory.launch(await unusedPort());
   await waitForServer(this.server, this.server.origin);
   await open(this, 'screen=target');
@@ -74,7 +75,11 @@ Then('파일을 현재 프로젝트에 저장하고 놓은 위치에 실제 내�
   assert.ok(Math.abs(file.x - this.position.x) <= 1 && Math.abs(file.y - this.position.y) <= 1);
   const card = this.page.frameLocator('#board-frame').locator('.canvas-file');
   await card.frameLocator('iframe').getByRole('heading', { name: '재고 주문' }).waitFor();
-  const canvas = this.server.origin + this.server.project + '/?screen=target';
+  const projectUrl = this.server.origin + this.server.project;
+  const canvas = projectUrl + '/?screen=target';
+  const preview = await fetch(projectUrl + '/canvas-files/' + file.id);
+  assert.match(preview.headers.get('content-security-policy'), /^sandbox;/);
+  const savedConversations = new Map();
   for (const { purpose, openButton, draftButton } of [
     { purpose: 'screen', openButton: '새 화면 만들기', draftButton: 'AI로 화면 시안 만들기' },
     { purpose: 'policy', openButton: '새 정책 만들기', draftButton: 'AI로 정책 초안 만들기' },
@@ -84,22 +89,38 @@ Then('파일을 현재 프로젝트에 저장하고 놓은 위치에 실제 내�
     await board.getByRole('button', { name: openButton }).click();
     await this.page.getByText('참고 파일 · 재고.md', { exact: true }).waitFor();
     const draft = this.page.getByRole('button', { name: draftButton });
+    await this.page.locator('#message').fill('대화 입력');
+    await this.page.locator('#conversation-workflow[data-compact]').waitFor();
+    await this.page.locator('#message').clear();
+    await this.page.getByRole('button', { name: '펼치기' }).click();
     await draft.click();
     const conversationId = new URL(this.page.url()).searchParams.get('conversation');
     if (purpose === 'screen') {
-      await this.page.frameLocator('#authored-screen-preview').getByRole('heading', { name: '재고 주문' }).waitFor();
+      const screen = this.page.frameLocator('#authored-screen-preview');
+      await screen.getByRole('heading', { name: '재고 주문' }).waitFor();
+      await screen.getByText('품목과 수량을 보여 줍니다. 파일의 기준으로 주문을 검토합니다.', { exact: true }).waitFor();
     } else {
-      await this.page.getByRole('button', { name: '펼치기' }).click();
       await this.page.getByRole('button', { name: '정책 내용 보기' }).click();
       await this.page.getByRole('dialog').getByText('수량이 비어 있다', { exact: true }).waitFor();
       await this.page.getByRole('dialog').getByText('37개 이하의 수량으로 제출한다', { exact: true }).waitFor();
       await this.page.getByRole('dialog').getByText('수량이 정상 범위여도 주문을 보류한다', { exact: true }).waitFor();
     }
     const conversation = (await api(this.server)).state.conversations[conversationId];
+    savedConversations.set(conversationId, conversation);
     assert.equal(conversation.canvasFileId, file.id);
     assert.equal(conversation.canvasFilePurpose, purpose);
     if (purpose === 'policy') assert.equal(conversation.history.filter(message => message.role === 'user').length, 1);
   }
+  const port = Number(new URL(this.server.origin).port);
+  this.server.child.kill('SIGTERM');
+  await this.server.exited;
+  this.server = this.fileProject.launch(port);
+  await waitForServer(this.server, this.server.origin);
+  const reopened = (await api(this.server)).state;
+  assert.deepEqual(reopened.canvasFiles[file.id], file);
+  for (const [id, conversation] of savedConversations) assert.deepEqual(reopened.conversations[id], conversation);
+  await this.page.goto(canvas);
+  await card.frameLocator('iframe').getByRole('heading', { name: '재고 주문' }).waitFor();
 });
 
 When('사용자가 해당 정책의 승인 상세 화면을 연다', async function () {
