@@ -184,6 +184,12 @@ function commandDev(options = {}) {
     try { env.POLICY_CANVAS_CLI_PROOF = provisionCliApprovalProof(); }
     catch { process.stderr.write('policy-canvas: 로컬 CLI 승인 권한 파일을 준비하지 못했습니다. 캔버스에서 승인하거나 파일의 소유권과 권한을 확인해 주세요.\n'); }
   }
+  const keyFile = safeRepoRelative(codexDevelopmentKeyFile, '개발 승인 키');
+  try { writeFileSync(keyFile, randomBytes(32).toString('hex'), { mode: 0o600, flag: 'wx' }); }
+  catch (error) { if (error.code !== 'EEXIST') throw error; }
+  const key = readFileSync(keyFile, 'utf8');
+  if (!/^[a-f0-9]{64}$/.test(key)) fail('로컬 개발 승인 키를 확인해 주세요.');
+  env.POLICY_CANVAS_CODEX_DEVELOPMENT_KEY = key;
   const thread = options['codex-thread'] ?? config.codexThread;
   if (thread !== undefined && thread !== 'off') {
     const target = thread === 'current' ? process.env.CODEX_THREAD_ID : thread;
@@ -192,13 +198,7 @@ function commandDev(options = {}) {
       fail('--codex-thread에 Codex 세션 ID를 지정해 주세요. Codex 앱 세션에서 current를 사용할 수 있습니다.');
     }
     if (remote && !/^ws:\/\/127\.0\.0\.1:\d{1,5}$/.test(remote)) fail('--codex-remote에는 로컬 App Server의 WebSocket 주소를 지정해 주세요.');
-    const keyFile = safeRepoRelative(codexDevelopmentKeyFile, '개발 승인 키');
-    try { writeFileSync(keyFile, randomBytes(32).toString('hex'), { mode: 0o600, flag: 'wx' }); }
-    catch (error) { if (error.code !== 'EEXIST') throw error; }
-    const key = readFileSync(keyFile, 'utf8');
-    if (!/^[a-f0-9]{64}$/.test(key)) fail('로컬 개발 승인 키를 확인해 주세요.');
     env.POLICY_CANVAS_CODEX_THREAD = target;
-    env.POLICY_CANVAS_CODEX_DEVELOPMENT_KEY = key;
     if (remote) env.POLICY_CANVAS_CODEX_REMOTE = remote;
   }
   const child = spawn(process.execPath, [resolve(packageRoot, 'server.mjs')], { stdio: 'inherit', env });

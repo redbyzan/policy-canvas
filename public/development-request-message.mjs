@@ -1,7 +1,4 @@
-// Shared by the browser copy button and the automatic Codex notice so both give a coding agent
-// the same short instructions. The connected form defers entirely to the existing developer
-// approval tool; the ordinary form only reads the brief and waits for the developer's own
-// instruction, which is not a second approval gate.
+// Both copied and queued requests ask the developer to approve before implementation.
 const skillGuidance = '구현 전에 policy-canvas 스킬의 Receive a development brief 및 Handoff and CI 절차를 읽고 따르세요. ' +
   '대상 저장소와 기준 커밋을 확인한 뒤 승인된 정책과 요청 범위에서 구현하세요. ' +
   '변경 파일과 시나리오별 테스트 결과(통과, 실패, 미실행)를 보고하세요. ' +
@@ -21,24 +18,20 @@ export function developmentBriefText(brief) {
     ...(gherkin ? ['', '연결할 정책 초안', gherkin] : [])].join('\n');
 }
 
-export function developmentRequestMessage({ projectId, requestId, connected, notice = false, origin, approvalUrl }) {
+export function developmentRequestMessage({ projectId, requestId, notice = false, origin, approvalUrl }) {
   const target = 'projectId=' + projectId + ', requestId=' + requestId;
   const inbox = origin && new URL('/p/' + projectId + '/?' + new URLSearchParams({ inbox: requestId }), origin).href;
-  if (connected) {
-    const fallback = approvalUrl && ('MCP 호출이 실패하거나 도구가 없으면 바로 이 Codex 대화에서 ' +
+  const handoff = approvalUrl && '이 자동 요청에 한해 도구가 지원하면 아래 승인창 주소의 token 값을 handoffToken으로 전달하세요. ';
+  const fallback = approvalUrl && ('MCP 호출이 실패하거나 도구에 handoffToken 매개변수가 없으면 바로 이 Codex 대화에서 ' +
       'open_in_codex 도구를 호출하세요. target.type은 browser이고 target.url은 다음 전체 주소입니다. ' + approvalUrl +
       ' 주소의 일부를 빼지 말고 도구로 실제 패널을 연 뒤 사용자에게 승인 또는 반려를 맡기세요. ' +
       '이 승인창 주소는 답변에 복사하지 마세요. 저장된 개발 승인이 확인될 때까지 구현하지 마세요. ');
-    return (notice ? 'Policy Canvas에 새 개발 요청이 도착했습니다. ' : '') +
-      (inbox ? '요청 원본: ' + inbox + ' 이 요청과 같은 로컬 캔버스에 연결된 MCP를 사용하세요. ' : '') +
-      '이 세션의 policy_canvas_confirm_development_request MCP 도구를 ' + target + '로 호출하여 개발자에게 확인을 요청하세요. ' +
-      '도구가 status=approved와 승인된 지시서를 돌려주면 개발을 진행하세요. ' +
-      (fallback || '도구를 사용할 수 없으면 사용자에게 알리세요. ') +
-      '개발자 승인이 보류 중이면 구현을 시작하지 말고 기다리세요. ' + skillGuidance;
-  }
-  return 'Policy Canvas의 policy_canvas_development_requests MCP 도구를 ' + target + '로 호출하여 개발지시서를 열고, ' +
-    '승인 정책과 화면 버전을 확인하세요. 확인한 뒤에는 개발자에게 어떻게 진행할지 지시를 물어보고, ' +
-    '지시를 받기 전에는 구현을 시작하지 마세요. ' + skillGuidance;
+  return (notice ? 'Policy Canvas에 새 개발 요청이 도착했습니다. ' : '') +
+    (inbox ? '요청 원본: ' + inbox + ' 이 요청과 같은 로컬 캔버스에 연결된 MCP를 사용하세요. ' : '') +
+    'policy_canvas_confirm_development_request MCP 도구를 ' + target + '로 호출하여 사용자에게 개발 승인 여부를 물어보세요. ' +
+    (handoff || '') + (fallback || '도구가 브라우저 승인 주소를 반환하면 사용자에게 그 승인창을 보여 주세요. ') +
+    '도구가 status=approved와 승인된 지시서를 돌려주면 개발을 진행하세요. ' +
+    '사용자의 개발 승인이 확인될 때까지 구현을 시작하지 말고 기다리세요. ' + skillGuidance;
 }
 
 export function approvedDevelopmentRequestMessage({ projectId, requestId, approvedVersion, origin, cwd, cli, node }) {

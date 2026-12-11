@@ -4340,6 +4340,19 @@ async function refreshDevelopmentOutbox(session) {
           });
           panel.append(send, feedback);
         }
+        if (item.canCopyApproval && project?.id) {
+          const copy = document.createElement('button');
+          copy.type = 'button';
+          copy.className = 'secondary';
+          copy.textContent = '개발 승인 요청 문구 복사';
+          copy.addEventListener('click', async () => {
+            try {
+              await copyText(developmentRequestMessage({ projectId: project.id, requestId: item.id }), copy);
+              copy.textContent = '복사됨';
+            } catch { copy.textContent = '복사 실패 · 다시 시도'; }
+          });
+          panel.append(copy);
+        }
         row.append(panel);
       }
       if (item.current && item.status !== 'draft') {
@@ -4390,11 +4403,12 @@ function showDevelopmentReceipt(session, receipt) {
   ui['development-request-id'].textContent = receipt.id;
   ui['development-request-receipt-note'].textContent = session.codexEnabled
     ? '연결된 Codex 세션에 알립니다. 전송함에서 개발 승인 상태를 확인할 수 있습니다.'
-    : '같은 캔버스에 연결된 코딩 에이전트에서 이 지시서를 열 수 있습니다.';
+    : '승인 요청 문구를 같은 캔버스에 연결된 에이전트에 붙여넣으세요. 개발 승인 후 지시서를 열 수 있습니다.';
+  ui['development-request-copy'].hidden = session.codexEnabled;
   ui['development-request-receipt'].hidden = false;
   ui['development-request-actions'].hidden = true;
   developmentStatus('');
-  ui['development-request-copy'].focus({ preventScroll: true });
+  ui[session.codexEnabled ? 'development-request-close' : 'development-request-copy'].focus({ preventScroll: true });
 }
 
 async function openDevelopmentRequest(frameId, trigger) {
@@ -4462,8 +4476,7 @@ ui['development-request-send'].addEventListener('click', async () => {
 ui['development-request-copy'].addEventListener('click', async event => {
   const session = developmentRequestSession;
   if (!session?.receipt) return;
-  const prompt = developmentRequestMessage({ projectId: session.projectId, requestId: session.receipt.id,
-    connected: Boolean(session.codexEnabled) });
+  const prompt = developmentRequestMessage({ projectId: session.projectId, requestId: session.receipt.id });
   try {
     await copyText(prompt, event.currentTarget);
     if (developmentRequestSession === session) developmentStatus('에이전트에 붙여넣을 문구를 복사했습니다.');

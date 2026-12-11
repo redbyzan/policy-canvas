@@ -155,6 +155,7 @@ export interface AgentDevelopmentRequest {
   version: string;
   brief: DevelopmentBrief & { repository: string | null };
   approvalRequired?: boolean;
+  codexRecipient?: string | null;
   pending?: boolean;
   changeTarget?: string;
   queuedAt?: string;
