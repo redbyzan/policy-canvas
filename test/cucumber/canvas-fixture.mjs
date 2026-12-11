@@ -90,17 +90,38 @@ if (process.argv.includes('--version')) {
   console.log('codex-cli 9999.0.0');
 } else {
   readline.createInterface({ input: process.stdin }).on('line', line => {
-    const { id, method } = JSON.parse(line);
+    const { id, method, params } = JSON.parse(line);
     if (id === undefined) return;
     const results = { 'account/read': { account: { type: 'chatgpt' } }, 'model/list': { data: [{ model: 'fixture-model' }] },
       'config/read': { config: {} },
       'thread/start': { thread: { id: 'fixture-thread' }, activePermissionProfile: { id: 'policy-canvas' } }, 'mcpServerStatus/list': { data: [] } };
     console.log(JSON.stringify({ id, result: results[method] ?? {} }));
-    if (method === 'turn/start') console.log(JSON.stringify({ method: 'turn/completed', params: { threadId: 'fixture-thread', turn: {
-      status: 'completed', items: [{ type: 'agentMessage', text: JSON.stringify({ reply: '시각 기록 없음 상태를 시안으로 만들었습니다.',
+    if (method === 'turn/start') {
+      const prompt = JSON.stringify(params?.input ?? []);
+      const stockFile = prompt.includes('정책 파일 근거: 재고 주문');
+      let fileReply;
+      if (stockFile && prompt.includes('새 화면 시안을 만드세요')) {
+        fileReply = {
+          reply: '파일을 바탕으로 화면을 만들었습니다.',
+          screen: { title: '재고 주문', summary: '품목과 수량을 보여 줍니다.', layout: 'stack', policy: null,
+            sections: [{ componentId: 'properties', title: '품목', text: null, items: [{ label: '상품', value: '연필' }],
+              spacing: prompt.includes('--pc-space-16') ? '--pc-space-16' : '--space-4' }] },
+        };
+      } else if (stockFile && prompt.includes('최대 37개') && prompt.includes('품목이 점검 중이면') &&
+          prompt.includes('참고 파일에 적힌 그대로 유지하세요') && prompt.includes('결과가 유지되는 상황은 필수 전제로 바꾸지 말고') &&
+          !prompt.includes('합성 데이터만 사용하세요')) {
+        fileReply = { reply: '파일을 바탕으로 정책을 작성했습니다.', title: '재고 주문 정책', scenarios: [
+          { name: '수량을 입력한다', given: '품목이 선택됐다', when: '37개 이하의 수량으로 제출한다', then: '주문을 저장한다' },
+          { name: '수량이 비어 있다', given: '품목이 선택됐다', when: '수량 없이 제출한다', then: '수량을 요청한다' },
+          { name: '품목 점검으로 주문 보류', given: '품목이 점검 중이다', when: '주문을 제출한다', then: '수량이 정상 범위여도 주문을 보류한다' },
+        ] };
+      }
+      console.log(JSON.stringify({ method: 'turn/completed', params: { threadId: 'fixture-thread', turn: {
+      status: 'completed', items: [{ type: 'agentMessage', text: JSON.stringify(fileReply ?? { reply: '시각 기록 없음 상태를 시안으로 만들었습니다.',
         screen: { title: '시각 기록 없음', summary: '시각 기록이 없는 대화의 상세 상태입니다.', layout: 'stack', policy: null,
           sections: [{ componentId: 'properties', title: '기록 상태', text: null, items: [{ label: '시각', value: '기록 없음' }], spacing: '--space-4' }] },
       }) }] } } }));
+    }
   });
 }
 `);

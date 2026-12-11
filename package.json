@@ -51,7 +51,8 @@
     "import:agent": "node scripts/import-agent-screens.mjs",
     "import:canvas": "node scripts/import-policy-canvas.mjs",
     "prepack": "npm run build",
-    "postinstall": "node scripts/install-project-skill.mjs"
+    "postinstall": "node scripts/install-project-skill.mjs",
+    "test:canvas-files": "npm run build --workspace @policy-canvas/api && cucumber-js --import test/cucumber/canvas-product.steps.mjs policies/projects/canvas-file-upload.feature"
   },
   "dependencies": {
     "@cucumber/cucumber": "13.3.0",

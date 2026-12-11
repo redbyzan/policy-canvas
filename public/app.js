@@ -1,5 +1,5 @@
 import { isSuggestionKey, isVirtualSpace, suggestedComposerText, supportsSpaceAcceptance } from './composer-suggestion.js';
-import { attachmentAccept, attachmentBytes, attachmentFormat, attachmentLimit } from './attachment-rules.mjs';
+import { attachmentAccept, attachmentBytes, attachmentFormat, attachmentLimit, canvasFileAccept, canvasFileFormat } from './attachment-rules.mjs';
 import { reviewPrototypeUrl } from './review-prototype.mjs';
 import { bridgeReviewLimit, bridgeReviewTarget, parseBridgeReview } from './review-bridge-import.mjs';
 import { areaTranslateParts, designBaselineValue, designPropertyLabel, htmlAreaProposalPatch, isAreaChildOrder, isHtmlAreaPatch, isScreenEditValue, matchesDesignArea } from './composer-edit.mjs';
@@ -324,7 +324,7 @@ function conversationEntries() {
 
 function conversationTitle(entry) {
   const first = entry.history.find(item => item.role === 'user');
-  return (entry.workflowPolicy?.title || first?.text || first?.attachments?.[0]?.name || '새 대화').replace(/\s+/g, ' ').trim().slice(0, 64) || '새 대화';
+  return (entry.workflowPolicy?.title || first?.text || first?.attachments?.[0]?.name || state.canvasFiles?.[entry.canvasFileId]?.name || '새 대화').replace(/\s+/g, ' ').trim().slice(0, 64) || '새 대화';
 }
 
 function conversationProgress(entry) {
@@ -410,26 +410,7 @@ function renderConversationLibrary() {
       time.title = reviewTimeFormat.format(date);
       heading.append(time);
     }
-    const meta = document.createElement('div');
-    meta.className = 'conversation-row-meta';
-    const screen = document.createElement('span');
-    screen.textContent = frames.get(entry.frameId)?.title ?? entry.frameTitle;
-    meta.append(screen);
-    const progress = conversationProgress(entry);
-    if (progress) {
-      const status = document.createElement('span');
-      status.className = 'badge';
-      status.textContent = progress;
-      meta.append(status);
-    }
-    link.append(heading, meta);
-    const last = entry.history.at(-1);
-    const preview = last?.text?.replace(/\s+/g, ' ').trim() || last?.attachments?.[0]?.name;
-    if (preview) {
-      const excerpt = document.createElement('p');
-      excerpt.textContent = preview.slice(0, 150);
-      link.append(excerpt);
-    }
+    link.append(heading);
     link.addEventListener('click', event => {
       if (event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
       event.preventDefault();
@@ -601,6 +582,7 @@ function unlinkedPolicyOptions() {
 }
 
 function renderCreationControls() {
+  ui['canvas-file-upload'].disabled = !requestKey || board.hidden || busy;
   ui['new-canvas-screen'].disabled = !requestKey || busy;
   ui['new-canvas-policy'].disabled = !requestKey || busy;
   ui['screen-management'].hidden = !frames.has(selected);
@@ -1501,26 +1483,43 @@ function renderWorkflowReviewHistory(entry) {
 }
 
 function renderConversationWorkflow(entry, allowed) {
-  const visible = allowed && (workflowPanels.get(entry.id) ?? Boolean(entry.workflowPolicy || isProjectPolicyConversation(entry)));
-  ui['workflow-toggle'].hidden = !allowed;
+  const visible = allowed && conversationWorkflow(entry);
+  const editing = visible && workflowPolicyEditor === entry.id;
+  const expanded = visible && (editing || (workflowPanels.get(entry.id) ??
+    !(ui.message.value.trim() || entry.history.some(message => message.role === 'user'))));
+  const panel = ui['conversation-workflow'];
+  const details = ui['workflow-details'];
+  const position = panel.hidden === visible || (visible && details.hidden === expanded) ? captureChatScroll() : undefined;
+  ui['workflow-toggle'].hidden = !allowed || visible;
   ui['workflow-toggle'].setAttribute('aria-expanded', String(visible));
-  ui['conversation-workflow'].hidden = !visible;
+  panel.hidden = !visible;
+  panel.toggleAttribute('data-compact', visible && !expanded);
+  details.hidden = !expanded;
+  const collapse = ui['workflow-collapse'];
+  collapse.setAttribute('aria-expanded', String(expanded));
+  collapse.textContent = expanded ? '접기' : '펼치기';
+  collapse.disabled = editing;
+  if (position) restoreChatScroll(position);
   if (!visible) return;
   renderWorkflowReviewHistory(entry);
 
   const { workflowPolicy: policy, screenReceipt, prototypeReceipt } = entry;
+  const file = state.canvasFiles?.[entry.canvasFileId];
+  const fileScreen = Boolean(file && entry.canvasFilePurpose === 'screen');
+  const canPrepareScreen = screenAuthoring || Boolean(file);
   const screenProposal = entry.screenProposal?.policyDigest === policy?.digest ? entry.screenProposal : undefined;
   const prototypeProposal = entry.prototypeProposalCurrent !== false ? entry.prototypeProposal : undefined;
   const screenId = screenReceipt?.id;
   const policyApproved = Boolean(screenId && approved(screenId));
   const report = workflowVerification(entry);
   const prototypeReady = prototypeReceipt && entry.prototypeCurrent !== false;
-  const editing = workflowPolicyEditor === entry.id;
-  const active = !policy || screenId && !policyApproved ? 'policy' : !screenId ? 'screen' : 'prototype';
+  const active = (!policy && (!fileScreen || screenId)) || screenId && !policyApproved ? 'policy' : !screenId ? 'screen' : 'prototype';
   ui['workflow-title'].textContent = screenReceipt?.title ?? screenProposal?.spec.title ?? policy?.title ?? '정책·화면 제작';
-  ui['workflow-context'].textContent = isProjectPolicyConversation(entry) ? (screenReceipt ? '등록한 화면 · ' + screenReceipt.title : '프로젝트 정책 · 화면 연결 전') :
+  ui['workflow-context'].textContent = file ? '참고 파일 · ' + file.name :
+    isProjectPolicyConversation(entry) ? (screenReceipt ? '등록한 화면 · ' + screenReceipt.title : '프로젝트 정책 · 화면 연결 전') :
     '작업 기준 화면 · ' + (frames.get(entry.frameId)?.title ?? entry.frameTitle);
-  ui['workflow-policy-status'].textContent = policyApproved ? '승인됨' : screenId ? '승인 대기' : policy ? '초안 작성됨' : '작성 전';
+  ui['workflow-policy-status'].textContent = policyApproved ? '승인됨' : screenId && policy ? '승인 대기' :
+    policy ? '초안 작성됨' : '작성 전';
   ui['workflow-screen-status'].textContent = screenId ? '등록됨' : screenProposal ? '시안 준비됨' : '제작 전';
   ui['workflow-prototype-status'].textContent = report?.passed ? '검수 통과' : report ? '검수 미통과' :
     prototypeReady ? '검수 전' : prototypeProposal ? '동작 시안' : prototypeReceipt ? '새 버전 필요' : '제작 전';
@@ -1532,16 +1531,19 @@ function renderConversationWorkflow(entry, allowed) {
   ui['edit-workflow-policy'].disabled = busy;
   ui['workflow-policy-editor'].hidden = !editing;
   ui['save-workflow-policy'].disabled = busy;
-  ui['workflow-preview-early'].hidden = !screenId || policyApproved || Boolean(prototypeProposal);
+  ui['workflow-preview-early'].hidden = !screenId || !policy || policyApproved || Boolean(prototypeProposal);
   ui['workflow-preview-early'].disabled = busy || !ui.model.value;
   const screenLink = ui['workflow-screen-link'];
   screenLink.hidden = !screenId;
   if (screenId) screenLink.href = projectUrl('/?' + new URLSearchParams({ screen: screenId }));
 
   let next;
-  if (!policy) next = ['draft-policy', 'AI로 정책 초안 만들기', '정책의 목적, 적용 조건, 사용자 행동과 기대 결과를 AI와 정리하세요.'];
-  else if (!screenId && screenProposal) next = ['review-screen', '화면 시안 검토', '화면과 함께 등록할 정책을 확인하세요.'];
-  else if (!screenId) next = ['prepare-screen', 'AI로 화면 시안 만들기', screenAuthoring ? '원하는 화면을 설명하면 프로젝트 디자인 시스템으로 시안을 만듭니다.' : '화면을 만들려면 프로젝트 설정에서 디자인 시스템을 연결해 주세요.'];
+  if (!policy && (!fileScreen || screenId)) next = ['draft-policy', 'AI로 정책 초안 만들기', file ?
+    '참고 파일을 바탕으로 적용 조건, 사용자 행동과 기대 결과를 정리합니다.' : '정책의 목적, 적용 조건, 사용자 행동과 기대 결과를 AI와 정리하세요.'];
+  else if (!screenId && screenProposal) next = ['review-screen', '화면 시안 검토', policy ? '화면과 함께 등록할 정책을 확인하세요.' : '파일을 바탕으로 만든 화면 시안을 검토하세요.'];
+  else if (!screenId) next = ['prepare-screen', 'AI로 화면 시안 만들기', canPrepareScreen ?
+    (file ? '참고 파일을 바탕으로 화면 시안을 만듭니다.' : '원하는 화면을 설명하면 프로젝트 디자인 시스템으로 시안을 만듭니다.') :
+    '화면을 만들려면 프로젝트 설정에서 디자인 시스템을 연결해 주세요.'];
   else if (!policyApproved) next = ['review-policy', '정책 열어 검토', prototypeProposal ?
     '동작 시안은 미리 볼 수 있습니다. 검수를 기록하려면 이 화면의 정책을 승인하세요.' : '등록한 화면에 연결된 정책 내용을 열어 승인하세요.'];
   else if (prototypeProposal) next = ['preview-prototype', '프로토타입 미리보기', '실제 동작을 확인한 뒤 프로토타입을 등록하세요.'];
@@ -1555,8 +1557,8 @@ function renderConversationWorkflow(entry, allowed) {
   button.textContent = label;
   button.hidden = editing;
   button.disabled = busy || (['draft-policy', 'prepare-screen', 'prepare-prototype'].includes(action) && !ui.model.value) ||
-    (action === 'prepare-screen' && !screenAuthoring) ||
-    (action === 'draft-policy' && !ui.message.value.trim() && !entry.history.some(message => message.role === 'user'));
+    (action === 'prepare-screen' && !canPrepareScreen) ||
+    (action === 'draft-policy' && !file && !ui.message.value.trim() && !entry.history.some(message => message.role === 'user'));
   ui['workflow-guidance'].textContent = guidance;
   ui['workflow-guidance'].hidden = editing;
   const extra = ui['workflow-preview-early'];
@@ -1607,13 +1609,15 @@ function prepareWorkflow(entry, action) {
 ui['workflow-toggle'].addEventListener('click', () => {
   const entry = currentConversation();
   if (!entry) return;
-  const open = workflowPanels.get(entry.id) ?? Boolean(entry.workflowPolicy || isProjectPolicyConversation(entry));
-  workflowPanels.set(entry.id, !open);
+  workflowPanels.set(entry.id, true);
   renderComposer();
-  if (!open) {
-    ui['conversation-workflow'].scrollIntoView({ block: 'nearest' });
-    ui['workflow-title'].focus({ preventScroll: true });
-  }
+  ui['workflow-title'].focus({ preventScroll: true });
+});
+ui['workflow-collapse'].addEventListener('click', () => {
+  const entry = currentConversation();
+  if (!entry) return;
+  workflowPanels.set(entry.id, ui['workflow-details'].hidden);
+  renderComposer();
 });
 ui['workflow-next'].addEventListener('click', () => {
   const entry = currentConversation();
@@ -1984,7 +1988,7 @@ ui['verify-workflow-prototype'].addEventListener('click', () => {
 function renderScreenAuthoring(frameId) {
   const entry = currentConversation(frameId);
   const { screenProposal, screenReceipt } = chatWork(frameId);
-  const canAuthor = Boolean(screenAuthoring && !screenEditing && !reviewFrame && (frames.has(frameId) || isProjectPolicyConversation(entry)));
+  const canAuthor = Boolean((screenAuthoring || entry?.canvasFileId) && !screenEditing && !reviewFrame && (frames.has(frameId) || isProjectPolicyConversation(entry)));
   ui['author-screen'].hidden = !canAuthor || conversationWorkflow(entry);
   ui['author-screen'].disabled = busy;
   const staleProposal = screenProposal?.policyDigest && screenProposal.policyDigest !== entry?.workflowPolicy?.digest;
@@ -2909,7 +2913,7 @@ function renderComposer() {
   renderLatestResponse();
   const workflowEntry = currentConversation(frameId);
   const workflowAllowed = Boolean(workflowEntry && frame && (screenAuthoring || isProjectPolicyConversation(workflowEntry)) && !screenEditing && !reviewing &&
-    (!workflowEntry.screenReceipt || workflowEntry.workflowPolicy));
+    (!workflowEntry.screenReceipt || workflowEntry.workflowPolicy || workflowEntry.canvasFileId));
   renderConversationWorkflow(workflowEntry, workflowAllowed);
   ui['talk-propose'].hidden = Boolean(screenEditing || pending || conversationWorkflow(workflowEntry)) || chat.history.at(-1)?.draftReady !== true;
   ui['talk-propose'].disabled = busy || !ready || !frame;
@@ -3548,6 +3552,8 @@ ui['model-options'].addEventListener('keydown', event => {
   next.focus();
 });
 ui.message.addEventListener('input', () => {
+  const entry = currentConversation();
+  if (ui.message.value.trim() && conversationWorkflow(entry)) workflowPanels.set(entry.id, false);
   messageDrafts.set(conversationKey(), ui.message.value);
   renderComposer();
 });
@@ -4860,10 +4866,62 @@ function compact(value) {
 }
 
 board.addEventListener('load', () => boardAction('workspace:ping'));
+const canvasFilePicker = ui['canvas-file-picker'];
+canvasFilePicker.accept = canvasFileAccept;
+ui['canvas-file-upload'].addEventListener('click', () => canvasFilePicker.click());
+canvasFilePicker.addEventListener('change', () => {
+  const files = Array.from(canvasFilePicker.files);
+  canvasFilePicker.value = '';
+  if (files.length) boardAction('workspace:place-files', { files });
+});
+ui['frame-empty'].addEventListener('dragover', event => {
+  if (!event.dataTransfer?.types.includes('Files')) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = 'copy';
+});
+ui['frame-empty'].addEventListener('drop', event => {
+  if (!event.dataTransfer?.files.length) return;
+  event.preventDefault();
+  const bounds = board.getBoundingClientRect();
+  boardAction('workspace:place-files', { files: Array.from(event.dataTransfer.files),
+    x: event.clientX - bounds.left, y: event.clientY - bounds.top });
+});
+
+function uploadCanvasFiles({ files, x, y }) {
+  if (!requestKey || busy || !Array.isArray(files) || !files.length) return;
+  if (files.length > attachmentLimit || files.reduce((sum, file) => sum + file.size, 0) > attachmentBytes) {
+    notice('한 번에 파일 4개, 합계 8MB까지 올릴 수 있습니다.', true);
+    return;
+  }
+  if (files.some(file => !(file instanceof File) || !file.size || !canvasFileFormat(file.name))) {
+    notice('HTML, 이미지, PDF, Markdown, PowerPoint, Excel 또는 Word 파일을 선택해 주세요.', true);
+    return;
+  }
+  void perform('파일 미리보기를 만들고 있습니다.', async () => {
+    const uploads = await Promise.all(files.map(file => encodeAttachment({ file, name: file.name })));
+    const result = await request('/api/canvas-files', { files: uploads, x, y });
+    state = result.state;
+    boardAction('workspace:canvas-files', { files: result.files });
+    ui['frame-empty'].hidden = true;
+    notice('캔버스에 파일을 올렸습니다.');
+  });
+}
+
+function startCanvasFileDraft(id, purpose) {
+  if (!state.canvasFiles?.[id] || busy) return;
+  void perform('참고 파일을 작업에 연결하고 있습니다.', async () => {
+    const result = await request('/api/conversations', { start: 'project-policy', canvasFileId: id, canvasFilePurpose: purpose });
+    const entry = result.state.conversations[result.conversationId];
+    location.assign(conversationLocation(entry));
+  });
+}
+
 addEventListener('message', event => {
   if (event.source !== board.contentWindow || event.origin !== location.origin) return;
   const item = event.data;
   switch (item?.type) {
+    case 'board:files-dropped': uploadCanvasFiles(item); break;
+    case 'board:draft-from-file': startCanvasFileDraft(item.id, item.purpose); break;
     case 'board:ready':
       if (!Array.isArray(item.frames)) return;
       frames.clear();
@@ -4876,7 +4934,7 @@ addEventListener('message', event => {
         ui['frame-message'].textContent = '등록된 화면이 없습니다.';
         ui['frame-list'].hidden = true;
         ui['frame-retry'].hidden = true;
-        ui['frame-empty'].hidden = false;
+        ui['frame-empty'].hidden = Boolean(Object.keys(state.canvasFiles ?? {}).length);
         renderWork();
       }
       if (reviewLinkScreen && !reviewLinkHandled) {
@@ -4888,6 +4946,7 @@ addEventListener('message', event => {
         else notice('검수 링크에서 지정한 화면을 찾지 못했습니다.', true, true);
       }
       ui.zoom.value = item.zoom || '—';
+      renderCreationControls();
       break;
     case 'board:visible':
       clearTimeout(boardTimer);

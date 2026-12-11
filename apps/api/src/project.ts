@@ -20,6 +20,7 @@ import { createScreenshotStore, referencedScreenshots } from './dialogue-screens
 import { autoSectionRule, cssDesignTokens, designBaselineValue, designEditRules, designPropertyLabel, htmlAreaProposalPatch, htmlAreaRule,
   isComposerSpacing, isHtmlAreaPatch, isScreenEditValue, matchesDesignArea, pixelTokens, usesDeclaredCssTokens,
   type DesignEditRule, type ScreenEditValue } from '../../../lib/composer-edit.mjs';
+import { canvasFileReference, parseCanvasFiles, readCanvasPreview, storeCanvasFiles } from '../../../lib/canvas-files.mjs';
 import { attachmentInputs, attachmentRequestBytes, readUploads, type DocumentPreview, type Upload } from '../../../lib/attachments.mjs';
 import { buildPrompt, contract, documentDraftFrom, documentInteraction, draftFrom, hash, normalizeFollowUp, policyTextFrom,
   type Attachment, type Draft, type Frame, type Message, type Policy, type Project } from '../../../lib/policy.mjs';
@@ -44,6 +45,14 @@ import { canonicalJson, leaksCredentials, loadOperationRegistry, observeMatches,
 import { reviewScreenChange, screenChangeLabel, type ChangePolicy, type ScreenChangeAction, type ScreenChange } from './screen-change.js';
 
 const publicRoot = fileURLToPath(new URL('../../../public/', import.meta.url));
+const fileScreenCatalog = openScreenCatalog(JSON.stringify({
+  version: 1, layouts: ['stack', 'columns'],
+  colors: { canvas: '--pc-canvas', surface: '--pc-paper', border: '--pc-frame-line', ink: '--pc-ink', muted: '--pc-muted', accent: '--pc-accent' },
+  spacing: { '--pc-space-12': 12, '--pc-space-16': 16, '--pc-space-24': 24 },
+  components: [{ id: 'text', label: '설명', kind: 'text' }, { id: 'properties', label: '속성 목록', kind: 'properties' },
+    { id: 'status', label: '상태', kind: 'status' }, { id: 'disclosure', label: '상세 정보', kind: 'disclosure' }],
+}), readFileSync(resolve(publicRoot, 'colors.css'), 'utf8'),
+{ id: 'policy-canvas-default', label: 'Policy Canvas 기본 디자인', version: '1' });
 const reviewRoot = fileURLToPath(new URL('../../web/dist/', import.meta.url));
 const connector = createCodexConnector();
 const stylesFromHtml = (html: string) =>
@@ -147,6 +156,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
   const { id, name, projectRoot, stateDirectory } = location;
   const statePath = resolve(stateDirectory, 'workspace.json');
   const attachmentRoot = resolve(stateDirectory, 'attachment-previews');
+  const canvasFileRoot = resolve(stateDirectory, 'canvas-files');
   const evidenceDirectory = resolve(stateDirectory, 'development-evidence');
   let state = readWorkspace({ history: [], revision: 0 });
   mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
@@ -540,11 +550,12 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
 
   function currentScreenProposal(frameId: string, proposalId: unknown, conversation?: Conversation) {
     const proposal = (conversation ?? screenWork(frameId)).screenProposal;
-    if ((!screens.has(frameId) && conversation?.frameId !== projectPolicyContext.id) || !project || !screenCatalog || !proposal || proposal.id !== proposalId ||
-        proposal.build !== project.artifact || proposal.catalog !== screenCatalog.digest) {
+    const catalog = screenCatalog ?? (conversation?.canvasFileId ? fileScreenCatalog : undefined);
+    if ((!screens.has(frameId) && conversation?.frameId !== projectPolicyContext.id) || !project || !catalog || !proposal || proposal.id !== proposalId ||
+        proposal.build !== project.artifact || proposal.catalog !== catalog.digest) {
       reject('등록할 시안과 디자인 시스템 버전을 다시 확인해 주세요.', 409);
     }
-    const record = authoredScreen(proposal.spec, proposal.id, frameId, screenCatalog, project.commit);
+    const record = authoredScreen(proposal.spec, proposal.id, frameId, catalog, project.commit);
     if (record.frame.artifact !== proposal.artifact) reject('시안 렌더링 기준이 바뀌었습니다. 현재 시안을 다시 만들어 주세요.', 409);
     return { proposal, record };
   }
@@ -1226,6 +1237,29 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return res.end(screenGallery(screens.values(), name, prefix));
     }
+    const canvasFilePath = /^\/canvas-files\/(file-[a-f0-9]{32})$/.exec(url.pathname)?.[1];
+    if (req.method === 'GET' && canvasFilePath) {
+      const file = state.canvasFiles?.[canvasFilePath];
+      if (!file) reject('프로젝트에 등록된 파일을 찾지 못했습니다.', 404);
+      const page = Number(url.searchParams.get('page') ?? '1');
+      if (file.preview === 'pages' && (!Number.isInteger(page) || page < 1 || page > file.pages!)) {
+        reject('문서 페이지를 찾지 못했습니다.', 404);
+      }
+      const controller = new AbortController();
+      const abort = () => controller.abort();
+      res.once('close', abort);
+      try {
+        const preview = await readCanvasPreview(canvasFileRoot, file, page, controller.signal);
+        res.writeHead(200, {
+          'Content-Type': preview.type, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=300',
+          'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'",
+        });
+        return res.end(preview.data);
+      } catch {
+        if (!controller.signal.aborted) reject('파일 미리보기를 읽지 못했습니다.', 422);
+        return;
+      } finally { res.off('close', abort); }
+    }
     if (req.method === 'GET' && (url.pathname === '/canvas-board' || url.pathname === '/chat-demo.html')) {
       if (url.pathname === '/canvas-board' ? !board : !demo) reject('프로젝트 설정에서 화면을 먼저 연결해 주세요.', 404);
       res.setHeader('Content-Security-Policy', "frame-ancestors 'self'");
@@ -1235,19 +1269,22 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       }
       const css = ['colors.css', 'canvas-bridge.css'].map(file => readFileSync(resolve(publicRoot, file), 'utf8')).join('\n');
       const script = readFileSync(resolve(publicRoot, 'canvas-bridge.js'), 'utf8');
-      const end = board.lastIndexOf('</body>');
       const created = [...createdFrames.values()];
-      const liveBoard = created.length ? board.replace(
-        "default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'",
-        "default-src 'none'; img-src data:; frame-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'",
-      ) : board;
-      const scriptEnd = created.length ? liveBoard.lastIndexOf('</body>') : end;
+      const liveBoard = board.replace(/(<meta http-equiv="Content-Security-Policy" content=")([^"]+)(")/i,
+        (_match, before, directives, after) => {
+          const image = directives.replace(/\bimg-src ([^;]+)/, (_image: string, sources: string) =>
+            "img-src " + (sources.includes("'self'") ? sources : "'self' " + sources));
+          return before + (image.includes('frame-src ') ? image : image + "; frame-src 'self'") + after;
+        });
+      const scriptEnd = liveBoard.lastIndexOf('</body>');
       const createdCatalog = created.length ? '<script type="application/json" id="policy-canvas-created-screens">' +
         JSON.stringify(created).replaceAll('<', '\\u003c') + '</script>' : '';
       const deleted = Object.keys(state.deletedScreens ?? {});
       const deletedCatalog = deleted.length ? '<script type="application/json" id="policy-canvas-deleted-screens">' +
         JSON.stringify(deleted).replaceAll('<', '\\u003c') + '</script>' : '';
-      const styled = liveBoard.slice(0, scriptEnd) + '<style>' + css + '</style>' + createdCatalog + deletedCatalog +
+      const fileCatalog = '<script type="application/json" id="policy-canvas-files">' +
+        JSON.stringify(Object.values(state.canvasFiles ?? {})).replaceAll('<', '\\u003c') + '</script>';
+      const styled = liveBoard.slice(0, scriptEnd) + '<style>' + css + '</style>' + createdCatalog + deletedCatalog + fileCatalog +
         '<script>' +
         script.replace(/<\/script/gi, '<\\/script') + '</script>' + liveBoard.slice(scriptEnd);
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -1647,7 +1684,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       return respond(res, 200, { title: policy.title, needsCompletion: Boolean(developmentScreen),
         evidence: await policyImplementation(root, id, policy.source, enabled, developmentScreen) });
     }
-    const acceptsUpload = url.pathname === '/api/dialogue' || url.pathname === '/api/attachment-preview';
+    const acceptsUpload = ['/api/dialogue', '/api/attachment-preview', '/api/canvas-files'].includes(url.pathname);
     const body = await json(req, acceptsUpload ? attachmentRequestBytes : undefined);
     if (!isCurrent()) reject('화면 버전이 바뀌었습니다. 페이지를 새로 열어 주세요.', 409);
     if (url.pathname === '/api/screen-change-preview') {
@@ -1663,6 +1700,31 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     if (url.pathname === '/api/attachment-preview') {
       if (body.previewId !== undefined) return respond(res, 200, sentAttachmentPreview(body.frameId, body.previewId, body.conversationId));
       return await draftAttachmentPreview(res, body.attachment);
+    }
+    if (url.pathname === '/api/canvas-files') {
+      if (!board || busy) reject('캔버스가 준비된 뒤 파일을 다시 놓아 주세요.', 409);
+      sameRevision(body);
+      let pending;
+      try { pending = parseCanvasFiles(body.files, body.x, body.y); }
+      catch (error) { reject(error instanceof Error ? error.message : '업로드할 파일을 확인해 주세요.'); }
+      const controller = new AbortController();
+      const abort = () => controller.abort();
+      res.once('close', abort);
+      busy = true;
+      try {
+        const files = await storeCanvasFiles(canvasFileRoot, pending, items => {
+          if (!isCurrent()) reject('화면 버전이 바뀌었습니다. 페이지를 새로 열어 주세요.', 409);
+          save({ ...state, revision: state.revision + 1,
+            canvasFiles: { ...state.canvasFiles, ...Object.fromEntries(items.map(item => [item.id,item])) } });
+        }, controller.signal);
+        return respond(res, 201, { state: workspaceView(), files });
+      } catch (error) {
+        if (!controller.signal.aborted) reject(error instanceof Error ? error.message : '파일을 캔버스에 저장하지 못했습니다.');
+        return;
+      } finally {
+        res.off('close', abort);
+        busy = false;
+      }
     }
     if (url.pathname === '/api/dialogue/cancel') {
       const conversation = isConversationTarget(body.frameId) ? conversationFor(body.frameId, body.conversationId) : undefined;
@@ -1709,8 +1771,15 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       sameRevision(body);
       const frame = body.start === 'project-policy' ? projectPolicyContext : screens.get(body.frameId as string);
       if (!frame) reject('새 대화의 작업 화면을 선택해 주세요.', 409);
+      const file = typeof body.canvasFileId === 'string' && /^file-[a-f0-9]{32}$/.test(body.canvasFileId)
+        ? state.canvasFiles?.[body.canvasFileId] : undefined;
+      const purpose = body.canvasFilePurpose;
+      if (body.canvasFileId !== undefined && (!file || frame !== projectPolicyContext || (purpose !== 'policy' && purpose !== 'screen'))) {
+        reject('이 프로젝트 캔버스의 참고 파일과 만들 작업을 확인해 주세요.', 404);
+      }
       const id = 'chat-' + randomBytes(16).toString('hex');
-      const conversation: Conversation = { id, frameId: frame.id, frameTitle: frame.title, history: [], updatedAt: new Date().toISOString() };
+      const conversation: Conversation = { id, frameId: frame.id, frameTitle: file?.name ?? frame.title, history: [], updatedAt: new Date().toISOString(),
+        ...(file && { canvasFileId: file.id, canvasFilePurpose: purpose as 'screen' | 'policy' }) };
       save({ ...state, revision: state.revision + 1, conversations: { ...state.conversations, [id]: conversation } });
       return respond(res, 201, { state: workspaceView(), conversationId: id });
     }
@@ -2234,7 +2303,9 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
               chat.screenProposal.build === project?.artifact
               ? chat.screenProposal.spec : null,
           } : context, Boolean(scope), Boolean(scope?.visual)) + (catalog ? '\n\n' + screenAuthoringInstructions : '');
-          collaboration = await connector.collaborate(body.model, prompt, documentOnly, controller.signal, uploads, catalog, grant, body.effort);
+          const file = conversation?.canvasFileId ? state.canvasFiles?.[conversation.canvasFileId] : undefined;
+          const reference = file ? await canvasFileReference(canvasFileRoot, file, controller.signal) : undefined;
+          collaboration = await connector.collaborate(body.model, prompt, documentOnly, controller.signal, uploads, catalog, grant, body.effort, reference);
           controller.signal.throwIfAborted();
         } catch (error) {
           if (controller.signal.aborted) return respond(res, 200, { cancelled: true });
@@ -2390,20 +2461,27 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         save({ ...state, ...extra, revision: state.revision + 1, conversations: { ...state.conversations,
           [conversation.id]: { ...conversation, ...update, updatedAt: new Date().toISOString() } } });
       };
-      const ask = async (kind: 'policy' | 'screen' | 'prototype', context: object) => {
+      const file = conversation.canvasFileId ? state.canvasFiles?.[conversation.canvasFileId] : undefined;
+      const ask = async (kind: 'policy' | 'screen' | 'prototype', context: object, composition?: ScreenCatalog) => {
         if (typeof body.model !== 'string' || body.model.length > 100) reject('Codex 모델을 선택해 주세요.');
         const text = typeof body.text === 'string' ? body.text.trim() : '';
         if (text.length > 3500 || conversation.history.length >= 80) reject('요청 또는 대화 길이를 확인해 주세요.');
-        const actionText = { policy: '합의한 내용으로 정책 초안을 작성해 주세요.',
+        const actionText = { policy: file ? '연결한 파일을 바탕으로 정책 초안을 작성해 주세요.' : '합의한 내용으로 정책 초안을 작성해 주세요.',
           screen: '정책에 맞는 화면 시안을 만들어 주세요.', prototype: '등록한 화면으로 실행 프로토타입을 만들어 주세요.' };
         const user: Message = { role: 'user', text: text || actionText[kind], createdAt: new Date().toISOString() };
         const history = [...conversation.history, user];
-        if (kind === 'policy' && !conversation.history.length && !text) reject('정책의 목적을 입력해 주세요.');
+        if (kind === 'policy' && !conversation.history.length && !text && !file) reject('정책의 목적을 입력해 주세요.');
         const controller = new AbortController();
         activeDialogue = { id: body.dialogueId, frameId: conversation.frameId, controller, conversationId: conversation.id };
         try {
-          const result = await connector.workflow(body.model, workflowPrompt(kind, history, context), kind, controller.signal, body.effort) as
-            Record<string, unknown> | null;
+          const reference = file ? await canvasFileReference(canvasFileRoot, file, controller.signal) : undefined;
+          const result: Record<string, unknown> | null = composition
+            ? (await connector.collaborate(body.model,
+              '참고 파일의 내용과 사용자의 요청에 맞는 새 화면 시안을 만드세요.\n' +
+              JSON.stringify({ ...context, screenAuthoring: screenAuthoringContext(composition), dialogue: history.slice(-16) }) +
+              '\n' + screenAuthoringInstructions, true, controller.signal, [], composition, undefined, body.effort, reference)).result
+            : await connector.workflow(body.model, workflowPrompt(kind, history, { ...context, referenceFile: file?.name }), kind, controller.signal, body.effort, reference) as
+              Record<string, unknown> | null;
           const reply = typeof result?.reply === 'string' ? result.reply.trim() : '';
           if (!result || !reply || reply.length > 8000) reject('Codex 답변 형식을 확인해 주세요.');
           const answer: Message = { role: 'assistant', text: reply, model: body.model, createdAt: new Date().toISOString() };
@@ -2419,30 +2497,38 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         const item = screens.get(id);
         return item && { title: item.title, surface: item.surface, notes: item.notes };
       }
-      if (action === 'draft-policy') {
-        if ((!project && conversation.frameId !== projectPolicyContext.id) || conversation.screenReceipt) reject('새 화면 정책은 화면을 등록하기 전에 작성해 주세요.', 409);
-        const { result, history } = await ask('policy', { ...design, previous: conversation.workflowPolicy?.source ?? null });
-        store({ history, workflowPolicy: checked(() => workflowSource(result)) });
-      } else if (action === 'save-policy') {
-        const workflowPolicy = checked(() => openWorkflowSource(body.source));
-        const screenId = conversation.screenReceipt?.id;
+      function saveWorkflowPolicy(workflowPolicy: NonNullable<Conversation['workflowPolicy']>, history?: Message[]) {
+        const update = { workflowPolicy, ...(history ? { history } : {}) };
+        const screenId = conversation?.screenReceipt?.id;
         const registered = screenId ? screens.get(screenId) : undefined;
-        if (screenId && registered && project && state.createdScreens?.[screenId]?.workflowForm) {
+        if (screenId && registered && project && (file || state.createdScreens?.[screenId]?.workflowForm)) {
           const work = screenWork(screenId);
           const artifact = workflowScreenArtifact(screenId, work);
           const draft = workflowDraft(workflowPolicy, project, { ...registered, artifact: artifact ?? registered.artifact });
-          store({ workflowPolicy }, { screens: { ...state.screens, [screenId]: withDraft(work, draft, screenId) } });
-        } else store({ workflowPolicy });
+          store(update, { screens: { ...state.screens, [screenId]: withDraft(work, draft, screenId) } });
+        } else store(update);
+      }
+      if (action === 'draft-policy') {
+        if ((!project && conversation.frameId !== projectPolicyContext.id) || (conversation.screenReceipt && !file)) reject('새 화면 정책은 화면을 등록하기 전에 작성해 주세요.', 409);
+        const { result, history } = await ask('policy', { ...design, previous: conversation.workflowPolicy?.source ?? null });
+        saveWorkflowPolicy(checked(() => workflowSource(result)), history);
+      } else if (action === 'save-policy') {
+        saveWorkflowPolicy(checked(() => openWorkflowSource(body.source)));
       } else if (action === 'prepare-screen') {
         const policy = conversation.workflowPolicy;
-        if (!policy || !project || !screenCatalog || !board || conversation.screenReceipt) reject('저장된 정책과 프로젝트 디자인 시스템을 먼저 확인해 주세요.', 409);
-        const { result, history } = await ask('screen', { ...design, policy: policy.source });
-        const form = checked(() => normalizeForm(result.form));
-        const spec: ScreenSpec = { title: form.title, summary: form.summary, layout: 'stack', sections: [], policy: null, form };
+        const catalog = screenCatalog ?? (file ? fileScreenCatalog : undefined);
+        if ((!policy && (!file || conversation.canvasFilePurpose !== 'screen')) || !project || !catalog || !board || conversation.screenReceipt) {
+          reject('정책 또는 참고 파일과 프로젝트 디자인 시스템을 확인해 주세요.', 409);
+        }
+        const { result, history } = await ask('screen', { ...design, policy: policy?.source ?? null }, file ? catalog : undefined);
+        const spec: ScreenSpec = file ? checked(() => normalizeScreenSpec(result.screen, catalog)) : checked(() => {
+          const form = normalizeForm(result.form);
+          return { title: form.title, summary: form.summary, layout: 'stack', sections: [], policy: null, form };
+        });
         const id = 'ai-' + randomBytes(12).toString('hex');
-        const created = authoredScreen(spec, id, conversation.frameId, screenCatalog, project.commit);
-        store({ history, screenProposal: { id, catalog: screenCatalog.digest, build: project.artifact, artifact: created.frame.artifact!,
-          spec, policySource: policy.source, policyDigest: policy.digest } });
+        const created = authoredScreen(spec, id, conversation.frameId, catalog, project.commit);
+        store({ history, screenProposal: { id, catalog: catalog.digest, build: project.artifact, artifact: created.frame.artifact!,
+          spec, ...(policy && { policySource: policy.source, policyDigest: policy.digest }) } });
       } else if (action === 'prepare-prototype') {
         const screenId = conversation.screenReceipt?.id;
         const work = screenId ? screenWork(screenId) : undefined;
