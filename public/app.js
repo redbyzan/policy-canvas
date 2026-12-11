@@ -56,6 +56,7 @@ let project;
 let proposals = [];
 let reviewPrototypes = [];
 let requestKey;
+let workspaceSource;
 let developmentRequestSession;
 let frameEditor;
 let frameEditors = [];
@@ -124,15 +125,44 @@ function notice(text, error = false, linger = false) {
   if (text && !linger) noticeTimer = setTimeout(() => { ui.notice.hidden = true; }, 4500);
 }
 
+function workspaceSourceIdentity(snapshot) {
+  const record = snapshot.projects?.find(item => item.id === snapshot.activeProject);
+  return JSON.stringify([snapshot.activeProject, snapshot.project?.commit, snapshot.project?.artifact,
+    record?.repository, snapshot.design?.version]);
+}
+
+async function refreshWorkspaceSession(signal) {
+  const snapshot = await request('/api/workspace', undefined, signal);
+  if (!workspaceSource || workspaceSourceIdentity(snapshot) !== workspaceSource || typeof snapshot.requestKey !== 'string') {
+    throw new Error('프로젝트 연결이 변경되었습니다. 현재 프로젝트를 다시 열어 주세요.');
+  }
+  requestKey = snapshot.requestKey;
+  return snapshot.state.revision;
+}
+
 async function request(path, body, signal) {
-  const response = await fetch(projectUrl(path), body ? {
-    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Policy-Session': requestKey },
-    body: JSON.stringify({ revision: state.revision, frameId: selected, ...body }), signal,
-  } : undefined);
-  if (response.status === 401) throw new Error('이 브라우저에서 기기를 다시 연결해 주세요.');
-  const data = await response.json();
-  if (!response.ok) throw Object.assign(new Error(data.error || '요청이 완료되지 않았습니다.'), { status: response.status });
-  return data;
+  const payload = body && { revision: state.revision, frameId: selected, ...body };
+  async function send() {
+    const response = await fetch(projectUrl(path), payload ? {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Policy-Session': requestKey },
+      body: JSON.stringify(payload), signal,
+    } : { signal });
+    if (response.status === 401) throw new Error('이 브라우저에서 기기를 다시 연결해 주세요.');
+    const data = await response.json();
+    if (!response.ok) throw Object.assign(new Error(data.error || '요청이 완료되지 않았습니다.'),
+      { status: response.status, code: data.code });
+    return data;
+  }
+
+  try { return await send(); }
+  catch (error) {
+    // Confirmations need a fresh review signature as well as a fresh session key.
+    if (!payload || payload.reviewVersion || error.code !== 'workspace_session_changed') throw error;
+    if (await refreshWorkspaceSession(signal) !== payload.revision) {
+      throw new Error('프로젝트에 새 변경이 있습니다. 화면을 다시 열어 확인해 주세요.');
+    }
+    return send();
+  }
 }
 
 function setProperties(open) {
@@ -732,33 +762,37 @@ function renderChangeScope(container, change) {
   container.append(findings);
 }
 
+function renderScreenChangeReview({ title, change }, keepInstruction = false) {
+  ui['screen-change-title'].textContent = changeActions[change.action] + ' 전 정책 검토';
+  ui['screen-change-name'].textContent = title;
+  ui['screen-change-description'].textContent = screenChangeDescription(change);
+  ui['screen-change-error'].hidden = true;
+  const elementEdit = Boolean(change.elementEdit);
+  ui['screen-change-instruction-field'].hidden = !elementEdit;
+  if (!keepInstruction) ui['screen-change-instruction'].value = '';
+  ui['apply-and-open-development'].hidden = !elementEdit;
+  const confirm = ui['confirm-screen-change'];
+  confirm.textContent = '범위 확인 후 ' + changeActions[change.action];
+  confirm.classList.toggle('screen-delete-button', change.action === 'delete');
+  confirm.classList.toggle('primary', change.action !== 'delete' && !elementEdit);
+  confirm.classList.toggle('secondary', change.action === 'delete' || elementEdit);
+  renderChangeScope(ui['screen-change-scope'], change);
+}
+
 function reviewCanvasChange(path, payload, afterSave, sourceError, prepare) {
   return perform('정책과의 충돌을 확인하고 있습니다.', async () => {
     if (sourceError) sourceError.hidden = true;
     try {
       await prepare?.();
-      const preview = await request('/api/screen-change-preview', { ...payload, operation: path });
+      const revision = state.revision;
+      const preview = await request('/api/screen-change-preview', { ...payload, revision, operation: path });
       notice('');
-      const { version, title, change } = preview;
-      if (!change) {
+      if (!preview.change) {
         await afterSave(preview);
         return;
       }
-      pendingScreenChange = { path, payload, version, afterSave };
-      ui['screen-change-title'].textContent = changeActions[change.action] + ' 전 정책 검토';
-      ui['screen-change-name'].textContent = title;
-      ui['screen-change-description'].textContent = screenChangeDescription(change);
-      ui['screen-change-error'].hidden = true;
-      const elementEdit = Boolean(change.elementEdit);
-      ui['screen-change-instruction-field'].hidden = !elementEdit;
-      ui['screen-change-instruction'].value = '';
-      ui['apply-and-open-development'].hidden = !elementEdit;
-      const confirm = ui['confirm-screen-change'];
-      confirm.textContent = '범위 확인 후 ' + changeActions[change.action];
-      confirm.classList.toggle('screen-delete-button', change.action === 'delete');
-      confirm.classList.toggle('primary', change.action !== 'delete' && !elementEdit);
-      confirm.classList.toggle('secondary', change.action === 'delete' || elementEdit);
-      renderChangeScope(ui['screen-change-scope'], change);
+      pendingScreenChange = { path, payload, revision, preview, afterSave };
+      renderScreenChangeReview(preview);
       screenChangeDialog.showModal();
     } catch (error) {
       if (!sourceError) throw error;
@@ -769,19 +803,36 @@ function reviewCanvasChange(path, payload, afterSave, sourceError, prepare) {
   });
 }
 
+async function confirmScreenChange(review, instruction) {
+  const { path, payload } = review;
+  const submit = ({ revision, preview }) => request(path, { ...payload, revision, reviewVersion: preview.version, instruction });
+  try { return await submit(review); }
+  catch (error) {
+    if (error.code !== 'workspace_session_changed') throw error;
+    const revision = await refreshWorkspaceSession();
+    const preview = await request('/api/screen-change-preview', { ...payload, revision, operation: path });
+    if (!preview.change) throw new Error('변경할 시안이 바뀌었습니다. 현재 시안을 다시 열어 확인해 주세요.');
+    const refreshed = { ...review, revision, preview };
+    pendingScreenChange = refreshed;
+    if (preview.fingerprint && preview.fingerprint === review.preview.fingerprint) return submit(refreshed);
+    renderScreenChangeReview(preview, true);
+    throw new Error('세션이 갱신되는 동안 검토 내용이 변경되었습니다. 새 범위를 확인한 뒤 적용해 주세요.');
+  }
+}
+
 ui['cancel-screen-change'].addEventListener('click', () => { if (!busy) screenChangeDialog.close(); });
 screenChangeDialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
 screenChangeDialog.addEventListener('close', () => { pendingScreenChange = undefined; });
 ui['screen-change-form'].addEventListener('submit', event => {
   event.preventDefault();
   if (!pendingScreenChange) return;
-  const { path, payload, version, afterSave } = pendingScreenChange;
+  const review = pendingScreenChange;
   const openOutbox = event.submitter === ui['apply-and-open-development'];
   const instruction = ui['screen-change-instruction-field'].hidden ? undefined : ui['screen-change-instruction'].value.trim();
   withCreationFeedback(async () => {
-    const result = await request(path, { ...payload, reviewVersion: version, instruction });
+    const result = await confirmScreenChange(review, instruction);
     screenChangeDialog.close();
-    await afterSave(result);
+    await review.afterSave(result);
     if (openOutbox) ui['open-development-outbox'].click();
   }, ui['screen-change-error'], event.submitter ?? ui['confirm-screen-change'], ui['cancel-screen-change']);
 });
@@ -4961,6 +5012,7 @@ async function start(retry = false, requestedScreen) {
     const view = conversationLibrary ? '?view=conversations' : pmMode ? '?review=pm' : '';
     const snapshot = await request('/api/workspace' + view);
     ({ state, project, requestKey, frameEditor } = snapshot);
+    workspaceSource = workspaceSourceIdentity(snapshot);
     proposals = snapshot.proposals ?? [];
     reviewPrototypes = Array.isArray(snapshot.reviewPrototypes) ? snapshot.reviewPrototypes : [];
     frameEditors = snapshot.frameEditors ?? (frameEditor ? [frameEditor] : []);

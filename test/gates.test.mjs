@@ -107,6 +107,25 @@ async function withServer(run, { multiple = false, editable = false, handoff = f
   }
 }
 
+test('only a same-origin workspace request can signal a replaceable session', { timeout: 10000 }, async () => {
+  await withServer(async ({ origin, send }) => {
+    const confirm = (source) => fetch(origin + '/api/screen-change-preview', {
+      method: 'POST', headers: { Origin: source, 'Content-Type': 'application/json', 'X-Policy-Session': 'expired' },
+      body: JSON.stringify({ frameId: 'target', operation: '/api/delete-screen' }),
+    });
+    const expired = await confirm(origin);
+    assert.equal(expired.status, 403);
+    assert.equal((await expired.json()).code, 'workspace_session_changed');
+    const wrongOrigin = await confirm('https://example.test');
+    assert.equal(wrongOrigin.status, 403);
+    assert.equal((await wrongOrigin.json()).code, undefined);
+    const preview = async () => (await (await send('screen-change-preview', { operation: '/api/delete-screen' })).json());
+    const initial = await preview();
+    assert.match(initial.fingerprint, /^[a-f0-9]{64}$/);
+    assert.equal((await preview()).fingerprint, initial.fingerprint);
+  });
+});
+
 test('화면 삭제는 검토한 정책과 소스 경로를 개발 요청에 보존한다', { timeout: 10000 }, async () => {
   await withServer(async ({ send, origin, getWorkspace }) => {
     const frameId = 'reference';

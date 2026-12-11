@@ -815,7 +815,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       proposed?.digest, body.policyDraftId, body.conversationId, body.designRevision, body.action, change]);
     const version = createHmac('sha256', inspectionKey).update(fingerprint).digest('hex');
     if (body.reviewOnly === true) {
-      respond(res, 200, { version, title: frame.title, change });
+      respond(res, 200, { version, fingerprint: hash(fingerprint), title: frame.title, change });
       return;
     }
     if (body.reviewVersion !== version) reject('정책 검토 결과를 확인해 주세요. 내용이 바뀌었다면 다시 검사해 주세요.', 409);
@@ -1498,7 +1498,10 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       return respond(res, 200, await connector.detect(url.searchParams.get('refresh') === '1'));
     }
     if (req.method !== 'POST' || !url.pathname.startsWith('/api/')) reject('요청한 화면을 찾지 못했습니다.', 404);
-    if (req.headers.origin !== origin || req.headers['x-policy-session'] !== requestKey) reject('이 브라우저의 작업 세션을 확인해 주세요.', 403);
+    if (req.headers.origin !== origin) reject('이 브라우저의 작업 세션을 확인해 주세요.', 403);
+    if (req.headers['x-policy-session'] !== requestKey) {
+      return respond(res, 403, { error: '이 브라우저의 작업 세션을 확인해 주세요.', code: 'workspace_session_changed' });
+    }
     if (url.pathname === '/api/development-evidence') {
       const body = await json(req, attachmentRequestBytes);
       const request = receivedDevelopmentRequest(body.requestId, developmentRepository());
