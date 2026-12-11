@@ -550,12 +550,23 @@ test('a connected request exposes verification targets only after the developer 
     assert.equal(opened.status, 200);
     assert.equal((await opened.json()).verificationTargets, undefined);
     assert.equal((await fetch(exact)).status, 409);
-    const approved = await post('development-request-decision', { requestId: request.id, version, action: 'approved' }, auth);
+    const approved = await post('development-request-decision', { requestId: request.id, version, action: 'approved', resumeCodex: false }, auth);
     assert.equal(approved.status, 200);
-    assert.deepEqual((await approved.json()).verificationTargets, targets);
+    const data = await approved.json();
+    assert.deepEqual(data.verificationTargets, targets);
+    assert.equal(data.request.codexContinuationPending, false);
     const read = await (await fetch(exact)).json();
     assert.deepEqual(read.verificationTargets, targets);
     assert.equal(read.brief.digest, digest);
+
+    const updatedSource = (await (await post('draft', { input: { ...input, then: '프로젝트 설정 화면과 저장 버튼을 표시한다' } })).json()).screens.login.draft;
+    const next = (await (await post('inspect-draft', { digest: updatedSource.digest })).json()).inspection;
+    assert.equal((await post('approve', { digest: updatedSource.digest, inspection: next })).status, 200);
+    const newer = await (await post('development-request-preview', { digest: updatedSource.digest })).json();
+    const sent = await (await post('development-request-send', { digest: updatedSource.digest, version: newer.version })).json();
+    assert.equal((await post('development-request-decision', { requestId: sent.request.id, action: 'open' }, auth)).status, 200);
+    const legacy = await post('development-request-decision', { requestId: sent.request.id, version: newer.version, action: 'approved' }, auth);
+    assert.equal((await legacy.json()).request.codexContinuationPending, true);
   } finally {
     dev.kill('SIGTERM');
     await exit;
@@ -667,7 +678,27 @@ esac
     assert.equal((await decide('approved', { version: '0'.repeat(64) })).status, 409);
     const { request: approved } = await (await decide('approved', { version })).json();
     assert.equal(approved.status, 'approved');
+    assert.equal(approved.codexContinuationPending, true);
+    assert.equal((await decide('approved', { version })).status, 200);
     assert.equal((await decide('declined', { version })).status, 409);
     assert.equal((await fetch(api + 'development-requests?id=' + request.id)).status, 200);
+
+    for (let attempt = 0; attempt < 50 && (await outbox()).requests[0].codexContinuationPending; attempt++) {
+      await new Promise(resolveWait => setTimeout(resolveWait, 100));
+    }
+    assert.equal((await outbox()).requests[0].codexContinuationPending, false);
+    const notifications = readFileSync(queueLog, 'utf8').trim().split('\nqueue\n');
+    assert.equal(notifications.length, 2);
+    const [resume, threadFlag, destination, messageFlag, ...message] = notifications[1].split('\n');
+    assert.deepEqual([resume, threadFlag, destination, messageFlag], ['--resume', '--thread', target, '--message']);
+    assert.match(message.join('\n'), /개발을 승인했습니다/);
+    assert.ok(message.join('\n').includes(version));
+    assert.ok(message.join('\n').includes(request.id));
+    assert.doesNotMatch(message.join('\n'), /token=|developmentApproval/);
+    const received = run(root, ['development-requests', '--url', origin, '--project', 'acme-web', '--request', request.id]);
+    assert.equal(received.status, 0, received.stderr);
+    const briefFromCli = JSON.parse(received.stdout);
+    assert.equal(briefFromCli.request.status, 'approved');
+    assert.equal(briefFromCli.version, version);
   });
 });

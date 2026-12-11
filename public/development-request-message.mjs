@@ -40,3 +40,18 @@ export function developmentRequestMessage({ projectId, requestId, connected, not
     '승인 정책과 화면 버전을 확인하세요. 확인한 뒤에는 개발자에게 어떻게 진행할지 지시를 물어보고, ' +
     '지시를 받기 전에는 구현을 시작하지 마세요. ' + skillGuidance;
 }
+
+export function approvedDevelopmentRequestMessage({ projectId, requestId, approvedVersion, origin, cwd, cli, node }) {
+  const quote = arg => "'" + arg.replaceAll("'", "'\"'\"'") + "'";
+  const command = [node, cli, 'development-requests', '--url', origin, '--project', projectId, '--request', requestId].map(quote).join(' ');
+  return [
+    '개발자가 Policy Canvas에서 개발을 승인했습니다. 같은 대화에서 승인된 지시서를 읽고 개발을 시작하세요.',
+    '다음 명령으로 실행 중인 캔버스에서 요청을 조회하세요.',
+    command,
+    '요청 ID는 ' + requestId + '이며 승인 버전은 ' + approvedVersion + '입니다.',
+    '응답의 request.status가 approved이고 request.id와 version이 일치할 때 진행하세요. 완료·반려·변경된 요청에서는 작업을 시작하지 마세요.',
+    '같은 대화에서 이미 이 요청의 구현을 시작했다면 기존 작업을 이어가세요.',
+    '캔버스를 실행한 제품 체크아웃은 ' + cwd + '입니다. 해당 체크아웃에서 지시서의 저장소와 기준 커밋을 검증하고 지시서에 명시된 범위만 변경하세요.',
+    skillGuidance,
+  ].join('\n');
+}

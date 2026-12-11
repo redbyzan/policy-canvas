@@ -160,7 +160,7 @@ export interface AgentDevelopmentRequest {
   queuedAt?: string;
   queuedWithApprovalLink?: boolean;
   openedAt?: string;
-  decision?: { value: 'approved' | 'declined'; at: string };
+  decision?: { value: 'approved' | 'declined'; at: string; codexHandoff?: { threadId: string; queuedAt?: string } };
   completion?: DevelopmentCompletion;
   evidence?: DevelopmentEvidence[];
 }

@@ -4190,7 +4190,8 @@ async function openDevelopmentApproval(requestId) {
   dialog.addEventListener('close', () => location.replace(inbox.href), { once: true });
   dialog.showModal();
   const decide = (action, version) => request('/api/browser-development-decision', { requestId, token, action, version });
-  const showStatus = entry => { status.textContent = developmentStatuses[entry.status] ?? entry.status; };
+  const showStatus = entry => { status.textContent = entry.codexContinuationPending
+    ? '개발 승인 완료 · Codex 대화에 지시서를 전달합니다.' : developmentStatuses[entry.status] ?? entry.status; };
   try {
     const { request: entry, brief, version } = await decide('open');
     ui['development-approval-brief'].textContent = brief.title;
@@ -4254,6 +4255,7 @@ function showDevelopmentCompletion(row, completion) {
 let outboxRefresh;
 let outboxSession;
 function developmentOutboxStatus(item) {
+  if (item.codexContinuationPending) return '개발 승인 · Codex 알림 대기';
   return item.codexNotificationPending ? 'Codex 알림 대기' : developmentStatuses[item.status] ?? item.status;
 }
 

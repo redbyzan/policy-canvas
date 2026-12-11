@@ -12,7 +12,7 @@ import { cliApprovalMessage, developmentCompletionMessage } from '../../../lib/p
 import { developmentCommit } from './development-completion.js';
 import { prepareEvidence, readEvidence, storeEvidence } from './development-evidence.js';
 import { policyImplementation, runPolicyCucumber, verificationTargets } from '../../../lib/policy-implementation.mjs';
-import { createCodexConnector } from '../../../lib/codex.mjs';
+import { createCodexConnector, type CodexDevelopmentNotice } from '../../../lib/codex.mjs';
 import { contextCards, createContextScope, type ContextCitation, type ContextScope, type ContextSource } from '../../../lib/policy-context.mjs';
 import { contextPath, createContextMcp } from '../../../lib/policy-context-mcp.mjs';
 import { webScreenCard } from '../../../lib/web-screen.mjs';
@@ -868,6 +868,8 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     return { ...developmentRequestSummary(request), status, current,
       ...(request.brief.change && { change: request.brief.change, version: request.version }), completion: request.completion,
       codexNotificationPending: Boolean(current && developmentKey && status === 'sent' && requiresDevelopmentApproval(request)),
+      codexContinuationPending: Boolean(current && status === 'approved' && request.decision?.codexHandoff &&
+        !request.decision.codexHandoff.queuedAt && request.decision.codexHandoff.threadId === process.env.POLICY_CANVAS_CODEX_THREAD),
       canNotifyCodex: current && canNotifyCodex(request),
       evidence: request.evidence,
       updatedAt: request.completion?.at ?? request.decision?.at ??
@@ -915,7 +917,12 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         reject('확인한 개발지시서와 개발 승인 결정을 보내 주세요.', 409);
       }
       if (request.decision && request.decision.value !== body.action) reject('이미 개발 승인 여부가 기록되었습니다.', 409);
-      if (!request.decision && !request.completion) current = updateDevelopmentRequest(request, { decision: { value: body.action, at } });
+      if (!request.decision && !request.completion) {
+        const threadId = process.env.POLICY_CANVAS_CODEX_THREAD;
+        const codexHandoff = body.action === 'approved' && (browser || body.resumeCodex !== false) && threadId &&
+          requiresDevelopmentApproval(request) ? { threadId } : undefined;
+        current = updateDevelopmentRequest(request, { decision: { value: body.action, at, codexHandoff } });
+      }
     }
     return respond(res, 200, { request: outboxEntry(current, repository), version: current.version, brief: current.brief,
       ...verificationContext(current) });
@@ -936,17 +943,26 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     return request;
   }
 
-  async function notifyDevelopmentRequests(notify: (projectId: string, requestId: string, approvalUrl: string) => Promise<void>) {
+  async function notifyDevelopmentRequests(notify: (notice: CodexDevelopmentNotice) => Promise<void>) {
     const repository = developmentRepository();
     const requests = Object.values(state.developmentRequests ?? {});
     for (const request of requests) {
-      if (!isCurrent() || request.pending || !requiresDevelopmentApproval(request) || request.queuedAt || request.openedAt || request.decision || request.completion ||
+      if (!isCurrent() || request.pending || !requiresDevelopmentApproval(request) || request.completion ||
           !availableDevelopmentRequest(request, repository)) continue;
+      const target = { projectId: id, requestId: request.id };
+      const decision = request.decision;
+      const handoff = decision?.codexHandoff;
+      if (decision?.value === 'approved' && handoff && !handoff.queuedAt && handoff.threadId === process.env.POLICY_CANVAS_CODEX_THREAD) {
+        await notify({ ...target, approvedVersion: request.version });
+        updateDevelopmentRequest(request, { decision: { ...decision, codexHandoff: { ...handoff, queuedAt: new Date().toISOString() } } });
+        continue;
+      }
+      if (request.queuedAt || request.openedAt || decision) continue;
       const token = developmentApprovalToken(request);
       if (!token) continue;
       const approval = new URL('/p/' + id + '/?' + new URLSearchParams({ developmentApproval: request.id }), origin);
       approval.hash = new URLSearchParams({ token }).toString();
-      await notify(id, request.id, approval.href);
+      await notify({ ...target, approvalUrl: approval.href });
       updateDevelopmentRequest(request, { queuedAt: new Date().toISOString(), queuedWithApprovalLink: true });
     }
   }

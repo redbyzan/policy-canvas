@@ -116,7 +116,7 @@ test('Codex notifications select an executable that supports queue', t => {
   ].join('\n'), { mode: 0o700 });
   const module = new URL('../lib/codex.mjs', import.meta.url).href;
   const script = 'const queue = await (await import(process.argv[1])).codexHandoffQueue({ cwd: process.cwd(), threadId: "test-thread" });' +
-    'await queue("test", "test-request");';
+    'await queue({ projectId: "test", requestId: "test-request", approvalUrl: "http://127.0.0.1:18473/" });';
   const result = spawnSync(process.execPath, ['--input-type=module', '-e', script, module], {
     cwd: root, encoding: 'utf8', env: { ...process.env, PATH: [unsupported, supported, process.env.PATH].join(':') },
   });

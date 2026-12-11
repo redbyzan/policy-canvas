@@ -62,7 +62,7 @@ test('browser copy and the Codex queue import the shared message module and the 
   const project = readFileSync(new URL('../apps/api/src/project.ts', import.meta.url), 'utf8');
   assert.match(app, /from '\.\/development-request-message\.mjs'/);
   assert.match(app, /developmentRequestMessage\(\{ projectId: session\.projectId/);
-  assert.match(codex, /developmentRequestMessage\(\{ projectId, requestId, connected: true, notice: true, origin, approvalUrl \}\)/);
+  assert.match(codex, /developmentRequestMessage\(\{ \.\.\.notice, connected: true, notice: true, origin \}\)/);
   assert.match(project, /\['\/development-request-message\.mjs', \['development-request-message\.mjs', 'text\/javascript'\]\]/);
 });
 
