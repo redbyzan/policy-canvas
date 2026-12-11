@@ -94,7 +94,11 @@ export interface Message {
   recommendedPolicyId?: string | null;
   draftReady?: boolean;
   followUp?: string;
-  sources?: { kind: string; label: string; version: string }[];
+  sources?: { kind: string; label: string; version: string;
+    web?: { url: string; observedAt: string; status: 'text' | 'empty'; deliveredBytes: number;
+      truncation: 'none' | 'per_source' | 'batch_total'; excerpt?: string }; preview?: {
+    url: string; capturedAt: string; viewport: { width: number; height: number }; sha256: string; bytes: number;
+    status?: 'saved' | 'unavailable'; reason?: 'capacity' | 'storage' } }[];
   policyRequest?: { id: string; frameId: string; text: string; area?: ScreenSelection };
   attachments?: Attachment[];
 }
@@ -108,5 +112,5 @@ export function draftFrom(proposal: unknown, project: Project | null, frame?: Fr
 export function policyTextFrom(proposal: unknown): { title: string; source: string; input: Record<string, string> };
 export function documentDraftFrom(proposal: unknown, project: Project | null, frame: Frame, base?: PolicySource): Draft;
 export function buildPrompt(history: Message[], intent: 'chat' | 'propose', draft: Draft | undefined, frame: Frame, documentOnly?: boolean, context?: object,
-  useContextTools?: boolean): string;
+  useContextTools?: boolean, visualTool?: boolean): string;
 export function normalizeFollowUp(value: unknown): string | undefined;

@@ -11,7 +11,7 @@
 Node.js 22.13 이상을 사용합니다. 기존 프로젝트를 처음 가져올 때는 프로젝트 루트에서 패키지와 통합 스킬을 설치합니다.
 
 ```sh
-npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.10.0
+npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.11.0
 ```
 
 1. Codex에서 `$policy-canvas`, Claude Code에서 `/policy-canvas`를 실행합니다. 에이전트에게 현재 프로젝트의 화면, 디자인 시스템, 토큰, 컴포넌트와 기존 Gherkin 정책을 조사해 `policy-canvas.manifest.json`을 작성하도록 요청합니다.
@@ -117,7 +117,7 @@ CI는 비교 기준 브랜치를 가져온 뒤 `npm exec -- policy-canvas check 
 Policy Canvas lets a product team review screens, approve Gherkin policies and hand them off for implementation. Use Node.js 22.13 or later and run these commands from your product repository:
 
 ```sh
-npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.10.0
+npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.11.0
 ```
 
 In a terminal, use `npm install --foreground-scripts` and answer `y` to install the shared project skill and register the Policy Canvas MCP server in `.codex/config.toml`. Use `POLICY_CANVAS_SETUP=1` to opt in to both from automation, or `POLICY_CANVAS_INSTALL_SKILL=1` to install only the skill. If you skip setup, run `npm rebuild --foreground-scripts @redbyzan/policy-canvas`. Existing Policy Canvas MCP entries and locally edited skill files are preserved.
@@ -331,6 +331,8 @@ AI 정책 대화를 처음 열면 작업 화면 이름이 담긴 시작 문장�
 ## Canvas AI의 정책 근거 조회
 
 Canvas AI는 작업 화면에 연결된 정책과 시나리오를 **답변 근거**로 조회할 수 있습니다. `policies/implementations.json`에 등록한 테스트와 구현 구간도 조회 목록에 포함됩니다. 읽기 전용 로컬 MCP(`policy_context_list`, `policy_context_read`)로 목록을 본 뒤 필요한 항목만 한 번에 읽습니다. 실제로 읽은 자료는 답변 아래에 이름과 버전으로 표시합니다. 테스트 연결과 해당 버전에서 실행한 결과를 각각 확인할 수 있습니다. 기존 정책의 수정 초안은 AI가 그 정책의 원문을 읽고 버전이 유효한 경우에 저장됩니다. Codex에서 조회 도구 연결을 확인할 수 없는 경우 Canvas가 연결 오류를 표시합니다.
+
+AI 대화에 웹 주소를 넣으면, Canvas AI가 해당 주소를 격리된 브라우저에서 열어 **렌더링된 텍스트**만 먼저 읽습니다(JavaScript로 그려진 문구 포함). 모양이나 배치가 중요하거나 텍스트만으로 부족할 때에만 AI가 `policy_context_screenshot`으로 같은 페이지의 스크린샷을 한 번 요청할 수 있습니다. 답변 아래 **웹 화면** 근거에는 실제로 읽은 최종 주소(쿼리·조각 제외)와 접힌 **근거 텍스트 보기**가 있고, 스크린샷을 성공적으로 만든 경우에만 **근거 스크린샷 보기**가 추가됩니다. 근거 텍스트는 AI에게 전달한 문자열 그대로이며 최대 6,000바이트로 잘릴 수 있습니다. 공개 HTTP·HTTPS 주소와 직접 지정한 로컬 개발 주소를 지원하고, 로그인이 필요한 화면은 로그인 페이지까지만 보일 수 있습니다. 화면 확인에는 Canvas를 실행하는 기기의 Chrome, Edge 또는 `npm exec -- playwright-core install chromium`으로 설치한 Chromium이 필요합니다.
 
 ## 반복 빌드 캐시
 

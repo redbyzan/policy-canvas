@@ -613,8 +613,11 @@ if (process.argv[2] === '--version') {
         }
       }
       writeFileSync(lastTurn + '.context', JSON.stringify(record));
+      const chatProposal = params.outputSchema.properties.proposal.anyOf[0].required.includes('sampleMessage');
       const proposal = prompt.includes('"intent":"propose"')
-        ? { title: '읽기 위치 수정', scenario: '읽던 위치를 유지한다', given: '대화가 열려 있다', when: '새 답변이 도착한다', then: '읽던 위치를 유지한다' } : null;
+        ? { title: '읽기 위치 수정', scenario: '읽던 위치를 유지한다', ...(chatProposal
+          ? { ...${JSON.stringify(contract)}, sampleMessage: '검수 질문' }
+          : { given: '대화가 열려 있다', when: '새 답변이 도착한다', then: '읽던 위치를 유지한다' }) } : null;
       write({ method: 'turn/completed', params: { threadId: 'fixture-thread', turn: { status: 'completed', items: [{ type: 'agentMessage',
         text: JSON.stringify({ reply: '근거를 확인했습니다.', followUp: unreadBase ? '수정안을 다시 이어갈까요?' : null,
           readyToDraft: false, recommendedPolicyId: unreadBase ? 'chat-scroll' : null,
@@ -753,6 +756,30 @@ test('selected base and current approval remain discoverable when linked scenari
     const { screens } = await dialogue.json();
     assert.ok(screens[frameId].history.at(-1).sources.some(source => source.kind === 'policy' && source.label === input.title));
   }, { configure: configureCodexFixture, policyMarkdown: '```gherkin\n' + policyMarkdown + '```' });
+});
+
+test('a web reference does not replace the general chat policy contract', { timeout: 15000 }, async () => {
+  await withServer(async ({ send, origin, state }) => {
+    const frameId = 'reference';
+    const model = 'fixture-model';
+    const text = origin + '/guide 주소를 참고로 대화 응답 정책을 작성해 주세요.';
+    const first = await send('dialogue', { frameId, model, intent: 'chat', text });
+    assert.equal(first.status, 200, await first.clone().text());
+    const firstState = await first.json();
+    const contextFile = join(state, 'codex-last-turn.json.context');
+    const hasWebCard = async () => JSON.parse(await readFile(contextFile, 'utf8')).cards
+      .some(card => card.kind === 'web' && card.label === origin + '/guide');
+    assert.ok(await hasWebCard());
+
+    const proposed = await send('dialogue', { frameId, model, intent: 'propose', revision: firstState.revision });
+    assert.equal(proposed.status, 200, await proposed.clone().text());
+    assert.ok(await hasWebCard());
+    const { screens } = await proposed.json();
+    const { manifest, source } = screens[frameId].draft;
+    assert.equal(manifest.frameId, frameId);
+    assert.equal(manifest.interaction, contract.interaction);
+    assert.match(source, /같은 대화에 표시한다/);
+  }, { configure: configureCodexFixture });
 });
 
 test('registered HTML edits target exact elements without requiring spacing tokens', { timeout: 15000 }, async () => {
