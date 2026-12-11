@@ -1,0 +1,122 @@
+name: Publish npm package
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the package version from main to npm
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-publish-${{ inputs.publish }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: github.repository == 'redbyzan/policy-canvas' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Pack and test the installation
+        id: package
+        shell: bash
+        run: |
+          version=$(node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { readFileSync } from 'node:fs';
+          const { name, version } = JSON.parse(readFileSync('package.json'));
+          assert.equal(name, '@redbyzan/policy-canvas');
+          assert.match(version, /^\d+\.\d+\.\d+$/);
+          const lock = JSON.parse(readFileSync('package-lock.json'));
+          assert.equal(lock.version, version);
+          assert.equal(lock.packages[''].version, version);
+          console.log(version);
+          JS
+          )
+          package_dir="$RUNNER_TEMP/npm-package"
+          mkdir "$package_dir"
+          npm pack --pack-destination "$package_dir"
+          archive="$package_dir/redbyzan-policy-canvas-$version.tgz"
+          test -f "$archive"
+
+          install_dir=$(mktemp -d)
+          cd "$install_dir"
+          printf '%s\n' '{"private":true}' > package.json
+          POLICY_CANVAS_SETUP=1 npm install --save-dev --save-exact --foreground-scripts --no-audit --no-fund "$archive"
+          test -f .agents/skills/policy-canvas/SKILL.md
+          grep -Fqx '[mcp_servers.policy_canvas]' .codex/config.toml
+          node --input-type=module -e "await import('./node_modules/@redbyzan/policy-canvas/lib/codex.mjs')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: npm-package
+          path: ${{ runner.temp }}/npm-package/*.tgz
+          if-no-files-found: error
+
+  publish:
+    if: inputs.publish
+    needs: package
+    runs-on: ubuntu-latest
+    environment: npm-release
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: npm-package
+          path: ${{ runner.temp }}/npm-package
+      - name: Publish the tested archive with npm Trusted Publishing
+        shell: bash
+        env:
+          PACKAGE_VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          status=$(curl --silent --show-error --max-time 15 --output /dev/null --write-out '%{http_code}' \
+            "https://registry.npmjs.org/@redbyzan%2Fpolicy-canvas/$PACKAGE_VERSION")
+          case "$status" in
+            200)
+              node --input-type=module <<'JS'
+          const request = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
+          request.searchParams.set('audience', 'npm:registry.npmjs.org');
+          const github = await fetch(request, {
+            headers: { Authorization: 'Bearer ' + process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN },
+            redirect: 'error',
+          });
+          if (!github.ok) throw new Error('GitHub OIDC request returned HTTP ' + github.status);
+          const { value } = await github.json();
+          const url = 'https://registry.npmjs.org/-/npm/v1/oidc/token/exchange/package/@redbyzan%2Fpolicy-canvas';
+          const exchange = await fetch(url, {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + value },
+            redirect: 'error',
+          });
+          await exchange.body?.cancel();
+          if (!exchange.ok) throw new Error('npm OIDC exchange returned HTTP ' + exchange.status);
+          console.log('npm accepted the GitHub Actions OIDC identity.');
+          JS
+              echo "Version $PACKAGE_VERSION is already published."
+              exit 0
+              ;;
+            404) ;;
+            *) echo "::error::npm registry version check returned HTTP $status"; exit 1 ;;
+          esac
+          npm publish "$RUNNER_TEMP/npm-package/redbyzan-policy-canvas-$PACKAGE_VERSION.tgz" \
+            --access public --registry=https://registry.npmjs.org/
