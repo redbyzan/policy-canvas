@@ -744,3 +744,91 @@ esac
     assert.equal(briefFromCli.version, version);
   });
 });
+
+test('unopened policy requests can switch to manual approval after the Codex recipient changes or is disabled', async t => {
+  const { root } = fixture();
+  t.after(clean(root));
+  assert.equal(run(root, ['onboard', '--manifest', 'manifest.json']).status, 0);
+  const probe = createServer();
+  await once(probe.listen(0, '127.0.0.1'), 'listening');
+  const { port } = probe.address();
+  await new Promise(done => probe.close(done));
+  const configPath = join(root, '.policy-canvas/config.json');
+  writeFileSync(configPath, JSON.stringify({ ...JSON.parse(readFileSync(configPath, 'utf8')), port }));
+  writeFileSync(join(root, 'codex'), '#!/bin/sh\ncase "$1:$2" in\n --version:) printf "codex-cli 999.0.0\\n" ;;\n queue:--help) printf "%s\\n" "--thread --message" ;;\n *) exit 1 ;;\nesac\n',
+    { mode: 0o700 });
+  const env = { ...process.env, PATH: root + delimiter + process.env.PATH };
+  const origin = 'http://127.0.0.1:' + port;
+  const api = origin + '/p/acme-web/api/';
+  const workspace = () => fetch(api + 'workspace').then(res => res.json());
+  const outbox = () => fetch(api + 'development-outbox').then(res => res.json());
+  async function post(route, fields, authorization) {
+    const { requestKey, state } = await workspace();
+    return fetch(api + route, { method: 'POST',
+      headers: { Origin: origin, 'X-Policy-Session': requestKey, 'Content-Type': 'application/json',
+        ...(authorization && { Authorization: authorization }) },
+      body: JSON.stringify({ revision: state.revision, ...fields }),
+    });
+  }
+  async function withThread(thread, verify) {
+    const dev = spawn(process.execPath, [cli, 'dev', '--codex-thread', thread], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const exited = once(dev, 'exit');
+    try {
+      await Promise.race([once(dev.stdout, 'data'), exited.then(() => { throw new Error('dev exited'); })]);
+      await verify();
+    } finally {
+      dev.kill('SIGTERM');
+      await exited;
+    }
+  }
+  async function makeRequest(frameId) {
+    const input = { title: frameId + ' 정책', scenario: '화면을 확인한다', given: '프로젝트가 있다',
+      when: '화면을 연다', then: '저장 버튼을 보여준다' };
+    const draft = await post('draft', { frameId, input });
+    assert.equal(draft.status, 200, await draft.clone().text());
+    const { digest } = (await draft.json()).screens[frameId].draft;
+    const { inspection } = await (await post('inspect-draft', { frameId, digest })).json();
+    assert.equal((await post('approve', { frameId, digest, inspection })).status, 200);
+    const { version } = await (await post('development-request-preview', { frameId, digest })).json();
+    const delivery = await post('development-request-send', { frameId, digest, version });
+    assert.equal(delivery.status, 201);
+    const { request } = await delivery.json();
+    return { requestId: request.id, version };
+  }
+  let key;
+  const requests = [];
+  await withThread(CODEX_THREAD, async () => {
+    key = readFileSync(join(root, '.policy-canvas/state/codex-handoff.key'), 'utf8');
+    for (const frameId of ['login', 'home', 'tokens']) requests.push(await makeRequest(frameId));
+    const opened = requests[2];
+    assert.equal((await post('development-request-decision', { ...opened, action: 'open',
+      handoffToken: handoffTokenFor(key, opened.requestId, opened.version) }, 'Bearer ' + key)).status, 200);
+  });
+  const restartModes = ['00000000-0000-0000-0000-000000000001', 'off'];
+  for (const [index, thread] of restartModes.entries()) {
+    await withThread(thread, async () => {
+      const target = requests[index];
+      const entries = (await outbox()).requests;
+      const entry = entries.find(row => row.id === target.requestId);
+      assert.equal(entry.codexNotificationPending, false);
+      assert.equal(entry.canSwitchToManualApproval, true);
+      assert.equal(entries.find(row => row.id === requests[2].requestId).canSwitchToManualApproval, false);
+      assert.equal((await post('manual-development-approval-link', { ...requests[2], switchToManual: true })).status, 409);
+      assert.equal((await post('manual-development-approval-link', { ...target, version: '0'.repeat(64), switchToManual: true })).status, 409);
+      const switched = await post('manual-development-approval-link', { ...target, switchToManual: true });
+      assert.equal(switched.status, 200);
+      const { approvalUrl } = await switched.json();
+      const token = new URLSearchParams(new URL(approvalUrl).hash.slice(1)).get('token');
+      const oldToken = handoffTokenFor(key, target.requestId, target.version);
+      assert.equal((await post('browser-development-decision', { ...target, token: oldToken, action: 'open' })).status, 403);
+      assert.equal((await post('development-request-decision', { ...target, handoffToken: oldToken, action: 'open' }, 'Bearer ' + key)).status, 403);
+      assert.equal((await post('browser-development-decision', { ...target, token, action: 'open' })).status, 200);
+      const read = () => fetch(api + 'development-requests?id=' + target.requestId);
+      assert.equal((await read()).status, 409);
+      const approved = await post('browser-development-decision', { ...target, token, action: 'approved' });
+      assert.equal(approved.status, 200);
+      assert.equal((await approved.json()).request.codexContinuationPending, false);
+      assert.equal((await read()).status, 200);
+    });
+  }
+});

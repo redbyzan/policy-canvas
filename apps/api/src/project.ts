@@ -863,20 +863,22 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
   }
   function outboxEntry(request: AgentDevelopmentRequest, repository: string | null, archived = false) {
     const current = !archived && availableDevelopmentRequest(request, repository);
-    const status = request.completion ? 'completed' : !current ? 'stale' : request.decision?.value ??
+    const status = request.completion ? 'completed' : archived && request.decision ? request.decision.value : !current ? 'stale' : request.decision?.value ??
       (request.pending ? 'draft' : request.openedAt ? 'awaiting' : request.queuedAt ? 'queued' : 'sent');
     return { ...developmentRequestSummary(request), status, current,
-      ...(request.brief.change && { change: request.brief.change, version: request.version }), completion: request.completion,
+      ...(request.brief.change && { change: request.brief.change }), version: request.version, completion: request.completion,
       codexNotificationPending: Boolean(current && codexThread && status === 'sent' && codexRecipient(request) === codexThread),
       codexContinuationPending: Boolean(current && status === 'approved' && request.decision?.codexHandoff &&
         !request.decision.codexHandoff.queuedAt && request.decision.codexHandoff.threadId === codexThread),
       canNotifyCodex: current && canNotifyCodex(request),
       canReviewApproval: current && canReviewManualApproval(request),
+      canSwitchToManualApproval: current && canSwitchToManualApproval(request),
       evidence: request.evidence,
       updatedAt: request.completion?.at ?? request.decision?.at ??
       request.openedAt ?? request.queuedAt ?? request.sentAt };
   }
-  function updateDevelopmentRequest(request: AgentDevelopmentRequest, fields: Pick<AgentDevelopmentRequest, 'queuedAt' | 'queuedWithApprovalLink' | 'openedAt' | 'decision' | 'completion' | 'evidence'>) {
+  function updateDevelopmentRequest(request: AgentDevelopmentRequest, fields: Pick<AgentDevelopmentRequest,
+      'codexRecipient' | 'queuedAt' | 'queuedWithApprovalLink' | 'openedAt' | 'decision' | 'completion' | 'evidence'>) {
     const key = developmentRequestKey(request);
     const latest = state.developmentRequests?.[key];
     if (!isCurrent() || latest?.id !== request.id || latest.pending || !availableDevelopmentRequest(latest, developmentRepository())) {
@@ -897,6 +899,11 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
 
   function canReviewManualApproval(request: AgentDevelopmentRequest) {
     return Boolean(developmentKey && !request.pending && !request.decision && !request.completion && !codexRecipient(request) &&
+      requiresDevelopmentApproval(request));
+  }
+
+  function canSwitchToManualApproval(request: AgentDevelopmentRequest) {
+    return Boolean(developmentKey && request.codexRecipient && !request.pending && !request.openedAt && !request.decision && !request.completion &&
       requiresDevelopmentApproval(request));
   }
 
@@ -933,7 +940,8 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     const { request, repository } = confirmableDevelopmentRequest(body.requestId);
     const recipient = codexRecipient(request);
     const codexApproval = Boolean(recipient && validDevelopmentApprovalToken(request, browser ? body.token : body.handoffToken, recipient));
-    if (request.codexRecipient && !codexApproval && !request.decision && !request.completion) {
+    if ((!browser && body.handoffToken !== undefined && !codexApproval) ||
+        (request.codexRecipient && !codexApproval && !request.decision && !request.completion)) {
       reject('개발 요청을 받은 Codex 대화의 승인창에서 승인 여부를 선택해 주세요.', 403);
     }
     if (browser && (!requiresDevelopmentApproval(request) || (!codexApproval && !validDevelopmentApprovalToken(request, body.token)))) {
@@ -993,7 +1001,10 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       const approvalUrl = developmentApprovalLink(request, codexThread);
       if (!approvalUrl) continue;
       await notify({ ...target, approvalUrl });
-      updateDevelopmentRequest(request, { queuedAt: new Date().toISOString(), queuedWithApprovalLink: true });
+      const current = state.developmentRequests?.[developmentRequestKey(request)];
+      if (current?.id === request.id && codexRecipient(current) === codexThread) {
+        updateDevelopmentRequest(current, { queuedAt: new Date().toISOString(), queuedWithApprovalLink: true });
+      }
     }
   }
   const offlinePolicy = "default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; " +
@@ -1577,9 +1588,15 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     }
     if (url.pathname === '/api/browser-development-decision') return developmentDecision(res, await json(req), true);
     if (url.pathname === '/api/manual-development-approval-link') {
-      const { request } = confirmableDevelopmentRequest((await json(req)).requestId);
-      if (!canReviewManualApproval(request)) reject('전송함에서 현재 개발 승인 상태를 확인해 주세요.', 409);
-      return respond(res, 200, { approvalUrl: developmentApprovalLink(request) });
+      const body = await json(req);
+      const { request } = confirmableDevelopmentRequest(body.requestId);
+      const switchToManual = body.switchToManual === true;
+      if (switchToManual ? body.version !== request.version || !canSwitchToManualApproval(request) : !canReviewManualApproval(request)) {
+        reject('전송함에서 현재 개발 승인 상태를 확인해 주세요.', 409);
+      }
+      const manual = switchToManual ? updateDevelopmentRequest(request, { codexRecipient: null,
+        queuedAt: undefined, queuedWithApprovalLink: undefined }) : request;
+      return respond(res, 200, { approvalUrl: developmentApprovalLink(manual) });
     }
     if (url.pathname === '/api/development-evidence') {
       const body = await json(req, attachmentRequestBytes);

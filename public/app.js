@@ -4355,15 +4355,17 @@ async function refreshDevelopmentOutbox(session) {
         }
         row.append(panel);
       }
-      if (item.canReviewApproval) {
+      if (item.canReviewApproval || item.canSwitchToManualApproval) {
         const review = document.createElement('button');
         review.type = 'button';
         review.className = 'secondary';
-        review.textContent = '개발 승인 검토';
+        review.textContent = item.canSwitchToManualApproval ? '직접 승인으로 전환' : '개발 승인 검토';
         review.addEventListener('click', async () => {
           review.disabled = true;
           try {
-            const { approvalUrl } = await request('/api/manual-development-approval-link', { requestId: item.id });
+            const { approvalUrl } = await request('/api/manual-development-approval-link', {
+              requestId: item.id, version: item.version, switchToManual: item.canSwitchToManualApproval,
+            });
             location.assign(approvalUrl);
           } catch (error) {
             const status = ui['development-outbox-status'];
