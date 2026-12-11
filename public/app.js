@@ -4340,7 +4340,7 @@ async function refreshDevelopmentOutbox(session) {
           });
           panel.append(send, feedback);
         }
-        if (item.canCopyApproval && project?.id) {
+        if (item.canReviewApproval && project?.id) {
           const copy = document.createElement('button');
           copy.type = 'button';
           copy.className = 'secondary';
@@ -4354,6 +4354,25 @@ async function refreshDevelopmentOutbox(session) {
           panel.append(copy);
         }
         row.append(panel);
+      }
+      if (item.canReviewApproval) {
+        const review = document.createElement('button');
+        review.type = 'button';
+        review.className = 'secondary';
+        review.textContent = '개발 승인 검토';
+        review.addEventListener('click', async () => {
+          review.disabled = true;
+          try {
+            const { approvalUrl } = await request('/api/manual-development-approval-link', { requestId: item.id });
+            location.assign(approvalUrl);
+          } catch (error) {
+            const status = ui['development-outbox-status'];
+            status.textContent = error.message;
+            status.hidden = false;
+            review.disabled = false;
+          }
+        });
+        row.append(review);
       }
       if (item.current && item.status !== 'draft') {
         const link = document.createElement('a');

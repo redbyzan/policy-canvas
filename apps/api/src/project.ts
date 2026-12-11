@@ -871,8 +871,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       codexContinuationPending: Boolean(current && status === 'approved' && request.decision?.codexHandoff &&
         !request.decision.codexHandoff.queuedAt && request.decision.codexHandoff.threadId === codexThread),
       canNotifyCodex: current && canNotifyCodex(request),
-      canCopyApproval: current && !request.pending && !request.decision && !request.completion && !codexRecipient(request) &&
-        requiresDevelopmentApproval(request),
+      canReviewApproval: current && canReviewManualApproval(request),
       evidence: request.evidence,
       updatedAt: request.completion?.at ?? request.decision?.at ??
       request.openedAt ?? request.queuedAt ?? request.sentAt };
@@ -896,6 +895,11 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       : request.codexRecipient ?? undefined;
   }
 
+  function canReviewManualApproval(request: AgentDevelopmentRequest) {
+    return Boolean(developmentKey && !request.pending && !request.decision && !request.completion && !codexRecipient(request) &&
+      requiresDevelopmentApproval(request));
+  }
+
   function developmentApprovalToken(request: AgentDevelopmentRequest, targetThread?: string) {
     return developmentKey && createHmac('sha256', developmentKey).update(JSON.stringify([
       'development-approval', targetThread, id, request.id, request.version,
@@ -916,12 +920,17 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     return approval.href;
   }
 
-  function developmentDecision(res: Response, body: Record<string, unknown>, browser = false) {
-    const request = Object.values(state.developmentRequests ?? {}).find(item => item.id === body.requestId);
+  function confirmableDevelopmentRequest(requestId: unknown) {
+    const request = Object.values(state.developmentRequests ?? {}).find(item => item.id === requestId);
     const repository = developmentRepository();
     if (!isCurrent() || !request || request.pending || !availableDevelopmentRequest(request, repository)) {
       reject('현재 개발지시서를 다시 확인해 주세요.', 409);
     }
+    return { request, repository };
+  }
+
+  function developmentDecision(res: Response, body: Record<string, unknown>, browser = false) {
+    const { request, repository } = confirmableDevelopmentRequest(body.requestId);
     const recipient = codexRecipient(request);
     const codexApproval = Boolean(recipient && validDevelopmentApprovalToken(request, browser ? body.token : body.handoffToken, recipient));
     if (request.codexRecipient && !codexApproval && !request.decision && !request.completion) {
@@ -1567,6 +1576,11 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       return respond(res, 403, { error: '이 브라우저의 작업 세션을 확인해 주세요.', code: 'workspace_session_changed' });
     }
     if (url.pathname === '/api/browser-development-decision') return developmentDecision(res, await json(req), true);
+    if (url.pathname === '/api/manual-development-approval-link') {
+      const { request } = confirmableDevelopmentRequest((await json(req)).requestId);
+      if (!canReviewManualApproval(request)) reject('전송함에서 현재 개발 승인 상태를 확인해 주세요.', 409);
+      return respond(res, 200, { approvalUrl: developmentApprovalLink(request) });
+    }
     if (url.pathname === '/api/development-evidence') {
       const body = await json(req, attachmentRequestBytes);
       const request = receivedDevelopmentRequest(body.requestId, developmentRepository());

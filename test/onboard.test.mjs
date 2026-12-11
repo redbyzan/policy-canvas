@@ -369,7 +369,7 @@ test('onboard preserves a foreign config and the real server shows labelled fram
         assert.equal((await confirmDevelopment()).structuredContent.status, 'approved');
         approvingClient.setRequestHandler(ElicitRequestSchema, confirmPolicy);
         const received = await openBrief();
-        assert.deepEqual(received.structuredContent, { request: delivered, brief: preview.data.brief });
+        assert.deepEqual(received.structuredContent, { request: delivered, brief: preview.data.brief, approvalStatus: 'approved' });
         assert.ok(received.content[0].text.includes(source));
         const targets = registerVerification(root, source, input.scenario);
         assert.deepEqual((await openBrief()).structuredContent.verificationTargets, targets);
@@ -656,8 +656,15 @@ esac
     original = (await sent.json()).request;
     assert.equal(original.status, 'sent');
     assert.equal(original.canNotifyCodex, false);
-    assert.equal(original.canCopyApproval, true);
+    assert.equal(original.canReviewApproval, true);
     assert.equal((await fetch(api + 'development-requests?id=' + original.id)).status, 409);
+    const url = api + 'manual-development-approval-link';
+    const unauthorized = await fetch(url, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ requestId: original.id }) });
+    assert.equal(unauthorized.status, 403);
+    const { approvalUrl } = await (await post('manual-development-approval-link', { requestId: original.id })).json();
+    assert.equal(new URL(approvalUrl).searchParams.get('developmentApproval'), original.id);
+    original.manualToken = new URLSearchParams(new URL(approvalUrl).hash.slice(1)).get('token');
     assert.equal(existsSync(queueLog), false);
   });
   writeFileSync(configPath, JSON.stringify({ ...config, codexThread: target }));
@@ -674,7 +681,9 @@ esac
     assert.equal(request.version, original.version);
     assert.equal(request.sentAt, original.sentAt);
     assert.equal(request.codexNotificationPending, true);
-    assert.equal(request.canCopyApproval, false);
+    assert.equal(request.canReviewApproval, false);
+    assert.equal((await post('manual-development-approval-link', { requestId: request.id })).status, 409);
+    assert.equal((await post('browser-development-decision', { requestId: request.id, action: 'open', token: original.manualToken })).status, 403);
     assert.equal((await fetch(api + 'development-requests?id=' + request.id)).status, 409);
     for (let attempt = 0; attempt < 50 && (await outbox()).requests[0].status !== 'queued'; attempt++) {
       await new Promise(resolveWait => setTimeout(resolveWait, 100));

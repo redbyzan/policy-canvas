@@ -29,7 +29,7 @@ export function developmentRequestMessage({ projectId, requestId, notice = false
   return (notice ? 'Policy Canvas에 새 개발 요청이 도착했습니다. ' : '') +
     (inbox ? '요청 원본: ' + inbox + ' 이 요청과 같은 로컬 캔버스에 연결된 MCP를 사용하세요. ' : '') +
     'policy_canvas_confirm_development_request MCP 도구를 ' + target + '로 호출하여 사용자에게 개발 승인 여부를 물어보세요. ' +
-    (handoff || '') + (fallback || '도구가 브라우저 승인 주소를 반환하면 사용자에게 그 승인창을 보여 주세요. ') +
+    (handoff || '') + (fallback || '브라우저 승인 주소가 반환되면 그 승인창을 사용자에게 보여 주세요. MCP로 승인창을 열 수 없으면 사용자에게 캔버스 전송함에서 이 요청의 개발 승인 검토를 열어 승인 여부를 선택해 달라고 요청하세요. ') +
     '도구가 status=approved와 승인된 지시서를 돌려주면 개발을 진행하세요. ' +
     '사용자의 개발 승인이 확인될 때까지 구현을 시작하지 말고 기다리세요. ' + skillGuidance;
 }
