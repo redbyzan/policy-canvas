@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: npm-publish
+  group: npm-publish-${{ inputs.publish }}
   cancel-in-progress: false
 
 jobs:
@@ -23,6 +23,8 @@ jobs:
       version: ${{ steps.package.outputs.version }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
@@ -70,6 +72,7 @@ jobs:
     if: inputs.publish
     needs: package
     runs-on: ubuntu-latest
+    environment: npm-release
     permissions:
       id-token: write
     steps:
@@ -89,7 +92,29 @@ jobs:
           status=$(curl --silent --show-error --max-time 15 --output /dev/null --write-out '%{http_code}' \
             "https://registry.npmjs.org/@redbyzan%2Fpolicy-canvas/$PACKAGE_VERSION")
           case "$status" in
-            200) echo "Version $PACKAGE_VERSION is already published."; exit 0 ;;
+            200)
+              node --input-type=module <<'JS'
+          const request = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
+          request.searchParams.set('audience', 'npm:registry.npmjs.org');
+          const github = await fetch(request, {
+            headers: { Authorization: 'Bearer ' + process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN },
+            redirect: 'error',
+          });
+          if (!github.ok) throw new Error('GitHub OIDC request returned HTTP ' + github.status);
+          const { value } = await github.json();
+          const url = 'https://registry.npmjs.org/-/npm/v1/oidc/token/exchange/package/@redbyzan%2Fpolicy-canvas';
+          const exchange = await fetch(url, {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + value },
+            redirect: 'error',
+          });
+          await exchange.body?.cancel();
+          if (!exchange.ok) throw new Error('npm OIDC exchange returned HTTP ' + exchange.status);
+          console.log('npm accepted the GitHub Actions OIDC identity.');
+          JS
+              echo "Version $PACKAGE_VERSION is already published."
+              exit 0
+              ;;
             404) ;;
             *) echo "::error::npm registry version check returned HTTP $status"; exit 1 ;;
           esac
