@@ -561,3 +561,90 @@ test('a connected request exposes verification targets only after the developer 
     await exit;
   }
 });
+
+test('a saved screen change can notify the configured Codex thread once after reconnecting', async t => {
+  const { root } = fixture();
+  t.after(clean(root));
+  const probe = createServer();
+  await once(probe.listen(0, '127.0.0.1'), 'listening');
+  const { port } = probe.address();
+  await new Promise(resolveClose => probe.close(resolveClose));
+  assert.equal(run(root, ['onboard', '--manifest', 'manifest.json']).status, 0);
+  const configPath = join(root, '.policy-canvas/config.json');
+  const config = { ...JSON.parse(readFileSync(configPath, 'utf8')), port };
+  writeFileSync(configPath, JSON.stringify(config));
+  const target = '01234567-0123-0123-0123-0123456789ab';
+  const queueLog = join(root, 'queue.log');
+  writeFileSync(join(root, 'codex'), `#!/bin/sh
+case "$1" in
+  --version) printf "codex-cli 999.0.0\\n" ;;
+  queue)
+    if [ "$2" = "--help" ]; then printf "%s\\n" "--thread --message --resume"; exit 0; fi
+    printf '%s\\n' "$@" >> "$PC_TEST_QUEUE_LOG"
+    ;;
+esac
+`, { mode: 0o700 });
+  const origin = 'http://127.0.0.1:' + port;
+  const api = origin + '/p/acme-web/api/';
+  const outbox = async () => (await fetch(api + 'development-outbox')).json();
+  async function post(endpoint, fields) {
+    const { requestKey, state } = await (await fetch(api + 'workspace')).json();
+    return fetch(api + endpoint, { method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: origin, 'X-Policy-Session': requestKey },
+      body: JSON.stringify({ frameId: 'login', revision: state.revision, ...fields }) });
+  }
+  async function withDev(check) {
+    const env = { ...process.env, PATH: root + delimiter + process.env.PATH, PC_TEST_QUEUE_LOG: queueLog };
+    const dev = spawn(process.execPath, [cli, 'dev'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const exit = once(dev, 'exit');
+    try {
+      await Promise.race([once(dev.stdout, 'data'), exit.then(() => { throw new Error('dev exited'); })]);
+      await check();
+    } finally {
+      dev.kill('SIGTERM');
+      await exit;
+    }
+  }
+  let original;
+  await withDev(async () => {
+    const review = await (await post('screen-change-preview', { operation: '/api/delete-screen' })).json();
+    assert.equal((await post('delete-screen', { reviewVersion: review.version })).status, 200);
+    const draft = (await outbox()).requests[0];
+    const sent = await post('screen-change-request-send', { requestId: draft.id, version: draft.version });
+    assert.equal(sent.status, 200);
+    original = (await sent.json()).request;
+    assert.equal(original.status, 'sent');
+    assert.equal(original.canNotifyCodex, false);
+    assert.equal(existsSync(queueLog), false);
+  });
+  writeFileSync(configPath, JSON.stringify({ ...config, codexThread: target }));
+  await withDev(async () => {
+    const connected = await outbox();
+    assert.equal(connected.codexEnabled, true);
+    assert.equal(connected.requests[0].canNotifyCodex, true);
+    assert.equal(existsSync(queueLog), false);
+    const fields = { requestId: original.id, version: original.version, notifyCodex: true };
+    const response = await post('screen-change-request-send', fields);
+    assert.equal(response.status, 200);
+    const { request } = await response.json();
+    assert.equal(request.id, original.id);
+    assert.equal(request.version, original.version);
+    assert.equal(request.sentAt, original.sentAt);
+    assert.equal(request.codexNotificationPending, true);
+    assert.equal((await fetch(api + 'development-requests?id=' + request.id)).status, 409);
+    for (let attempt = 0; attempt < 50 && (await outbox()).requests[0].status !== 'queued'; attempt++) {
+      await new Promise(resolveWait => setTimeout(resolveWait, 100));
+    }
+    const queued = (await outbox()).requests;
+    assert.equal(queued.length, 1);
+    assert.equal(queued[0].status, 'queued');
+    assert.equal(queued[0].canNotifyCodex, false);
+    const args = readFileSync(queueLog, 'utf8').trim().split('\n');
+    assert.deepEqual(args.slice(0, 5), ['queue', '--resume', '--thread', target, '--message']);
+    assert.ok(args[5].includes(origin + '/p/acme-web/?inbox=' + original.id));
+    assert.ok(args[5].includes('policy_canvas_confirm_development_request'));
+    assert.equal((await post('screen-change-request-send', fields)).status, 200);
+    assert.equal((await outbox()).requests[0].status, 'queued');
+    assert.equal(readFileSync(queueLog, 'utf8').trim().split('\n').length, 6);
+  });
+});

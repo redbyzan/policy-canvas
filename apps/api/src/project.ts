@@ -863,6 +863,8 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       request.openedAt ? 'awaiting' : request.queuedAt ? 'queued' : 'sent');
     return { ...developmentRequestSummary(request), status, current,
       ...(request.brief.change && { change: request.brief.change, version: request.version }), completion: request.completion,
+      codexNotificationPending: Boolean(current && developmentKey && status === 'sent' && requiresDevelopmentApproval(request)),
+      canNotifyCodex: Boolean(current && developmentKey && status === 'sent' && !requiresDevelopmentApproval(request) && request.brief.change),
       evidence: request.evidence,
       updatedAt: request.completion?.at ?? request.decision?.at ??
       request.openedAt ?? request.queuedAt ?? request.sentAt };
@@ -900,7 +902,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     const repository = developmentRepository();
     const requests = Object.values(state.developmentRequests ?? {});
     for (const request of requests) {
-      if (!isCurrent() || request.pending || !requiresDevelopmentApproval(request) || request.queuedAt || request.openedAt || request.decision ||
+      if (!isCurrent() || request.pending || !requiresDevelopmentApproval(request) || request.queuedAt || request.openedAt || request.decision || request.completion ||
           !availableDevelopmentRequest(request, repository)) continue;
       await notify(id, request.id);
       updateDevelopmentRequest(request, { queuedAt: new Date().toISOString() });
@@ -1389,7 +1391,8 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       const repository = developmentRepository();
       const active = Object.values(state.developmentRequests ?? {}).map(request => outboxEntry(request, repository));
       const history = Object.values(state.developmentRequestHistory ?? {}).map(request => outboxEntry(request, repository, true));
-      return respond(res, 200, { requests: [...active, ...history].sort((a, b) => b.sentAt.localeCompare(a.sentAt)) });
+      return respond(res, 200, { codexEnabled: Boolean(developmentKey),
+        requests: [...active, ...history].sort((a, b) => b.sentAt.localeCompare(a.sentAt)) });
     }
     if (req.method === 'POST' && url.pathname === '/api/cli-development-completion') {
       const { requestId, version, at, proof } = await json(req);
@@ -1725,11 +1728,16 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       const request = typeof body.requestId === 'string' ? state.developmentRequests?.[body.requestId] : undefined;
       if (!request?.brief.change || body.version !== request.version ||
           !availableDevelopmentRequest(request, developmentRepository())) reject('개발 요청이 변경되었습니다. 전송함에서 다시 확인해 주세요.', 409);
+      if (body.notifyCodex === true && !developmentKey) reject('연결된 Codex 세션을 확인해 주세요.', 409);
+      let submitted = request;
       if (request.pending) {
-        const submitted = { ...request, pending: undefined, sentAt: new Date().toISOString(), approvalRequired: Boolean(developmentKey) };
-        save({ ...state, ...withChangeRequest(submitted), revision: state.revision + 1 });
+        submitted = { ...request, pending: undefined, sentAt: new Date().toISOString(), approvalRequired: Boolean(developmentKey) };
+      } else if (body.notifyCodex === true && !requiresDevelopmentApproval(request) &&
+          !request.queuedAt && !request.openedAt && !request.decision && !request.completion) {
+        submitted = { ...request, approvalRequired: true };
       }
-      return respond(res, 200, { state: workspaceView() });
+      if (submitted !== request) save({ ...state, ...withChangeRequest(submitted), revision: state.revision + 1 });
+      return respond(res, 200, { state: workspaceView(), request: outboxEntry(submitted, developmentRepository()) });
     }
     if (url.pathname === '/api/development-request-preview' || url.pathname === '/api/development-request-send') {
       if (!isReviewFrameId(body.frameId)) reject('개발지시서를 보낼 화면을 선택해 주세요.', 400);

@@ -4175,7 +4175,7 @@ ui['ai-approve'].addEventListener('click', () => approveDraft(dialogueTarget()))
 
 const developmentOutbox = ui['development-outbox'];
 const developmentStatuses = {
-  draft: '전송 전', sent: '전송됨', queued: 'Codex 알림 전송', awaiting: '개발 승인 대기',
+  draft: '전송 전', sent: '수신함에 전송됨', queued: 'Codex 알림 등록됨', awaiting: '개발 승인 대기',
   approved: '개발 승인', completed: '개발 완료', declined: '반려', stale: '새 버전 필요',
 };
 const openDevelopmentInbox = mountDevelopmentInbox({ ui, request, projectUrl, statuses: developmentStatuses });
@@ -4211,19 +4211,30 @@ function showDevelopmentCompletion(row, completion) {
 
 let outboxRefresh;
 let outboxSession;
+function developmentOutboxStatus(item) {
+  return item.codexNotificationPending ? 'Codex 알림 대기' : developmentStatuses[item.status] ?? item.status;
+}
+
 async function refreshDevelopmentOutbox(session) {
   const list = ui['development-outbox-list'];
   const reading = () => list.querySelector(':scope > li > details[open]') || list.contains(document.activeElement);
   try {
-    const { requests } = await request('/api/development-outbox');
+    const { requests, codexEnabled } = await request('/api/development-outbox');
     if (outboxSession !== session || !developmentOutbox.open) return;
     if (reading()) {
       const entries = new Map(requests.map(item => [item.id, item]));
-      for (const row of list.children) showDevelopmentCompletion(row, entries.get(row.dataset.requestId)?.completion);
+      for (const row of list.children) {
+        const item = entries.get(row.dataset.requestId);
+        if (!item) continue;
+        row.querySelector('.badge').textContent = developmentOutboxStatus(item);
+        showDevelopmentCompletion(row, item.completion);
+      }
       return;
     }
-    ui['development-outbox-status'].textContent = requests.length ? '' : '저장하거나 보낸 개발 요청이 없습니다.';
-    ui['development-outbox-status'].hidden = Boolean(requests.length);
+    const description = !requests.length ? '저장하거나 보낸 개발 요청이 없습니다.' :
+      !codexEnabled ? 'Codex 세션 연결이 필요합니다. 전송한 요청은 캔버스 수신함에서 확인할 수 있습니다.' : '';
+    ui['development-outbox-status'].textContent = description;
+    ui['development-outbox-status'].hidden = !description;
     ui['development-outbox-list'].replaceChildren(...requests.map(item => {
       const row = document.createElement('li');
       row.dataset.requestId = item.id;
@@ -4236,7 +4247,7 @@ async function refreshDevelopmentOutbox(session) {
       detail.append(title, meta);
       const status = document.createElement('span');
       status.className = 'badge';
-      status.textContent = developmentStatuses[item.status] ?? item.status;
+      status.textContent = developmentOutboxStatus(item);
       row.append(detail, status);
       if (item.change) {
         const panel = document.createElement('details');
@@ -4258,11 +4269,12 @@ async function refreshDevelopmentOutbox(session) {
           instruction.textContent = item.change.instruction;
           panel.append(heading, instruction);
         }
-        if (item.status === 'draft') {
+        if (item.status === 'draft' || item.canNotifyCodex) {
+          const notifyCodex = item.status !== 'draft';
           const send = document.createElement('button');
           send.type = 'button';
           send.className = 'primary';
-          send.textContent = '개발 요청 보내기';
+          send.textContent = notifyCodex ? 'Codex 세션에 알리기' : '개발 요청 보내기';
           const feedback = document.createElement('p');
           feedback.setAttribute('role', 'status');
           feedback.className = 'screen-notes';
@@ -4270,11 +4282,12 @@ async function refreshDevelopmentOutbox(session) {
             send.disabled = true;
             feedback.textContent = '개발 요청을 보내는 중입니다.';
             try {
-              const result = await request('/api/screen-change-request-send', { requestId: item.id, version: item.version });
+              const result = await request('/api/screen-change-request-send', { requestId: item.id, version: item.version, notifyCodex });
               state = result.state;
               send.hidden = true;
-              status.textContent = developmentStatuses.sent;
-              feedback.textContent = '개발 요청을 수신함에 보냈습니다.';
+              status.textContent = developmentOutboxStatus(result.request);
+              feedback.textContent = result.request.codexNotificationPending
+                ? '연결된 Codex 세션에 알릴 준비가 됐습니다.' : '개발 요청을 수신함에 보냈습니다.';
               summary.focus();
             } catch (error) {
               feedback.textContent = error.message;

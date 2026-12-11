@@ -24,5 +24,5 @@ export function createCodexConnector(): {
   workflow(model: string, prompt: string, kind: 'policy' | 'screen' | 'prototype', signal?: AbortSignal, effort?: unknown): Promise<unknown>;
   editComposer(model: string, prompt: string, rule: DesignEditRule, signal?: AbortSignal, uploads?: Upload[], effort?: unknown): Promise<unknown>;
 };
-export function codexHandoffQueue(options: { cwd: string; threadId: string; remote?: string }):
+export function codexHandoffQueue(options: { cwd: string; threadId: string; remote?: string; origin: string }):
   Promise<(projectId: string, requestId: string) => Promise<void>>;

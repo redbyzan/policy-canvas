@@ -184,8 +184,9 @@ function commandDev(options = {}) {
     try { env.POLICY_CANVAS_CLI_PROOF = provisionCliApprovalProof(); }
     catch { process.stderr.write('policy-canvas: 로컬 CLI 승인 권한 파일을 준비하지 못했습니다. 캔버스에서 승인하거나 파일의 소유권과 권한을 확인해 주세요.\n'); }
   }
-  if (options['codex-thread']) {
-    const target = options['codex-thread'] === 'current' ? process.env.CODEX_THREAD_ID : options['codex-thread'];
+  const thread = options['codex-thread'] ?? config.codexThread;
+  if (thread !== undefined && thread !== 'off') {
+    const target = thread === 'current' ? process.env.CODEX_THREAD_ID : thread;
     const remote = options['codex-remote'];
     if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(target ?? '')) {
       fail('--codex-thread에 Codex 세션 ID를 지정해 주세요. Codex 앱 세션에서 current를 사용할 수 있습니다.');
