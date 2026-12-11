@@ -39,6 +39,7 @@
   const imageUrls = new Map(catalog.frames.map(frame => [frame.id, frame.imageUrl?.startsWith('/agent-screens/') ? projectPath + frame.imageUrl : frame.imageUrl]));
   const frames = new Map(catalog.frames.map(({ image, imageUrl, ...screen }) => [screen.id, screen]));
   const nodes = new Map([...world.querySelectorAll('.canvas-artboard')].map(node => [node.dataset.frameId, node]));
+  const fileNodes = new Map();
   const pairFor = node => node.parentElement;
   const scope = projectPath === '/p/unad-agent' ? '' : projectPath;
   const arrangementKey = 'policy-canvas.arrangement.' + (scope ? scope + '.' : '') + sourceFrames.filter(frame => !frame.capture).map(frame => frame.id).join('.');
@@ -66,6 +67,82 @@
     button.addEventListener('click', onClick);
     return button;
   };
+  function placeFiles(files, clientX, clientY) {
+    if (!files.length) return;
+    const bounds = world.getBoundingClientRect();
+    const scale = parseFloat(viewport.style.getPropertyValue('--camera-zoom')) || 1;
+    notify('board:files-dropped', { files, x: (clientX - bounds.left) / scale, y: (clientY - bounds.top) / scale });
+  }
+
+  viewport.addEventListener('dragover', event => {
+    if (!event.dataTransfer?.types.includes('Files')) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    viewport.setAttribute('data-file-drop', '');
+  });
+  viewport.addEventListener('dragleave', event => {
+    if (!event.relatedTarget || !viewport.contains(event.relatedTarget)) viewport.removeAttribute('data-file-drop');
+  });
+  viewport.addEventListener('drop', event => {
+    viewport.removeAttribute('data-file-drop');
+    if (!event.dataTransfer?.files.length) return;
+    event.preventDefault();
+    placeFiles(Array.from(event.dataTransfer.files), event.clientX, event.clientY);
+  });
+
+  function showFiles(files) {
+    for (const file of files) {
+      if (fileNodes.has(file.id)) continue;
+      const card = document.createElement('article');
+      card.className = 'canvas-file';
+      card.dataset.canvasFileId = file.id;
+      card.style.left = file.x + 'px';
+      card.style.top = file.y + 'px';
+      const heading = document.createElement('strong');
+      heading.textContent = file.name;
+      heading.title = file.name;
+      const view = document.createElement(file.preview === 'html' ? 'iframe' : 'img');
+      view.className = 'canvas-file-preview';
+      if (view instanceof HTMLIFrameElement) {
+        view.title = file.name + ' 미리보기';
+        view.setAttribute('sandbox', '');
+      } else view.alt = file.name + ' 미리보기';
+      const base = projectPath + '/canvas-files/' + file.id;
+      const actions = document.createElement('div');
+      actions.className = 'canvas-file-actions';
+      const open = document.createElement('a');
+      open.textContent = '크게 보기';
+      open.href = base;
+      open.target = '_blank';
+      open.rel = 'noopener noreferrer';
+      if (file.preview === 'pages' && file.pages > 1) {
+        const pagination = document.createElement('div');
+        pagination.className = 'canvas-file-pages';
+        const count = document.createElement('output');
+        count.setAttribute('aria-label', '현재 페이지');
+        let page = 1;
+        const previous = makeButton('이전', () => goTo(page - 1));
+        const next = makeButton('다음', () => goTo(page + 1));
+        function goTo(target) {
+          page = target;
+          count.textContent = page + ' / ' + file.pages;
+          previous.disabled = page === 1;
+          next.disabled = page === file.pages;
+          view.src = base + '?page=' + page;
+          open.href = view.src;
+        }
+        pagination.append(previous, count, next);
+        actions.append(pagination);
+        goTo(1);
+      } else view.src = base;
+      const make = (label, purpose) => makeButton(label, () => notify('board:draft-from-file', { id: file.id, purpose }));
+      actions.append(open, make('새 화면 만들기', 'screen'), make('새 정책 만들기', 'policy'));
+      card.append(heading, view, actions);
+      world.append(card);
+      fileNodes.set(file.id, card);
+    }
+  }
+  showFiles(JSON.parse(byId('policy-canvas-files')?.textContent ?? '[]'));
   const requestedScreen = new URLSearchParams(location.search).get('screen');
   const firstCapture = Array.isArray(catalog.proposals) ? catalog.frames.find(frame => frame.capture)?.id : undefined;
   let selected = frames.has(requestedScreen) ? requestedScreen :
@@ -356,7 +433,7 @@
 
   function overviewMode() {
     overview = true;
-    fitFrames([...nodes.values()], true);
+    fitFrames([...nodes.values(), ...fileNodes.values()], true);
     refreshSelection();
   }
 
@@ -750,6 +827,14 @@
     const action = event.data;
     switch (action?.type) {
       case 'workspace:ping': publish(); break;
+      case 'workspace:canvas-files': if (Array.isArray(action.files)) showFiles(action.files); break;
+      case 'workspace:place-files': {
+        if (!Array.isArray(action.files)) break;
+        const bounds = viewport.getBoundingClientRect();
+        placeFiles(action.files, Number.isFinite(action.x) ? action.x : bounds.left + bounds.width * .25,
+          Number.isFinite(action.y) ? action.y : bounds.top + bounds.height * .25);
+        break;
+      }
       case 'workspace:focus': focus(selected, true); break;
       case 'workspace:show-screen': select(action.id, true); break;
       case 'workspace:all': overviewMode(); break;

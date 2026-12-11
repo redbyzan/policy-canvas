@@ -52,6 +52,8 @@
     <nav class="toolbar" aria-label="캔버스 도구">
       <div class="toolbar-view" role="group" aria-label="캔버스 보기">
         <button id="screens-toggle" type="button" class="tool" aria-expanded="false">화면 목록</button>
+        <input id="canvas-file-picker" type="file" multiple hidden>
+        <button id="canvas-file-upload" type="button" class="tool" disabled>파일 올리기</button>
         <span class="toolbar-sep" aria-hidden="true"></span>
         <div class="zoom" role="group" aria-label="캔버스 배율">
           <button id="zoom-out" type="button" class="tool" aria-label="축소">−</button>
@@ -544,18 +546,18 @@
               <div id="conversation-list-items"></div>
             </section>
           </div>
-          <div id="history" class="history" tabindex="-1">
-            <div id="transcript" class="ai-transcript" role="log" aria-label="정책 대화 기록"></div>
-            <section id="conversation-workflow" class="conversation-workflow" aria-labelledby="workflow-title" hidden>
-              <div class="workflow-heading">
-                <h2 id="workflow-title" tabindex="-1">정책·화면 제작</h2>
-                <p id="workflow-context" class="screen-notes"></p>
-              </div>
-              <ol class="workflow-stages" aria-label="제작 진행 상태">
-                <li id="workflow-policy-step"><strong>정책</strong><span id="workflow-policy-status"></span></li>
-                <li id="workflow-screen-step"><strong>화면</strong><span id="workflow-screen-status"></span></li>
-                <li id="workflow-prototype-step"><strong>프로토타입</strong><span id="workflow-prototype-status"></span></li>
-              </ol>
+          <section id="conversation-workflow" class="conversation-workflow" aria-labelledby="workflow-title" hidden>
+            <div class="workflow-heading">
+              <h2 id="workflow-title" tabindex="-1">정책·화면 제작</h2>
+              <button type="button" id="workflow-collapse" class="tool" aria-controls="workflow-details" aria-expanded="true">접기</button>
+            </div>
+            <ol class="workflow-stages" aria-label="제작 진행 상태">
+              <li id="workflow-policy-step"><strong>정책</strong><span id="workflow-policy-status"></span></li>
+              <li id="workflow-screen-step"><strong>화면</strong><span id="workflow-screen-status"></span></li>
+              <li id="workflow-prototype-step"><strong>프로토타입</strong><span id="workflow-prototype-status"></span></li>
+            </ol>
+            <div id="workflow-details" class="workflow-details">
+              <p id="workflow-context" class="screen-notes"></p>
               <p id="workflow-guidance" class="screen-notes" role="status"></p>
               <div class="workflow-actions">
                 <button type="button" id="workflow-next" class="primary"></button>
@@ -578,7 +580,10 @@
                 <summary>이전 검수 기록</summary>
                 <ul id="workflow-review-history-list" class="workflow-review-history"></ul>
               </details>
-            </section>
+            </div>
+          </section>
+          <div id="history" class="history" tabindex="-1">
+            <div id="transcript" class="ai-transcript" role="log" aria-label="정책 대화 기록"></div>
             <section id="screen-authoring-card" class="screen-authoring-card" aria-labelledby="authored-screen-title" hidden>
               <h2 id="authored-screen-title" tabindex="-1"></h2>
               <iframe id="authored-screen-preview" sandbox title="등록 전 화면 시안"></iframe>

@@ -1,3 +1,4 @@
+import type { CanvasFile } from '../../../lib/canvas-files.mjs';
 import type { Draft, Frame, Message, Policy } from '../../../lib/policy.mjs';
 import type { DesignEditRule, ScreenEditValue } from '../../../lib/composer-edit.mjs';
 import type { ScreenDesign, ScreenSpec, WorkflowForm } from '../../../lib/screen-authoring.mjs';
@@ -46,6 +47,8 @@ export interface ConversationContent {
   screenProposal?: { id: string; catalog: string; build: string; artifact: string; spec: ScreenSpec; policySource?: string;
     policyDigest?: string; sourcePolicy?: SourcePolicyReference };
   screenReceipt?: { id: string; title: string };
+  canvasFileId?: string;
+  canvasFilePurpose?: 'screen' | 'policy';
   workflowPolicy?: { title: string; source: string; digest: string };
   prototypeProposal?: { id: string; title: string; form: WorkflowForm; screenId: string; draftDigest: string; artifact: string };
   prototypeReceipt?: { id: string; title: string; frameId: string };
@@ -167,6 +170,7 @@ export interface AgentDevelopmentRequest {
 }
 
 export interface Workspace {
+  canvasFiles?: Record<string, CanvasFile>;
   revision: number;
   screens: Record<string, ScreenWork>;
   operations?: Record<string, OperationWork>;

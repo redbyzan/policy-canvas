@@ -256,6 +256,61 @@
             "test/cucumber/canvas-fixture.mjs"
           ]
         }
+      },
+      {
+        "policyFile": "policies/projects/canvas-file-upload.feature",
+        "policySha256": "e8c64782a95cb6b50599792d109a48a3460fdd8ed0abc8a2d43b69959d419aa9",
+        "scenario": "캔버스에 놓은 파일을 미리 보고 새 화면이나 새 정책의 참고 자료로 쓴다",
+        "baseCommit": "bd0cf4c54b369befb137ed58d9f14efa6beceb80",
+        "implementation": [
+          {
+            "path": "public/canvas-bridge.js",
+            "anchor": "function placeFiles(files, clientX, clientY)",
+            "lines": 22,
+            "description": "파일 드롭을 캔버스 좌표로 변환"
+          },
+          {
+            "path": "public/canvas-bridge.js",
+            "anchor": "function showFiles(files)",
+            "lines": 52,
+            "description": "실제 파일 미리보기와 작성 버튼 표시"
+          },
+          {
+            "path": "public/app.js",
+            "anchor": "function startCanvasFileDraft(id, purpose)",
+            "lines": 8,
+            "description": "파일을 연결한 새 화면 또는 정책 대화 열기"
+          },
+          {
+            "path": "apps/api/src/project.ts",
+            "anchor": "if (url.pathname === '/api/canvas-files')",
+            "lines": 22,
+            "description": "파일과 배치 좌표를 현재 프로젝트에 저장"
+          },
+          {
+            "path": "lib/canvas-files.mjs",
+            "anchor": "async function saveFile(root,",
+            "lines": 41,
+            "description": "원본과 실제 내용 미리보기 저장"
+          },
+          {
+            "path": "lib/conversation-workflow.mjs",
+            "anchor": "export function workflowPrompt(kind, history, context)",
+            "lines": 22,
+            "description": "파일 원문의 수치와 조건을 정책 초안에 유지하도록 안내"
+          }
+        ],
+        "checks": [],
+        "cucumber": {
+          "support": [
+            "test/cucumber/canvas-product.steps.mjs"
+          ],
+          "inputs": [
+            "test/cucumber/canvas-fixture.mjs",
+            "lib/canvas-files.mjs",
+            "lib/codex.mjs"
+          ]
+        }
       }
     ],
     "policy-canvas-minimap": [
