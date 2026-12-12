@@ -267,6 +267,32 @@
     wheel({ ctrlKey: true, deltaY, clientX, clientY });
   }
 
+  function panBy(dx, dy) {
+    focusRequest++;
+    wheel({ deltaX: -dx, deltaY: -dy });
+  }
+
+  let touchPan;
+  viewport.addEventListener('touchstart', event => {
+    const touch = event.touches[0];
+    touchPan = event.touches.length === 1 ? { id: touch.identifier, x: touch.screenX, y: touch.screenY } : undefined;
+  }, { passive: true });
+  viewport.addEventListener('touchmove', event => {
+    const touch = event.touches[0];
+    if (!touchPan || event.touches.length !== 1 || touch.identifier !== touchPan.id) return;
+    const dx = touch.screenX - touchPan.x;
+    const dy = touch.screenY - touchPan.y;
+    if (!touchPan.started && Math.hypot(dx, dy) < 6) return;
+    touchPan.started = true;
+    event.preventDefault();
+    touchPan.x = touch.screenX;
+    touchPan.y = touch.screenY;
+    panBy(dx, dy);
+  }, { passive: false });
+  for (const type of ['touchend', 'touchcancel']) {
+    viewport.addEventListener(type, () => { touchPan = undefined; }, { passive: true });
+  }
+
   // Imported boards already accept Ctrl-wheel. Normalize the shortcut before
   // their camera handles it so existing build artifacts need no change.
   viewport.addEventListener('wheel', event => {
@@ -759,10 +785,15 @@
   });
 
   addEventListener('message', event => {
-    if (event.data?.type === 'policy-canvas:zoom-wheel') {
+    if (['policy-canvas:zoom-wheel', 'policy-canvas:touch-pan'].includes(event.data?.type)) {
       const embedded = event.origin === 'null' ? preview?.frame :
         event.origin === location.origin ? nodes.get(activeExample)?.querySelector('iframe.inline-frame') : undefined;
       if (!embedded || event.source !== embedded.contentWindow) return;
+      if (event.data.type === 'policy-canvas:touch-pan') {
+        const { dx, dy } = event.data;
+        if ([dx, dy].every(delta => Number.isFinite(delta) && Math.abs(delta) <= 4096)) panBy(dx, dy);
+        return;
+      }
       const { deltaY, x, y } = event.data;
       if (!Number.isFinite(deltaY) || !deltaY || ![x, y].every(value => Number.isFinite(value) && value >= 0 && value <= 1)) return;
       const bounds = embedded.getBoundingClientRect();

@@ -11,7 +11,7 @@
 Node.js 22.13 이상을 사용합니다. 기존 프로젝트를 처음 가져올 때는 프로젝트 루트에서 패키지와 통합 스킬을 설치합니다.
 
 ```sh
-npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.11.0
+npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.12.0
 ```
 
 1. Codex에서 `$policy-canvas`, Claude Code에서 `/policy-canvas`를 실행합니다. 에이전트에게 현재 프로젝트의 화면, 디자인 시스템, 토큰, 컴포넌트와 기존 Gherkin 정책을 조사해 `policy-canvas.manifest.json`을 작성하도록 요청합니다.
@@ -123,7 +123,7 @@ CI는 비교 기준 브랜치를 가져온 뒤 `npm exec -- policy-canvas check 
 Policy Canvas lets a product team review screens, approve Gherkin policies and hand them off for implementation. Use Node.js 22.13 or later and run these commands from your product repository:
 
 ```sh
-npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.11.0
+npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.12.0
 ```
 
 In a terminal, use `npm install --foreground-scripts` and answer `y` to install the shared project skill and register the Policy Canvas MCP server in `.codex/config.toml`. Use `POLICY_CANVAS_SETUP=1` to opt in to both from automation, or `POLICY_CANVAS_INSTALL_SKILL=1` to install only the skill. If you skip setup, run `npm rebuild --foreground-scripts @redbyzan/policy-canvas`. Existing Policy Canvas MCP entries and locally edited skill files are preserved.

@@ -9,4 +9,7 @@ export interface ScreenSelection {
 export function parseScreenSelection(value: unknown, artifact: string | undefined): ScreenSelection | undefined;
 export function parseHtmlAreaContext(value: unknown): { editableText: boolean; computed: Record<string, string>;
   tokens: Record<string, string>;
+  neighborhood: Record<string, { label: string | null; tag: string | null; editableText: boolean; bounds?: number[];
+    display: string | null; direction: string | null; flexDirection: string | null; position: string | null;
+    cssOrder: string | null; childCount: number; childOrder?: number[] }>;
   component?: { id: string | null; variant: string | null; classes: string[] } } | undefined;

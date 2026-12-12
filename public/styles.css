@@ -91,7 +91,11 @@ body[data-conversation-library] .top-menu-canvas { display: none; }
 .eyebrow { color: var(--muted); font-size: 11px; margin-bottom: 4px; }
 .selection h1 { font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
 #properties-close, #properties-toggle { display: none; }
-#properties-close { grid-area: 1 / 2; align-self: center; margin-inline-end: 10px; }
+.inspector-actions { grid-area: 1 / 2; align-self: center; display: flex; align-items: center; }
+#properties-close { margin-inline-end: 10px; }
+#area-edit-history { display: flex; gap: 3px; padding-inline: 4px; }
+#area-edit-history .tool { color: var(--muted); font-size: 17px; min-width: 30px; padding-inline: 3px; }
+#area-edit-parent { color: var(--muted); }
 .tabs { grid-column: 1 / -1; display: flex; padding: 0 12px; gap: 6px; border-bottom: 1px solid var(--line); }
 .tabs button { flex-shrink: 0; border-radius: 0; border-bottom: 2px solid transparent; }
 .tabs button[aria-pressed="true"] { color: var(--accent); border-bottom-color: var(--accent); }
@@ -326,8 +330,11 @@ summary { cursor: pointer; font-size: 12px; padding: 5px; }
 .ai-target strong { color: var(--accent); background: var(--tint); border-radius: 4px; padding: 3px 6px; overflow-wrap: anywhere; }
 .ai-composer { min-width: 0; padding: 4px 11px 11px; border-top: 0; }
 .screen-edit-controls {
-  display: grid; gap: 3px; min-width: 0; padding: 5px 8px; border-radius: 6px; background: var(--surface);
+  min-width: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--surface);
 }
+.screen-edit-controls summary { padding: 5px 8px; cursor: pointer; overflow-wrap: anywhere; }
+.screen-edit-details { display: grid; gap: 3px; padding: 0 8px 5px; }
+.screen-edit-details #screen-edit-status:empty { display: none; }
 .screen-edit-actions { display: flex; flex-wrap: wrap; gap: 3px; }
 .screen-edit-actions:not(:has(button:not([hidden]))) { display: none; }
 .screen-edit-actions button { padding-inline: 5px; }
@@ -688,6 +695,12 @@ button.attachment-open:hover { background: var(--tint); }
 @media (max-width: 1024px), (pointer: coarse) and (max-width: 1440px) {
   .workspace[data-policy-work][data-properties]:where(:has(.inspector[data-conversation]):not([data-screen-edit])) {
     grid-template-rows: 0 minmax(0,1fr);
+  }
+  .workspace[data-policy-work][data-properties]:where([data-screen-edit]:has(.inspector[data-conversation] .ai-panel:not([data-area-manual]))) {
+    grid-template-rows: min(30%, 320px) minmax(0, 1fr);
+    @media (max-height: 550px) and (pointer: coarse) {
+      grid-template-rows: 0 minmax(0, 1fr);
+    }
   }
   .inspector[data-conversation] :is(.tabs button, #properties-close, .ai-composer button) {
     min-height: 44px;
@@ -1210,27 +1223,14 @@ button { min-height: var(--control-h); padding: 0 10px; border-radius: var(--con
 .implementation-approval { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; font-size: 13px; }
 .implementation-approval dd { margin: 0; overflow-wrap: anywhere; }
 
-/* Registered HTML editing uses the same inspector as the AI conversation. */
-.ai-panel:has(>.area-edit-header:not([hidden])) {
-  grid-template-rows: auto minmax(0, 1fr) auto;
-}
-.area-edit-header {
-  display: grid;
-  gap: 10px;
-  padding: 12px;
-  border-bottom: 1px solid var(--line);
-}
-.area-edit-target, .area-edit-heading {
+.area-edit-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
-.area-edit-target strong {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.area-edit-target .tool { flex: none; color: var(--muted); }
+.composer-context:has(.area-edit-modes:not([hidden])) .ai-area-context { flex: 0 1 auto; max-inline-size: 100%; }
+.area-edit-modes { flex: none; }
 .area-edit-modes, .area-edit-direction {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1272,20 +1272,20 @@ button { min-height: var(--control-h); padding: 0 10px; border-radius: var(--con
 .area-edit-check input { accent-color: var(--accent); }
 .area-edit-block summary { cursor: pointer; }
 .area-edit-block[open] summary { margin-bottom: 8px; }
-.ai-panel[data-area-manual] .composer-box { display: none; }
-.ai-panel:has(>.area-edit-header:not([hidden])) .screen-edit-controls { border: 1px solid var(--line); padding: 8px; }
-.ai-panel:has(>.area-edit-header:not([hidden])) #screen-edit-status:empty { display: none; }
+.ai-panel[data-area-manual] .composer-box { border: 0; background: transparent; }
+.ai-panel[data-area-manual] .composer-context { padding-inline: 0; }
+.ai-panel[data-area-manual] .composer-box > :not(.composer-context),
+.ai-panel[data-area-manual] .composer-context > :not(#ai-area-context, #area-edit-modes) { display: none; }
 
 .area-edit-more > label { margin-bottom: 8px; }
 .area-edit-more summary { color: var(--muted); font-size: 12px; }
-.ai-panel:has(>.area-edit-header:not([hidden])) #screen-edit-design { font-size: 11px; }
-
-.area-edit-navigation { display: flex; gap: 3px; flex: none; align-items: center; }
-.area-edit-navigation :is(#area-edit-undo, #area-edit-redo) { font-size: 17px; min-width: 30px; padding-inline: 3px; }
+#screen-edit-design { font-size: 11px; }
 .area-edit-block label.area-edit-text-label { color: var(--ink); font-weight: 650; font-size: 13px; }
 .area-edit-text-align-label { margin: 8px 0 0; }
 @media (pointer: coarse) {
-  .area-edit-navigation button { min-height: 44px; }
+  .area-edit-modes button, #screen-edit-design, #area-edit-parent { min-height: 44px; }
+  #area-edit-history .tool { min-width: 44px; min-height: 44px; }
+  #screen-edit-design { padding-block: 12px; }
 }
 
 .area-edit-appearance { display: grid; gap: 10px; }

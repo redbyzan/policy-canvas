@@ -10,10 +10,13 @@ export interface DesignEditRule {
   automatic?: true;
   spacing: Record<string, number>;
 }
-export interface HtmlAreaPatch {
+export interface HtmlAreaChange {
   styles: Record<string, string>;
   text?: string;
   childOrder?: number[];
+}
+export interface HtmlAreaPatch extends HtmlAreaChange {
+  nearby?: Record<string, HtmlAreaChange>;
 }
 export type ScreenEditValue = string | HtmlAreaPatch;
 export function designEditRule(value: unknown): DesignEditRule | undefined;
@@ -27,9 +30,10 @@ export function htmlAreaRule(frameId: string, component: string, label: string, 
 export function matchesDesignArea(rule: DesignEditRule, anchor?: { stableId?: string | null; tagName?: string | null; cssPath?: string }): boolean;
 export function isComposerSpacing(rule: DesignEditRule, value: unknown): value is string;
 export function isAreaChildOrder(value: unknown): value is number[];
+export function isNearbyAreaKey(value: unknown): value is string;
 export function isHtmlAreaPatch(value: unknown): value is HtmlAreaPatch;
 export function isScreenEditValue(rule: DesignEditRule, value: unknown): value is ScreenEditValue;
-export function htmlAreaProposalPatch(proposal: { styles: unknown; text: unknown }, current: HtmlAreaPatch | undefined,
+export function htmlAreaProposalPatch(proposal: { styles: unknown; text: unknown; childOrder?: unknown }, current: HtmlAreaPatch | undefined,
   editableText: boolean): HtmlAreaPatch | undefined;
 export function composerEditSchema(rule: DesignEditRule): object;
 export function cssDesignTokens(css: string): Map<string, string | null>;
