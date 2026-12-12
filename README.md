@@ -11,7 +11,7 @@
 Node.js 22.13 이상을 사용합니다. 기존 프로젝트를 처음 가져올 때는 프로젝트 루트에서 패키지와 통합 스킬을 설치합니다.
 
 ```sh
-npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.12.0
+npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.12.1
 ```
 
 1. Codex에서 `$policy-canvas`, Claude Code에서 `/policy-canvas`를 실행합니다. 에이전트에게 현재 프로젝트의 화면, 디자인 시스템, 토큰, 컴포넌트와 기존 Gherkin 정책을 조사해 `policy-canvas.manifest.json`을 작성하도록 요청합니다.
@@ -47,7 +47,7 @@ AI 대화의 **새 화면**은 프로젝트 디자인 설정에 `screenCatalog`�
 
 npm 설치에서 설정을 선택하면 Codex 프로젝트 MCP에 `policy_canvas`가 등록됩니다. 설치 전에 Codex 대화가 열려 있었다면 앱의 MCP 설정에서 **Restart**를 선택해 새 설정을 적용합니다. Claude Code에 수동으로 추가할 때는 명령을 `node`, 인수를 `["node_modules/@redbyzan/policy-canvas/scripts/policy-canvas.mjs", "mcp"]`로 지정합니다. MCP는 프로젝트 설정의 포트를 사용합니다. 필요하면 끝에 `--url http://127.0.0.1:<port>`를 추가합니다.
 
-사용자가 검토한 버전의 승인을 요청하면 에이전트는 프로젝트 ID, 화면 ID, Gherkin 지문으로 `policy_canvas_approve`를 호출합니다. MCP 클라이언트에서 원문과 지문을 확인하고 승인하면 캔버스에 기록됩니다. 클라이언트가 확인 창을 지원하지 않으면 검수 링크에서 승인합니다. 에이전트는 같은 지문의 승인 여부를 조회한 뒤 구현을 이어갑니다. [검수 절차](skills/policy-canvas/references/agent-review.md)
+사용자가 표시된 Gherkin 버전을 채팅에서 명시적으로 승인하면 에이전트는 프로젝트 ID, 화면 ID, 검토한 지문과 `authorization: "explicit-user-approval"`로 `policy_canvas_approve`를 호출해 캔버스에 기록합니다. 에이전트는 같은 지문의 승인 여부를 조회한 뒤 구현을 이어갑니다. 검수 링크에서도 직접 승인할 수 있습니다. [검수 절차](skills/policy-canvas/references/agent-review.md)
 
 #### 터미널에서 검토하고 승인
 
@@ -123,7 +123,7 @@ CI는 비교 기준 브랜치를 가져온 뒤 `npm exec -- policy-canvas check 
 Policy Canvas lets a product team review screens, approve Gherkin policies and hand them off for implementation. Use Node.js 22.13 or later and run these commands from your product repository:
 
 ```sh
-npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.12.0
+npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.12.1
 ```
 
 In a terminal, use `npm install --foreground-scripts` and answer `y` to install the shared project skill and register the Policy Canvas MCP server in `.codex/config.toml`. Use `POLICY_CANVAS_SETUP=1` to opt in to both from automation, or `POLICY_CANVAS_INSTALL_SKILL=1` to install only the skill. If you skip setup, run `npm rebuild --foreground-scripts @redbyzan/policy-canvas`. Existing Policy Canvas MCP entries and locally edited skill files are preserved.
@@ -141,7 +141,7 @@ npm exec -- policy-canvas dev
 
 If you already have a screen build, run `npm exec -- policy-canvas init --project-build .policy-canvas/build --port 18479` with its path, then run `dev`. See the [onboarding manifest reference](https://github.com/redbyzan/policy-canvas/blob/main/skills/policy-canvas/references/onboarding.md) and the [policy workflow](https://github.com/redbyzan/policy-canvas/blob/main/skills/policy-canvas/references/policy-workflow.md).
 
-When you opt into setup during installation, Codex uses the project MCP configuration installed by the package. For a manual Claude Code connection, configure a project MCP server named `policy_canvas` with command `node` and arguments `["node_modules/@redbyzan/policy-canvas/scripts/policy-canvas.mjs", "mcp"]`. Use the review link or card to open the running Canvas. Approve the exact draft in Canvas, then have the agent check that digest before implementing. The Policy Canvas source checkout already includes both client configurations.
+When you opt into setup during installation, Codex uses the project MCP configuration installed by the package. For a manual Claude Code connection, configure a project MCP server named `policy_canvas` with command `node` and arguments `["node_modules/@redbyzan/policy-canvas/scripts/policy-canvas.mjs", "mcp"]`. When you explicitly approve the displayed Gherkin in chat, the agent records it through `policy_canvas_approve` with the reviewed digest and `authorization: "explicit-user-approval"`. You can also approve at the Canvas review link. The agent checks that digest before implementing. The Policy Canvas source checkout already includes both client configurations.
 
 To send an approved screen policy, choose **코딩 에이전트에 보내기** (Send to coding agent) and review the brief. In an existing Codex chat, run `npm exec -- policy-canvas dev --codex-thread current` to test automatic delivery. The outbox tracks the developer's separate approval decision. Codex Desktop can receive the inline MCP card metadata. Button rendering depends on the host.
 

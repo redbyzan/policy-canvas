@@ -241,7 +241,7 @@ test('onboard preserves a foreign config and the real server shows labelled fram
     assert.deepEqual(workspace.state.screens, {});
     const canvas = await (await fetch(base + '/canvas-board')).text();
     for (const label of ['제품 화면', '디자인 토큰', '컴포넌트 미리보기', '리비전 aaaaaaaa', '출처 src/login.tsx', '캡처 공백']) assert.ok(canvas.includes(label), label);
-    await t.test('MCP approves only an exact draft confirmed by the client', async () => {
+    await t.test('MCP records only the exact draft approved interactively or in chat', async () => {
       const transport = () => new StdioClientTransport({
         command: process.execPath, args: [cli, 'mcp'], cwd: root,
       });
@@ -294,10 +294,13 @@ test('onboard preserves a foreign config and the real server shows labelled fram
         assert.equal(new URL(pending.reviewUrl).searchParams.get('draft'), digest);
         const approvalArgs = { ...args, digest };
         assert.equal((await call('review_status', approvalArgs)).structuredContent.approved, false);
-        const unsupported = (await call('approve', approvalArgs)).structuredContent;
+        const withoutForm = await call('approve', approvalArgs);
+        const unsupported = withoutForm.structuredContent;
         assert.equal(unsupported.approved, false);
         assert.equal(unsupported.reviewUrl, pending.reviewUrl);
         assert.match(unsupported.confirmation, /캔버스에서 정책을 열어 승인해 주세요/);
+        assert.match(unsupported.confirmation, /explicit-user-approval/);
+        assert.ok(withoutForm.content[0].text.includes(source));
         assert.equal((await post('approve', { digest })).status, 409);
 
         let confirmationCount = 0;
@@ -406,6 +409,8 @@ test('onboard preserves a foreign config and the real server shows labelled fram
         assert.equal((await post('development-request-send', fields)).status, 409);
         assert.equal((await call('review_status', approvalArgs)).structuredContent.status, 'changed');
         assert.equal((await approve(approvalArgs)).structuredContent.status, 'changed');
+        const authorization = 'explicit-user-approval';
+        assert.equal((await call('approve', { ...approvalArgs, authorization })).structuredContent.status, 'changed');
         assert.equal(confirmationCount, 4);
         assert.equal((await call('review', args)).structuredContent.previousApproval.digest, digest);
         assert.equal((await post('approve', { digest, inspection: inspection.data.inspection })).status, 409);
@@ -418,9 +423,25 @@ test('onboard preserves a foreign config and the real server shows labelled fram
         assert.notEqual(changed.currentDigest, expectedReview.digest);
         assert.equal(confirmationCount, 5);
         assert.equal((await call('review_status', { ...args, digest: changed.currentDigest })).structuredContent.status, 'pending');
-        const revisedInspection = await post('inspect-draft', { digest: changed.currentDigest });
-        assert.equal((await post('approve', { digest: changed.currentDigest, inspection: revisedInspection.data.inspection })).status, 200);
-        assert.equal((await call('review_status', { ...args, digest: changed.currentDigest })).structuredContent.approved, true);
+        expectedReview = (await call('review', args)).structuredContent.review;
+        assert.equal(expectedReview.digest, changed.currentDigest);
+        const reviewedTarget = { ...args, digest: expectedReview.digest };
+        reviseDuringConfirmation = false;
+        decision = { action: 'decline' };
+        const declined = await approve(reviewedTarget);
+        assert.equal(declined.structuredContent.status, 'pending');
+        assert.ok(declined.content[0].text.includes(expectedReview.source));
+        assert.equal((await call('approve', { ...reviewedTarget, authorization: 'inferred' })).isError, true);
+        assert.equal((await call('review_status', reviewedTarget)).structuredContent.approved, false);
+
+        const fromChat = (await call('approve', { ...reviewedTarget, authorization })).structuredContent;
+        const status = (await call('review_status', reviewedTarget)).structuredContent;
+        assert.equal(fromChat.approved, true);
+        assert.equal(status.approved, true);
+        assert.equal(status.currentDigest, reviewedTarget.digest);
+        assert.equal(status.approvedAt, fromChat.approvedAt);
+        assert.equal((await approve({ ...reviewedTarget, authorization })).structuredContent.approvedAt, fromChat.approvedAt);
+        assert.equal(confirmationCount, 6);
       } finally {
         await approvingClient.close();
         await client.close();
