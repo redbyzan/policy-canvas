@@ -89,12 +89,14 @@ test('tablet can pan the canvas and use nearby buttons in the larger AI edit pan
   const details = page.locator('#screen-edit-controls');
   const undo = page.locator('.inspector-actions #area-edit-undo');
   const redo = page.locator('.inspector-actions #area-edit-redo');
+  const parent = page.locator('.inspector-actions #area-edit-parent');
   const close = page.locator('.inspector-actions #properties-close');
   await modes.waitFor();
   assert.equal(await area.textContent(), '하단 영역');
   assert.equal(await details.evaluate(node => node.open), false);
   assert.ok((await undo.boundingBox()).x < (await redo.boundingBox()).x);
-  assert.ok((await redo.boundingBox()).x < (await close.boundingBox()).x);
+  assert.ok((await redo.boundingBox()).x < (await parent.boundingBox()).x);
+  assert.ok((await parent.boundingBox()).x < (await close.boundingBox()).x);
   assert.equal(await modes.locator('#area-edit-manual').getAttribute('aria-pressed'), 'true');
   const edit = board.locator('iframe.inline-frame[src*="?edit=target"]');
   await edit.waitFor();
@@ -148,4 +150,6 @@ test('tablet can pan the canvas and use nearby buttons in the larger AI edit pan
   assert.ok((await message.boundingBox()).y < 480);
   await page.setViewportSize({ width: 1200, height: 800 });
   assert.equal((await page.locator('.canvas').boundingBox()).height, (await inspector.boundingBox()).height);
+  await parent.tap();
+  await page.waitForFunction(() => document.querySelector('#ai-area-name').textContent === '기기 권한');
 });

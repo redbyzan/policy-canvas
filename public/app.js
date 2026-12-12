@@ -2137,7 +2137,7 @@ function renderManualEdit(current) {
   const context = edit?.selection?.htmlContext;
   const enabled = Boolean(context);
   const manual = enabled && edit.areaMode !== 'ai';
-  ui['area-edit-header'].hidden = !context?.hasParent;
+  ui['area-edit-parent'].hidden = !context?.hasParent;
   ui['area-edit-history'].hidden = !enabled;
   ui['area-edit-modes'].hidden = !enabled;
   ui['area-edit-fields'].hidden = !manual;

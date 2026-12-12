@@ -95,6 +95,7 @@ body[data-conversation-library] .top-menu-canvas { display: none; }
 #properties-close { margin-inline-end: 10px; }
 #area-edit-history { display: flex; gap: 3px; padding-inline: 4px; }
 #area-edit-history .tool { color: var(--muted); font-size: 17px; min-width: 30px; padding-inline: 3px; }
+#area-edit-parent { color: var(--muted); }
 .tabs { grid-column: 1 / -1; display: flex; padding: 0 12px; gap: 6px; border-bottom: 1px solid var(--line); }
 .tabs button { flex-shrink: 0; border-radius: 0; border-bottom: 2px solid transparent; }
 .tabs button[aria-pressed="true"] { color: var(--accent); border-bottom-color: var(--accent); }
@@ -1222,23 +1223,12 @@ button { min-height: var(--control-h); padding: 0 10px; border-radius: var(--con
 .implementation-approval { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; font-size: 13px; }
 .implementation-approval dd { margin: 0; overflow-wrap: anywhere; }
 
-/* Registered HTML editing uses the same inspector as the AI conversation. */
-.ai-panel:has(>.area-edit-header:not([hidden])) {
-  grid-template-rows: auto minmax(0, 1fr) auto;
-}
-.area-edit-header {
-  display: flex;
-  justify-content: end;
-  padding: 4px 12px;
-  border-bottom: 1px solid var(--line);
-}
 .area-edit-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
-.area-edit-header .tool { color: var(--muted); }
 .composer-context:has(.area-edit-modes:not([hidden])) .ai-area-context { flex: 0 1 auto; max-inline-size: 100%; }
 .area-edit-modes { flex: none; }
 .area-edit-modes, .area-edit-direction {
@@ -1293,7 +1283,7 @@ button { min-height: var(--control-h); padding: 0 10px; border-radius: var(--con
 .area-edit-block label.area-edit-text-label { color: var(--ink); font-weight: 650; font-size: 13px; }
 .area-edit-text-align-label { margin: 8px 0 0; }
 @media (pointer: coarse) {
-  :is(.area-edit-header, .area-edit-modes) button, #screen-edit-design { min-height: 44px; }
+  .area-edit-modes button, #screen-edit-design, #area-edit-parent { min-height: 44px; }
   #area-edit-history .tool { min-width: 44px; min-height: 44px; }
   #screen-edit-design { padding-block: 12px; }
 }

@@ -143,6 +143,7 @@
             <button type="button" id="area-edit-undo" class="tool" aria-label="실행 취소" title="실행 취소">↶</button>
             <button type="button" id="area-edit-redo" class="tool" aria-label="다시 실행" title="다시 실행">↷</button>
           </div>
+          <button type="button" id="area-edit-parent" class="tool" title="이 요소를 감싸는 영역 선택" hidden>↰ 상위 영역</button>
           <button type="button" class="tool" id="properties-close" aria-label="화면 검토 닫기"><span>닫기</span></button>
         </div>
         <nav class="tabs" aria-label="선택한 화면 검토">
@@ -382,9 +383,6 @@
         </div>
       </section>
       <section id="panel-ai" class="panel ai-panel" hidden>
-        <header id="area-edit-header" class="area-edit-header" hidden>
-          <button type="button" id="area-edit-parent" class="tool" title="이 요소를 감싸는 영역 선택">↰ 상위 영역</button>
-        </header>
         <div id="area-edit-fields" class="area-edit-fields" hidden>
           <fieldset id="area-edit-inputs">
             <section id="area-edit-text-field" class="area-edit-block">
