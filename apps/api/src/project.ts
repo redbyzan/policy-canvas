@@ -18,7 +18,7 @@ import { contextPath, createContextMcp } from '../../../lib/policy-context-mcp.m
 import { webScreenCard } from '../../../lib/web-screen.mjs';
 import { createScreenshotStore, referencedScreenshots } from './dialogue-screenshots.js';
 import { autoSectionRule, cssDesignTokens, designBaselineValue, designEditRules, designPropertyLabel, htmlAreaProposalPatch, htmlAreaRule,
-  isComposerSpacing, isHtmlAreaPatch, isScreenEditValue, matchesDesignArea, pixelTokens, usesDeclaredCssTokens,
+  isAreaChildOrder, isComposerSpacing, isHtmlAreaPatch, isNearbyAreaKey, isScreenEditValue, matchesDesignArea, pixelTokens, usesDeclaredCssTokens,
   type DesignEditRule, type ScreenEditValue } from '../../../lib/composer-edit.mjs';
 import { canvasFileReference, parseCanvasFiles, readCanvasPreview, storeCanvasFiles } from '../../../lib/canvas-files.mjs';
 import { attachmentInputs, attachmentRequestBytes, readUploads, type DocumentPreview, type Upload } from '../../../lib/attachments.mjs';
@@ -2075,9 +2075,15 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
           if (preview) {
             const tokens = cssDesignTokens(stylesFromHtml(registeredHtml.get(frameId)?.html ?? ''));
             for (const [name, value] of Object.entries(context.tokens)) tokens.set(name, value);
+            const previous = isHtmlAreaPatch(current) ? current : undefined;
             const changedStyles = Object.fromEntries(Object.entries(preview.styles)
-              .filter(([property, value]) => !isHtmlAreaPatch(current) || current.styles[property] !== value));
-            if (!usesDeclaredCssTokens(changedStyles, tokens)) reject('선택한 영역의 수정 값을 다시 확인해 주세요.');
+              .filter(([property, value]) => previous?.styles[property] !== value));
+            const changedNearbyStyles = Object.entries(preview.nearby ?? {}).map(([key, patch]) =>
+              Object.fromEntries(Object.entries(patch.styles)
+                .filter(([property, value]) => previous?.nearby?.[key]?.styles[property] !== value)));
+            if (![changedStyles, ...changedNearbyStyles].every(styles => usesDeclaredCssTokens(styles, tokens))) {
+              reject('선택한 영역의 수정 값을 다시 확인해 주세요.');
+            }
           }
           const next = preview && JSON.stringify(preview) !== JSON.stringify(edit.applied) ? preview : undefined;
           storeScreenEdit(frameId, work, { ...edit, preview: next });
@@ -2136,7 +2142,10 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         let proposal;
         try {
           const instructions = htmlArea ? [
-            '한국어로 답하세요. 사용자가 선택한 HTML 요소의 화면 수정 시안을 작성하세요.',
+            '한국어로 답하세요. 선택 영역은 작업 위치를 알려 주는 단서입니다. 사용자가 지칭한 요소와 배치 기준을 주변 영역의 이름, 화면 좌표, 상위 요소와 현재 자식 순서로 판단하세요.',
+            '선택 요소를 수정하면 target은 null입니다. 다른 요소가 수정 대상이면 htmlContext.neighborhood에 있는 키 하나를 target으로 지정하세요. 0:은 선택 요소, 1:은 부모이며 콜론 오른쪽은 해당 위치에서의 원본 자식 인덱스입니다.',
+            '같은 행이나 컨테이너에서 요소의 순서를 바꾸려면 두 요소가 속한 컨테이너를 target으로 정하고 컨테이너의 childOrder에 있는 원본 인덱스 전체를 원하는 순서로 반환하세요. 나머지 자식의 상대 순서를 유지하세요. 순서를 바꾸지 않으면 childOrder는 null입니다.',
+            '옆, 앞, 뒤처럼 다른 요소를 기준으로 한 요청에서는 사용자가 옮기려는 요소와 기준 요소를 구별하세요. flex·grid와 현재 배치 방향을 활용하고, HTML 원본 순서가 다른 경우 실제 화면 좌표를 확인하세요.',
             '크기, 여백, 글꼴, 색상, CSS 배치 등 시각 요청은 outcome을 design으로 두고 styles에 CSS 속성명과 값을 넣으세요.',
             '크기를 키워 달라는 요청에 수치가 없으면 현재 계산된 크기에서 적당히 늘리세요. 여러 CSS 속성을 바꿔도 됩니다.',
             '요소에 직접 들어 있는 텍스트 수정은 editableText가 true일 때만 text에 전체 새 문구를 넣으세요. 문구 유지 시 text는 null입니다.',
@@ -2144,8 +2153,8 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
             '현재 화면에서 사용할 수 없는 CSS 변수나 새 토큰을 만들지 마세요. 적절한 토큰이 없으면 프로젝트의 값과 비율에 맞춰 필요한 값만 지정하세요.',
             '직접 편집과 AI 편집은 하나의 시안으로 이어집니다. 기존 시안에서 현재 요청이 바꾸는 스타일만 반환하세요.',
             '자동 배치는 현재 레이아웃을 보존하면서 CSS flex 또는 grid의 흐름을 활용하세요. 문구나 크기 변화에 다른 요소가 자연스럽게 반응하도록, 별도 요청 없이 요소를 절대 위치에 두지 마세요.',
-            '동작이나 표시 조건을 바꾸는 요청은 outcome을 policy로 두세요. 다른 영역을 지정해야 하거나 요청이 불명확하면 outcome을 clarify로 두세요.',
-            'policy와 clarify에는 빈 styles와 null text를 반환하세요. 저장이나 승인이 완료됐다고 말하지 마세요.',
+            '동작이나 표시 조건을 바꾸는 요청은 outcome을 policy로 두세요. 주변 영역으로도 대상이나 의도를 구별할 수 없으면 outcome을 clarify로 두세요.',
+            'policy와 clarify에는 빈 styles와 null text, target, childOrder를 반환하세요. 저장이나 승인이 완료됐다고 말하지 마세요.',
           ] : [
             '한국어로 답하세요. 선택한 영역에서 지정한 디자인 속성 한 개만 바꾸는 작업입니다.',
             '지정된 속성 변경은 outcome을 design으로 두고 spacing에 토큰을 고르세요.',
@@ -2166,7 +2175,8 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
               screenTokens: screenTokens && Object.fromEntries([...screenTokens].slice(0, 160).map(([token, value]) =>
                 [token, value?.slice(0, 180) ?? null])),
               current: htmlArea && !isHtmlAreaPatch(current) ? undefined : current, selectedArea: selection,
-              htmlContext: htmlContext && { computed: htmlContext.computed, component: htmlContext.component, editableText: htmlContext.editableText },
+              htmlContext: htmlContext && { computed: htmlContext.computed, component: htmlContext.component,
+                editableText: htmlContext.editableText, neighborhood: htmlContext.neighborhood },
               property: editor.property, propertyLabel: designPropertyLabel(editor.property),
               allowed: editor.spacing, linkedPolicies: frame?.policyIds.map(id => policies.get(id)?.title),
               conversation: edit.history.slice(-10).map(({ role, text }) => ({ role, text })) }),
@@ -2186,19 +2196,30 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         }
         let preview = edit.preview;
         if (htmlArea) {
-          if (Object.keys(proposal).length !== 4 || !('styles' in proposal) || !('text' in proposal) ||
+          if (Object.keys(proposal).some(key => !['reply', 'outcome', 'styles', 'text', 'target', 'childOrder'].includes(key)) ||
+              !('styles' in proposal) || !('text' in proposal) ||
               !Array.isArray(proposal.styles)) reject(invalidProposal);
+          const target = 'target' in proposal && proposal.target !== '0:' ? proposal.target ?? null : null;
+          const childOrder = 'childOrder' in proposal ? proposal.childOrder ?? null : null;
           if (proposal.outcome === 'design') {
             const previous = isHtmlAreaPatch(current) ? current : undefined;
-            const patch = htmlAreaProposalPatch(proposal as { styles: unknown; text: unknown }, previous, htmlContext!.editableText);
-            if (!patch) reject(invalidProposal);
-            const changedStyles = Object.fromEntries(Object.entries(patch.styles)
-              .filter(([property, value]) => value !== previous?.styles[property]));
+            if (target !== null && (!isNearbyAreaKey(target) || !Object.hasOwn(htmlContext!.neighborhood, target))) reject(invalidProposal);
+            const targetContext = htmlContext!.neighborhood[target ?? '0:'];
+            if (childOrder !== null && (!isAreaChildOrder(childOrder) ||
+                targetContext?.childOrder?.length !== childOrder.length)) reject(invalidProposal);
+            const previousTarget = target === null ? previous : previous?.nearby?.[target];
+            const change = htmlAreaProposalPatch({ styles: proposal.styles, text: proposal.text, childOrder },
+              previousTarget, targetContext?.editableText ?? htmlContext!.editableText);
+            if (!change) reject(invalidProposal);
+            const changedStyles = Object.fromEntries(Object.entries(change.styles)
+              .filter(([property, value]) => value !== previousTarget?.styles[property]));
             if (screenTokens && !usesDeclaredCssTokens(changedStyles, screenTokens)) {
               reject('현재 화면에 정의된 디자인 토큰으로 시안을 다시 요청해 주세요.');
             }
+            const patch = target === null ? change : { styles: {}, ...previous, nearby: { ...previous?.nearby, [target]: change } };
+            if (!isHtmlAreaPatch(patch)) reject(invalidProposal);
             preview = JSON.stringify(patch) === JSON.stringify(edit.applied) ? undefined : patch;
-          } else if (proposal.styles.length || proposal.text !== null) reject(invalidProposal);
+          } else if (proposal.styles.length || proposal.text !== null || target !== null || childOrder !== null) reject(invalidProposal);
         } else {
           if (Object.keys(proposal).length !== 3 || !('spacing' in proposal) ||
               (proposal.spacing !== null && !isComposerSpacing(editor, proposal.spacing)) ||

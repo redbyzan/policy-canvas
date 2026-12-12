@@ -2137,15 +2137,15 @@ function renderManualEdit(current) {
   const context = edit?.selection?.htmlContext;
   const enabled = Boolean(context);
   const manual = enabled && edit.areaMode !== 'ai';
-  ui['area-edit-header'].hidden = !enabled;
+  ui['area-edit-header'].hidden = !context?.hasParent;
+  ui['area-edit-history'].hidden = !enabled;
+  ui['area-edit-modes'].hidden = !enabled;
   ui['area-edit-fields'].hidden = !manual;
   ui['panel-ai'].toggleAttribute('data-area-manual', manual);
   ui['conversation-history'].hidden = manual;
   if (!enabled) return;
   ui['area-edit-manual'].setAttribute('aria-pressed', String(manual));
   ui['area-edit-ai'].setAttribute('aria-pressed', String(!manual));
-  ui['area-edit-name'].textContent = edit.selection.label;
-  ui['area-edit-parent'].hidden = !context.hasParent;
   ui['area-edit-parent'].disabled = busy || !edit.selected;
   const locked = busy || !edit.selected || edit.original;
   ui['area-edit-inputs'].disabled = locked;
@@ -2277,9 +2277,10 @@ function changeAreaPreview(styles, text, input) {
 async function stageDirectEdit(edit = screenEditing) {
   if (!edit?.direct) return;
   const { editor, selection, direct } = edit;
+  const { htmlContext: { computed, editableText, tokens }, ...screenSelection } = selection;
   state = await request('/api/screen-edit', {
     frameId: editor.frameId, artifact: editor.artifact, designRevision: editor.designRevision,
-    action: 'preview', patch: direct.patch, screenSelection: selection, htmlContext: selection.htmlContext,
+    action: 'preview', patch: direct.patch, screenSelection, htmlContext: { computed, editableText, tokens },
   });
   edit.direct = undefined;
 }
@@ -2428,6 +2429,7 @@ function startScreenEdit(area, editor = frameEditor, areaMode = 'ai') {
   target = selected;
   reviewFrame = undefined;
   screenEditing = { editor, selected: false, original: false, selection: area, areaMode, past: [], future: [] };
+  ui['screen-edit-controls'].open = false;
   designPreviewRevision = editor.designRevision;
   workspace.setAttribute('data-screen-edit', '');
   loadComposer();
@@ -2538,7 +2540,9 @@ function areaEditor(area) {
 function positionAreaComposer() {
   const { clientWidth: width, clientHeight: height } = board;
   const { x, y } = areaPoint ?? {};
-  areaComposer.hidden = !areaComposerOpen || x === undefined || x < 0 || x > width || y < 0 || y > height;
+  const anchorVisible = x >= 0 && x <= width && y >= 0 && y <= height;
+  // The on-screen keyboard can shrink the board past the selected area.
+  areaComposer.hidden = !areaComposerOpen || (!anchorVisible && !areaComposer.matches(':focus-within'));
   if (areaComposer.hidden) return;
   const padding = 8;
   const gap = 12;
@@ -2576,8 +2580,9 @@ function renderAreaContext() {
 async function bindAreaEditor(area) {
   const existing = areaEditor(area);
   if (existing) return existing;
+  const { htmlContext, ...screenSelection } = area;
   const result = await request('/api/screen-edit/area', {
-    frameId: area.frameId, screenSelection: area, mode: 'html',
+    frameId: area.frameId, screenSelection, mode: 'html',
   });
   state = result.state;
   if (!frameEditors.some(item => item.designRevision === result.editor.designRevision)) frameEditors.push(result.editor);
@@ -3875,7 +3880,9 @@ function sendDialogue(intent, areaRequest) {
   const current = () => conversationKey() === key && conversationActive();
   const draft = areaRequest?.text ?? (composingMessage ? ui.message.value : '');
   const text = draft.trim();
-  const screenSelection = areaRequest?.area ?? areaForDialogue(frameId);
+  const area = areaRequest?.area ?? areaForDialogue(frameId);
+  const { htmlContext: areaContext, ...anchor } = area ?? {};
+  const screenSelection = area && anchor;
   const conversationId = editing ? undefined : currentConversation(frameId)?.id;
   const files = intent === 'chat' && !areaRequest ? attachmentDrafts.get(key) ?? [] : [];
   if (busy || openingAreaRequest || !ready || !frameId || (composingMessage && !text && !files.length) ||
@@ -3906,8 +3913,8 @@ function sendDialogue(intent, areaRequest) {
         pending.requestStarted = true;
         const context = editor ? { artifact: editor.artifact, component: editor.component, designRevision: editor.designRevision } :
           { attachments, references: chatReferences(frameId), basePolicyId: chatBase(frameId)?.id ?? null };
-        const htmlContext = editing && screenSelection?.htmlContext
-          ? { ...screenSelection.htmlContext, ...screenEditing?.metrics }
+        const htmlContext = editing && areaContext
+          ? { ...areaContext, ...screenEditing?.metrics }
           : undefined;
         result = await request('/api/dialogue', { dialogueId, text, intent, model, effort, frameId, conversationId,
           screenSelection, htmlContext, ...context });
@@ -4232,7 +4239,7 @@ function screenChangeDescription(change) {
   const edit = change.elementEdit;
   if (!edit) return change.description;
   if (edit.operation === 'reset') return '‘' + edit.label + '’을 원래대로 되돌립니다.';
-  if (edit.after && typeof edit.after.text === 'string' && Object.keys(edit.after.styles).length === 0 && !edit.after.childOrder) {
+  if (edit.after && typeof edit.after.text === 'string' && Object.keys(edit.after.styles).length === 0 && !edit.after.childOrder && !edit.after.nearby) {
     return '‘' + edit.label + '’의 문구를 ‘' + edit.after.text + '’(으)로 변경합니다.';
   }
   return '‘' + edit.label + '’의 수정 시안을 적용합니다.';

@@ -138,7 +138,13 @@
           <a class="tool" id="conversation-library-open-canvas">캔버스에서 열기</a>
         </div>
         <div class="selection"><p id="screen-type" class="eyebrow"></p><h1 id="screen-title">선택한 화면</h1></div>
-        <button type="button" class="tool" id="properties-close" aria-label="화면 검토 닫기"><span>닫기</span></button>
+        <div class="inspector-actions">
+          <div id="area-edit-history" role="group" aria-label="화면 수정 기록" hidden>
+            <button type="button" id="area-edit-undo" class="tool" aria-label="실행 취소" title="실행 취소">↶</button>
+            <button type="button" id="area-edit-redo" class="tool" aria-label="다시 실행" title="다시 실행">↷</button>
+          </div>
+          <button type="button" class="tool" id="properties-close" aria-label="화면 검토 닫기"><span>닫기</span></button>
+        </div>
         <nav class="tabs" aria-label="선택한 화면 검토">
           <button type="button" id="tab-screen" aria-controls="panel-screen" aria-pressed="true">화면</button>
           <button type="button" id="tab-policy" aria-controls="panel-policy" aria-pressed="false">정책</button>
@@ -377,18 +383,7 @@
       </section>
       <section id="panel-ai" class="panel ai-panel" hidden>
         <header id="area-edit-header" class="area-edit-header" hidden>
-          <div class="area-edit-target">
-            <strong id="area-edit-name"></strong>
-            <div class="area-edit-navigation">
-              <button type="button" id="area-edit-undo" class="tool" aria-label="실행 취소" title="실행 취소">↶</button>
-              <button type="button" id="area-edit-redo" class="tool" aria-label="다시 실행" title="다시 실행">↷</button>
-              <button type="button" id="area-edit-parent" class="tool" title="이 요소를 감싸는 영역 선택">↰ 상위 영역</button>
-            </div>
-          </div>
-          <div class="area-edit-modes" role="group" aria-label="화면 수정 방법">
-            <button type="button" id="area-edit-manual" aria-pressed="true" aria-controls="area-edit-fields">직접 수정</button>
-            <button type="button" id="area-edit-ai" aria-pressed="false" aria-controls="talk">AI로 수정</button>
-          </div>
+          <button type="button" id="area-edit-parent" class="tool" title="이 요소를 감싸는 영역 선택">↰ 상위 영역</button>
         </header>
         <div id="area-edit-fields" class="area-edit-fields" hidden>
           <fieldset id="area-edit-inputs">
@@ -649,21 +644,27 @@
           </footer>
         </section>
         <form id="talk" class="panel-footer ai-composer">
-          <div id="screen-edit-controls" class="screen-edit-controls" hidden>
-            <p id="screen-edit-design" class="screen-notes"></p>
-            <p id="screen-edit-status" class="screen-notes" role="status"></p>
-            <div class="screen-edit-actions">
-              <button type="button" id="screen-edit-compare" class="tool" hidden>원본 보기</button>
-              <button type="button" id="screen-edit-apply" class="secondary" hidden>시안 적용</button>
-              <button type="button" id="screen-edit-discard" class="tool" hidden>시안 버리기</button>
-              <button type="button" id="screen-edit-reset" class="tool" hidden>원본 복원</button>
+          <details id="screen-edit-controls" class="screen-edit-controls" hidden>
+            <summary id="screen-edit-design" class="screen-notes"></summary>
+            <div class="screen-edit-details">
+              <p id="screen-edit-status" class="screen-notes" role="status"></p>
+              <div class="screen-edit-actions">
+                <button type="button" id="screen-edit-compare" class="tool" hidden>원본 보기</button>
+                <button type="button" id="screen-edit-apply" class="secondary" hidden>시안 적용</button>
+                <button type="button" id="screen-edit-discard" class="tool" hidden>시안 버리기</button>
+                <button type="button" id="screen-edit-reset" class="tool" hidden>원본 복원</button>
+              </div>
             </div>
-          </div>
+          </details>
           <div class="composer-box">
             <div class="composer-context">
               <div class="ai-area-context" id="ai-area-context" hidden>
                 <span id="ai-area-name"></span>
                 <button class="tool" type="button" id="ai-area-clear" aria-label="요청에서 선택 영역 제거">×</button>
+              </div>
+              <div id="area-edit-modes" class="area-edit-modes" role="group" aria-label="화면 수정 방법" hidden>
+                <button type="button" id="area-edit-manual" aria-pressed="true" aria-controls="area-edit-fields">직접 수정</button>
+                <button type="button" id="area-edit-ai" aria-pressed="false" aria-controls="message">AI로 수정</button>
               </div>
               <p id="revision-base" class="ai-target" hidden><span>수정 기준</span><strong id="revision-base-name"></strong><button type="button" id="clear-base">해제</button></p>
               <button type="button" id="open-ai-draft" class="tool" aria-controls="ai-draft" hidden>초안 검토</button>
