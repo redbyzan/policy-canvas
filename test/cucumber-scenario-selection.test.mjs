@@ -217,13 +217,21 @@ if (existsSync(join(process.cwd(), 'change.flag'))) {
     work.link(text, [title]);
     await work.run(text, title);
     assert.deepEqual(work.trace(), ['original']);
-    const before = readFileSync(work.receipts, 'utf8');
+    const before = JSON.parse(readFileSync(work.receipts, 'utf8')).projects.selection;
 
     writeFileSync(join(work.root, 'change.flag'), '');
     await assert.rejects(() => work.run(text, title), /실행되었는지 확인하지 못해 결과를 저장하지 않았습니다/);
     assert.deepEqual(work.trace(), ['changed']);
     assert.equal(readFileSync(join(work.root, 'policies/selection.feature'), 'utf8'), text);
-    assert.equal(readFileSync(work.receipts, 'utf8'), before);
+    const after = JSON.parse(readFileSync(work.receipts, 'utf8')).projects.selection;
+    assert.deepEqual(Object.keys(after), Object.keys(before));
+    const [version] = Object.keys(before);
+    const { lastAttempt, ...verdict } = after[version];
+    assert.deepEqual(verdict, before[version]);
+    assert.match(lastAttempt.message, /실행되었는지 확인하지 못/);
+    const visible = (await policyImplementation(work.root, 'selection', text, true))[0].productTests[0];
+    assert.equal(visible.status, 'passed');
+    assert.equal(visible.lastAttempt.version, version);
   } finally {
     rmSync(work.root, { recursive: true, force: true });
   }
