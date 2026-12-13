@@ -137,6 +137,7 @@ body.policy-canvas {
 .policy-canvas .screen-filters label input { margin: 0; width: 15px; height: 15px; accent-color: var(--accent); }
 .policy-canvas .screen-filters p { margin: 2px 0 0; line-height: 1.4; }
 .policy-canvas #canvas-screens [hidden] { display: none; }
+.policy-canvas .canvas-tools[hidden] { display: none !important; }
 [data-compact-canvas].policy-canvas .screen-filters :is([type="search"], select) { min-height: 44px; font-size: 16px; }
 @media (max-width: 600px) {
   .policy-canvas .canvas-navigation { inset: 8px; width: auto; }

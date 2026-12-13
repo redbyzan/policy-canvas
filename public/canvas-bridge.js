@@ -60,6 +60,9 @@
   const notify = (type, detail = {}) => parent.postMessage({ type, ...detail }, location.origin);
   const legacyInspector = byId('policy-inspector');
   const zoom = document.querySelector('.canvas-tools output');
+  if (parent !== window && new URLSearchParams(location.search).get('controls') === 'host') {
+    zoom.closest('.canvas-tools').hidden = true;
+  }
   const makeButton = (label, onClick) => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -587,8 +590,8 @@
 
   function startReview(run, sample) {
     if (!nodes.has(run?.frameId) || !/^[a-f0-9]{48}$/.test(run.token) || run.frame !== projectPath + '/frame?run=' + run.token) return;
-    const result = mountPreview(run.frameId, run.frame, '승인 정책 검수', '실행 닫기',
-      '검수 문장 «' + sample + '»을 보내고 응답 완료를 누르세요.');
+    const result = mountPreview(run.frameId, run.frame, '프로토타입 응답 확인', '실행 닫기',
+      '확인용 문장 «' + sample + '»을 보내고 응답 완료를 누르세요.');
     result.token = run.token;
   }
 
@@ -599,7 +602,7 @@
     const returnToInspect = preview?.pmMode === 'inspect' || preview?.returnToInspect;
     const returnToHtml = preview?.htmlMode || preview?.returnToHtml || (frames.get(frameId)?.html ? 'view' : undefined);
     const result = mountPreview(frameId, projectPath + '/frame?' + query,
-      '화면 수정 시안', '수정 닫기',
+      '편집 시안', '수정 닫기',
       '등록된 컴포넌트를 불러오는 중입니다.');
     result.editing = true;
     result.designRevision = designRevision;
@@ -628,7 +631,7 @@
     if (!nodes.has(frameId) || !/^[a-f0-9]{64}$/.test(designRevision)) return;
     const query = new URLSearchParams({ edit: frameId, design: designRevision, view: 'design' });
     const result = mountPreview(frameId, projectPath + '/frame?' + query,
-      'AI 수정 시안', '시안 닫기', '화면 시안을 불러오는 중입니다.');
+      '편집 시안', '시안 닫기', '편집 시안을 불러오는 중입니다.');
     result.designView = true;
     notify('board:design', { frameId, designRevision });
   }
@@ -828,7 +831,7 @@
           comparison ? '현재 기준 화면' : '메시지 전송 검토';
         notify('board:pm-step', { frameId: preview.frameId, mode: preview.pmMode, step: status });
       } else if (preview.designView && event.data?.type === 'policy-canvas:edit-ready') {
-        preview.status.textContent = 'AI 수정 시안';
+        preview.status.textContent = '편집 시안';
       } else if (preview.designView && event.data?.type === 'policy-canvas:edit-unavailable') {
         closePreview();
         notify('board:design-unavailable');

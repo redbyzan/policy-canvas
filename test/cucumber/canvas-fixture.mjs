@@ -116,6 +116,13 @@ if (process.argv.includes('--version')) {
           fileReply = { reply: '주변 영역을 찾을 수 없습니다.', outcome: 'clarify', styles: [],
             text: null, target: null, childOrder: null };
         }
+      } else if (prompt.includes('P0 화면 대상 확인')) {
+        fileReply = { reply: '화면의 동작 조건을 정리했습니다.', readyToDraft: true,
+          proposal: { title: '화면 대상 확인 정책', scenario: '기록이 비어 있다', given: '대화에 시각 기록이 없다',
+            when: '사용자가 대화 상세를 연다', then: '시각 기록 없음 상태를 표시한다' } };
+      } else if (prompt.includes('승인 대상 정책과 등록한 화면의 문구를 그대로 이어서 실행 프로토타입')) {
+        fileReply = { reply: '이름 입력 동작을 준비했습니다.', form: { title: '신청 확인', summary: '이름을 입력합니다.', label: '이름', placeholder: '이름 입력',
+          submit: '신청', error: '이름을 입력하세요.', success: '신청이 끝났습니다.' } };
       } else if (stockFile && prompt.includes('새 화면 시안을 만드세요')) {
         fileReply = {
           reply: '파일을 바탕으로 화면을 만들었습니다.',
@@ -146,9 +153,11 @@ if (process.argv.includes('--version')) {
   const children = [];
   return {
     id, name, directory,
-    launch(port = configuredPort, cucumber = false) {
+    launch(port = configuredPort, cucumber = false, { handoff = false } = {}) {
       const args = ['dev', '--port', String(port), ...(cucumber ? ['--cucumber', 'local'] : [])];
-      const server = start('scripts/policy-canvas.mjs', args, { cwd: directory, env });
+      const server = start('scripts/policy-canvas.mjs', args, {
+        cwd: directory, env: handoff ? { ...env, POLICY_CANVAS_LOCAL_HANDOFF: '1' } : env,
+      });
       children.push(server);
       return { ...server, origin: 'http://127.0.0.1:' + port, project: '/p/' + id };
     },

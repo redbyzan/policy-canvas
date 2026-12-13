@@ -11,6 +11,7 @@ export interface ProjectEntry {
 
 export interface ProjectLocation extends ProjectEntry {
   projectRoot: string | null;
+  buildConfigured?: boolean;
   stateDirectory: string;
   design?: { id: string; label: string; source: string; version: string; file: string; editContract?: string; screenCatalog?: string };
 }

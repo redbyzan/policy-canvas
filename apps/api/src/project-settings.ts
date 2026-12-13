@@ -102,7 +102,7 @@ export function openProjectSettings(seed: ProjectLocation[], stateDirectory: str
     const projectRoot = record.build ? (build ? resolve(dirname(sourcePath), build.directory) : null)
       : originalDirectories.get(record.id) ?? null;
     const design = designList.find(item => item.id === record.design && visible(item, record.id));
-    return { id: record.id, name: record.name, repository: record.repository, projectRoot,
+    return { id: record.id, name: record.name, repository: record.repository, projectRoot, buildConfigured: Boolean(record.build),
       ...(record.design ? { design: { id: record.design, label: design?.label ?? '등록 디자인 시스템',
         source: design?.source ?? '', version: design?.version ?? '', file: design ? resolve(dirname(sourcePath), design.file) : '',
         editContract: design?.editContract ? resolve(dirname(sourcePath), design.editContract) : undefined,
