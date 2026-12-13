@@ -1368,7 +1368,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       return { id: request.id, kind: brief.change ? 'screen-change' : 'policy', title: brief.title,
         screen: { id: brief.screen.id, title: brief.screen.title }, digest: brief.change ? null : brief.digest,
         version: brief.change ? request.version : null, action: brief.change?.action ?? null,
-        destination: brief.repository, channel: developmentKey ? 'codex-inbox' : 'agent-inbox',
+        destination: brief.repository, channel: codexRecipient(request) ? 'codex-inbox' : 'agent-inbox',
         sentAt: request.pending ? null : request.sentAt, updatedAt: base.updatedAt, current: base.current, previous,
         status, completion: request.completion ?? null,
         decision: request.decision ?? null, link: 'work?request=' + request.id + (status === 'awaiting' ? '#review' : '#requests') };

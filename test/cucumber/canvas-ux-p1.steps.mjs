@@ -432,7 +432,11 @@ When('사용자가 화면을 선택해 검토를 열고 닫는다', async functi
   await this.page.keyboard.press('Enter');
   await board(this.page).locator('[data-frame-id="frame-1"][data-workspace-selected]').waitFor();
   await this.page.waitForFunction(() => document.activeElement.id === 'screens-toggle');
-  this.zoom = await this.page.locator('#zoom').textContent();
+  // The selected artboard fits on the next animation frame before its zoom is reported to the host.
+  const boardZoom = board(this.page).locator('.canvas-tools output');
+  this.zoom = await boardZoom.evaluate(element => new Promise(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve(element.textContent)))));
+  await this.page.waitForFunction(value => document.querySelector('#zoom').textContent === value, this.zoom);
   await this.page.getByRole('button', { name: '화면 검토', exact: true }).focus();
   await this.page.keyboard.press('Enter');
   await this.page.locator('#screen-title').filter({ hasText: '제품 화면 1' }).waitFor();
