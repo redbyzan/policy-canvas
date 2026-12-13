@@ -91,6 +91,11 @@ function renderSettings() {
   byId('setting-repository').value = project.repository;
   renderSettingValues();
   byId('project-settings-view').hidden = false;
+  if (location.hash === '#setting-build') {
+    const control = byId('setting-build');
+    byId('build-heading').scrollIntoView({ block: 'start' });
+    if (!control.disabled) control.focus({ preventScroll: true });
+  }
   if (location.hash === '#project-approvals') {
     const approvals = byId('project-approvals');
     approvals.open = true;

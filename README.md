@@ -11,7 +11,7 @@
 Node.js 22.13 이상을 사용합니다. 기존 프로젝트를 처음 가져올 때는 프로젝트 루트에서 패키지와 통합 스킬을 설치합니다.
 
 ```sh
-npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.12.1
+npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.13.0
 ```
 
 1. Codex에서 `$policy-canvas`, Claude Code에서 `/policy-canvas`를 실행합니다. 에이전트에게 현재 프로젝트의 화면, 디자인 시스템, 토큰, 컴포넌트와 기존 Gherkin 정책을 조사해 `policy-canvas.manifest.json`을 작성하도록 요청합니다.
@@ -108,9 +108,9 @@ Codex가 기본 확인창을 표시하지 않거나 창에서 응답을 제출�
 
 CI는 비교 기준 브랜치를 가져온 뒤 `npm exec -- policy-canvas check --base origin/main`을 실행합니다. 검사는 변경된 정책을 구문 분석하고 연결한 npm 스크립트에 정책 파일 경로와 시나리오 이름을 전달합니다. 삭제한 정책은 `removalBindings`에 경로와 제거 확인 스크립트를 등록합니다. CI 실행에는 모델 연결이 필요하지 않습니다. Gherkin 단계의 실제 동작 확인은 프로젝트 테스트가 담당합니다. 제품 코드만 바뀐 PR에서도 승인된 동작을 검증하도록 관련 테스트를 제품의 일반 CI에 포함하세요. 직접 HTML 요소 수정에서 생성한 요청은 검수 자료를 첨부하고 `policy_canvas_complete_development_request`로 완료를 기록할 수 있습니다.
 
-정책 탭의 **구현 코드**는 `policies/implementations.json`에 등록한 시나리오의 실제 제품 소스와 테스트를 보여줍니다. 프로젝트별로 정책 파일, 원문 SHA-256, 시나리오 이름, 제품 파일 경로와 코드 위치를 찾을 고유 문자열, 테스트 파일과 정확한 테스트 이름을 등록합니다. 예시는 이 저장소의 `policies/implementations.json`에서 확인할 수 있습니다.
+화면 요약에서 **편집 시안**, **실행 프로토타입**, **제품 테스트**를 열 수 있습니다. 편집 시안은 화면 변경과 적용 여부를, 실행 프로토타입은 동작과 수동 관찰 결과를 보여줍니다. **제품 테스트**는 `policies/implementations.json`에 등록한 제품 코드와 테스트 결과를 보여줍니다. 구현과 테스트 연결 방법은 이 저장소의 동일한 파일에서 확인할 수 있습니다.
 
-제품 저장소에서 `npm exec -- policy-canvas verify-implementation --project <프로젝트-ID>`를 실행하면 연결한 Node 테스트를 실행하고 로컬 검증 결과를 기록합니다. 정책 원문이나 연결한 파일의 내용이 바뀌면 현재 코드에는 이전 통과 결과가 표시되지 않습니다. 화면 등록 근거와 구현 연결은 독립적으로 관리합니다.
+제품 저장소에서 `npm exec -- policy-canvas verify-implementation --project <프로젝트-ID>`를 실행하면 연결한 Node.js 테스트를 실행하고 결과를 기록합니다. 제품 테스트 상세는 Node.js와 Cucumber의 현재 판정 및 실행 오류를 각각 표시합니다. 정책이나 파일이 바뀌면 연결을 확인할 수 있는 이전 판정은 버전과 시각을 포함해 이력에 표시됩니다.
 
 개발 시작 전의 전체 커밋 SHA를 구현 연결의 `baseCommit`에 기록하면 **구현 코드**에서 연결 파일의 추가·변경분을 볼 수 있습니다. Cucumber 테스트는 정확한 정책 `.feature`와 시나리오에 `cucumber.support`로 단계 정의 파일을, `cucumber.inputs`로 함께 버전을 확인할 테스트 의존 파일을 연결합니다. `npm exec -- policy-canvas dev --cucumber local`로 시작하면 캔버스에서 등록된 Cucumber 시나리오를 실행할 수 있습니다. 포트가 겹치면 `--port <포트>`를 지정합니다.
 
@@ -123,7 +123,7 @@ CI는 비교 기준 브랜치를 가져온 뒤 `npm exec -- policy-canvas check 
 Policy Canvas lets a product team review screens, approve Gherkin policies and hand them off for implementation. Use Node.js 22.13 or later and run these commands from your product repository:
 
 ```sh
-npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.12.1
+npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.13.0
 ```
 
 In a terminal, use `npm install --foreground-scripts` and answer `y` to install the shared project skill and register the Policy Canvas MCP server in `.codex/config.toml`. Use `POLICY_CANVAS_SETUP=1` to opt in to both from automation, or `POLICY_CANVAS_INSTALL_SKILL=1` to install only the skill. If you skip setup, run `npm rebuild --foreground-scripts @redbyzan/policy-canvas`. Existing Policy Canvas MCP entries and locally edited skill files are preserved.

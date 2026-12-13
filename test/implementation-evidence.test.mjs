@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { hash } from '../lib/policy.mjs';
-import { policyImplementation, verifyPolicyImplementation } from '../lib/policy-implementation.mjs';
+import { readFileSync } from 'node:fs';
+import { policyImplementation, policyImplementationResponse, verifyPolicyImplementation } from '../lib/policy-implementation.mjs';
 
 test('구현 검사 결과는 연결된 정책과 실제 소스 버전에만 적용한다', async () => {
   const root = mkdtempSync(join(tmpdir(), 'canvas-implementation-'));
@@ -31,7 +32,9 @@ test('구현 검사 결과는 연결된 정책과 실제 소스 버전에만 적
     assert.equal((await lookup())[0].status, 'unverified');
     writeFileSync(join(root, 'login.test.mjs'), "import { test } from 'node:test';\ntest('another test', () => {});\n");
     assert.equal(verifyPolicyImplementation(root, 'login'), false);
-    assert.equal((await lookup())[0].status, 'failed');
+    // A missing selected test is an execution error, not a verdict.
+    assert.equal((await lookup())[0].status, 'unverified');
+    assert.match((await lookup())[0].productTests[0].lastAttempt.message, /찾지 못/);
     rmSync(join(root, 'product.mjs'));
     assert.equal((await lookup())[0].status, 'unavailable');
   } finally {
@@ -151,5 +154,84 @@ Then('등록 완료를 표시한다', function () { assert.equal(this.result, '�
     await assert.rejects(run, /개발 완료가 기록된 뒤/);
   } finally {
     await product.close();
+  }
+});
+
+test('Node 판정과 실행 오류를 분리하고 이전 판정은 같은 정책·시나리오 계보만 보여 준다', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'canvas-product-tests-'));
+  try {
+    mkdirSync(join(root, 'policies'));
+    const policy = 'Feature: Login\n  Scenario: Open form\n    Given a visitor\n    Then the form is visible\n';
+    const other = policy.replace('Open form', 'Other form');
+    writeFileSync(join(root, 'policies/login.feature'), policy);
+    writeFileSync(join(root, 'product.mjs'), 'export const form = true;\n');
+    const suite = body => writeFileSync(join(root, 'login.test.mjs'), "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\n" + body);
+    suite("test('visible', () => {});\n");
+    const entry = { policyFile: 'policies/login.feature', policySha256: hash(policy), scenario: 'Open form',
+      implementation: [{ path: 'product.mjs', anchor: 'export const form', lines: 1 }], checks: [{ path: 'login.test.mjs', test: 'visible' }] };
+    const registry = entries => writeFileSync(join(root, 'policies/implementations.json'), JSON.stringify({ version: 1, projects: { login: entries } }));
+    registry([entry]);
+    const view = (text = policy, screenId) => policyImplementationResponse(root, 'login', text, false, screenId);
+    const store = join(root, '.policy-canvas/implementation-receipts.json');
+    mkdirSync(join(root, '.policy-canvas'));
+    const legacy = 'f'.repeat(64);
+    writeFileSync(store, JSON.stringify({ version: 1, projects: { login: { [legacy]: { checkedAt: '2020-01-01T00:00:00.000Z', status: 'passed' } } } }));
+    assert.equal(verifyPolicyImplementation(root, 'login'), true);
+    let node = (await view()).evidence[0].productTests[0];
+    assert.equal(node.kind, 'node');
+    assert.equal(node.runnable, false);
+    assert.equal(node.status, 'passed');
+    assert.deepEqual(node.previous, []);
+    assert.equal(JSON.parse(readFileSync(store, 'utf8')).projects.login[legacy].status, 'passed', 'legacy record is preserved');
+
+    // A failed assertion is a verdict.
+    suite("test('visible', () => assert.equal(1, 2));\n");
+    assert.equal(verifyPolicyImplementation(root, 'login'), false);
+    const failed = (await view()).evidence[0].productTests[0];
+    assert.equal(failed.status, 'failed');
+    assert.equal(failed.lastAttempt, undefined);
+    assert.deepEqual(failed.previous.map(item => item.status), ['passed']);
+    assert.equal(failed.previous[0].policyDigest, hash(policy));
+
+    // A syntax error is an execution error; the existing verdict for the same input survives it.
+    suite("test('visible', () => assert.equal(1, 2));\nthis is not javascript(\n");
+    assert.equal(verifyPolicyImplementation(root, 'login'), false);
+    assert.equal((await view()).evidence[0].productTests[0].status, 'unverified');
+    suite("test('visible', () => assert.equal(1, 2));\n");
+    assert.equal((await view()).evidence[0].productTests[0].status, 'failed');
+    assert.equal((await view()).evidence[0].productTests[0].lastAttempt, undefined);
+    suite("test('visible', () => {});\n");
+    assert.equal(verifyPolicyImplementation(root, 'login'), true);
+    suite("test('visible', () => assert.equal(1, 2));\n");
+    writeFileSync(join(root, 'product.mjs'), 'export const form = true;\nexport const noise = 1;\n');
+    assert.equal((await view()).evidence[0].productTests[0].status, 'unverified');
+    writeFileSync(join(root, 'product.mjs'), 'export const form = true;\n');
+    writeFileSync(join(root, 'login.test.mjs'), "import { test } from 'node:test';\ntest('visible', () => {});\nthrow new Error('boom');\n");
+    assert.equal(verifyPolicyImplementation(root, 'login'), false);
+    const errored = (await view()).evidence[0].productTests[0];
+    assert.equal(errored.status, 'unverified');
+    assert.ok(errored.lastAttempt.message);
+
+    // Same scenario title in a different policy file never supplies history.
+    writeFileSync(join(root, 'policies/other.feature'), other);
+    registry([entry, { ...entry, policyFile: 'policies/other.feature', policySha256: hash(other), scenario: 'Other form' }]);
+    assert.deepEqual((await view(other)).evidence[0].productTests[0].previous, []);
+
+    // A changed policy without a mapping keeps history only when the policy file is a known source of the selection.
+    const revised = policy.replace('is visible', 'is shown');
+    const without = await view(revised);
+    assert.deepEqual(without.evidence, []);
+    assert.equal(without.needsReconnection, undefined);
+    writeFileSync(join(root, 'policies/login.feature'), revised);
+    registry([entry]);
+    const reconnect = await view(revised);
+    assert.equal(reconnect.needsReconnection, true);
+    assert.equal(reconnect.evidence[0].historical, true);
+    assert.equal(reconnect.evidence[0].productTests[0].status, 'unavailable');
+    assert.equal(reconnect.evidence[0].productTests[0].version, undefined);
+    assert.ok(reconnect.evidence[0].productTests[0].previous.length > 0);
+    assert.equal((await policyImplementation(root, 'login', revised)).length, 1);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

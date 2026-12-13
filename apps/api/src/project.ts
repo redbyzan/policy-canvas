@@ -1,7 +1,7 @@
 import type { Request, Response } from 'express';
 import type { IncomingMessage } from 'node:http';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
@@ -11,7 +11,7 @@ import { policyDocument, policyReadingView } from '../../../lib/policy-document.
 import { cliApprovalMessage, developmentCompletionMessage } from '../../../lib/policy-review-client.mjs';
 import { developmentCommit } from './development-completion.js';
 import { prepareEvidence, readEvidence, storeEvidence } from './development-evidence.js';
-import { policyImplementation, runPolicyCucumber, verificationTargets } from '../../../lib/policy-implementation.mjs';
+import { policyImplementationResponse, runPolicyCucumber, verificationTargets } from '../../../lib/policy-implementation.mjs';
 import { createCodexConnector, type CodexDevelopmentNotice } from '../../../lib/codex.mjs';
 import { contextCards, createContextScope, type ContextCitation, type ContextScope, type ContextSource } from '../../../lib/policy-context.mjs';
 import { contextPath, createContextMcp } from '../../../lib/policy-context-mcp.mjs';
@@ -38,7 +38,7 @@ import { readWorkspace, type Conversation, type ConversationContent, type Create
   type DevelopmentBrief } from './workspace.js';
 import { manualScreenSpec, normalizeScreenSpec, openScreenCatalog, renderAuthoredScreen, screenAuthoringContext,
   screenAuthoringInstructions, type ScreenCatalog, type ScreenSpec, type WorkflowForm } from '../../../lib/screen-authoring.mjs';
-import { defaultProjectId, type ProjectEntry, type ProjectLocation } from './project-registry.js';
+import { defaultProjectId, repositoryPattern, type ProjectEntry, type ProjectLocation } from './project-registry.js';
 import { inspectHandoffRepository, publishHandoff, type HandoffInput } from './github-handoff.js';
 import { canonicalJson, leaksCredentials, loadOperationRegistry, observeMatches, operationVersion, operationView,
   parseOperationFeature, projectOperations, runOperationProbe, type OperationEntry } from '../../../lib/operations.mjs';
@@ -145,6 +145,9 @@ const staticFiles = new Map<string, [file: string, type: string, directory?: str
   ['/tools', ['tools.html', 'text/html']],
   ['/tools.js', ['tools.js', 'text/javascript']],
   ['/tools.css', ['tools.css', 'text/css']],
+  ['/work', ['work.html', 'text/html']],
+  ['/work.js', ['work.js', 'text/javascript']],
+  ['/work.css', ['work.css', 'text/css']],
   ['/review-pilot', ['index.html', 'text/html', reviewRoot]],
   ['/review-pilot-assets/main.js', ['review-pilot-assets/main.js', 'text/javascript', reviewRoot]],
   ['/review-pilot-assets/main.css', ['review-pilot-assets/main.css', 'text/css', reviewRoot]],
@@ -172,6 +175,8 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
   let editorImage: Upload[] = [];
   let screenImages: ReturnType<typeof attachAgentScreens>['images'] = new Map();
   let screens = new Map<string, Frame>();
+  // 'absent': no build configured; 'invalid': configured but unreadable/failed verification.
+  let buildState: 'ready' | 'absent' | 'invalid' = projectRoot ? 'ready' : location.buildConfigured ? 'invalid' : 'absent';
   let policies = new Map<string, Policy & { digest: string }>();
   let proposals: Proposal[] = [];
   let registeredPrototypes: ReviewPrototype[] = [];
@@ -249,6 +254,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
   } catch (error) {
     if (strictBuild) throw new HttpError(422, '화면 빌드의 파일, 지문 또는 화면 목록을 확인해 주세요.');
     project = null;
+    buildState = 'invalid';
     asset = '';
     board = '';
     demo = '';
@@ -1197,6 +1203,218 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
   const sameRevision = (body: Record<string, unknown>) => {
     if (body.revision !== state.revision) reject('새로운 정책 변경이 있습니다. 페이지를 새로 열어 주세요.', 409);
   };
+
+  const previewText = (value: unknown, limit = 160) => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, limit) : '';
+  function archivedConversationOutput(id: string, frameId: string) {
+    const deleted = state.deletedScreens ?? {};
+    return Object.values(deleted).find(entry => entry.outputs?.[id] ||
+      (id === 'screen:' + frameId && entry.legacyReceipts?.[frameId])) ?? deleted[frameId];
+  }
+  function savedScreenReceipt(id: string, frameId: string, receipt?: Conversation['screenReceipt']) {
+    if (receipt) return receipt;
+    const archived = archivedConversationOutput(id, frameId);
+    return archived?.outputs?.[id]?.screenReceipt ??
+      (id === 'screen:' + frameId ? archived?.legacyReceipts?.[frameId] : undefined);
+  }
+  function storedConversations() {
+    const legacy = Object.entries(state.screens).map(([frameId, work]) => ({
+      ...work, id: 'screen:' + frameId, frameId,
+      frameTitle: screens.get(frameId)?.title ?? state.deletedScreens?.[frameId]?.title ?? frameId,
+      updatedAt: work.history.at(-1)?.createdAt ?? '',
+    }));
+    return [...Object.values(state.conversations ?? {}), ...legacy];
+  }
+  function conversationResumeFrames() {
+    const matches: [string, string][] = [];
+    for (const { id, frameId, screenReceipt } of storedConversations()) {
+      const successor = !screens.has(frameId) && savedScreenReceipt(id, frameId, screenReceipt);
+      if (successor && screens.has(successor.id)) matches.push([id, successor.id]);
+    }
+    return Object.fromEntries(matches);
+  }
+  function conversationOutput(conversation: Conversation, screen: Conversation['screenReceipt']) {
+    const archived = archivedConversationOutput(conversation.id, conversation.frameId);
+    const saved = archived?.outputs?.[conversation.id];
+    const receipt = conversation.prototypeReceipt ?? saved?.prototypeReceipt;
+    if (receipt) return { kind: 'prototype', title: receipt.title, state: 'registered' };
+    if (screen) return { kind: 'screen', title: screen.title, state: 'registered' };
+    const prototype = conversation.prototypeProposal ?? saved?.prototypeProposal;
+    if (prototype) return { kind: 'prototype-proposal', title: prototype.title, state: 'proposed' };
+    if (conversation.screenProposal) return { kind: 'screen-proposal', title: previewText((conversation.screenProposal.spec as { title?: unknown }).title), state: 'proposed' };
+    if (conversation.workflowPolicy) return { kind: 'workflow-policy', title: conversation.workflowPolicy.title, state: 'proposed' };
+    const message = [...conversation.history].reverse().find(item => item.role === 'assistant' && item.text);
+    return message ? { kind: 'message', title: previewText(message.text), state: 'saved' } : null;
+  }
+  const receiptDirectory = resolve(stateDirectory, 'handoff-requests');
+  const receiptName = /^[a-f0-9]{64}\.receipt\.json$/;
+  interface GitHubIssueRecord {
+    title: string;
+    repository: string;
+    number: number;
+    url: string;
+    version: string;
+    recordedAt: string | null;
+  }
+  function recordGitHubIssue(input: HandoffInput, digest: string, issue: { number: number; url: string }) {
+    mkdirSync(receiptDirectory, { recursive: true, mode: 0o700 });
+    const receipt: GitHubIssueRecord = { title: input.title, repository: input.repository, number: issue.number, url: issue.url,
+      version: digest, recordedAt: new Date().toISOString() };
+    const file = resolve(receiptDirectory, input.id + '.receipt.json');
+    const temporary = file + '.' + randomBytes(12).toString('hex');
+    try {
+      writeFileSync(temporary, JSON.stringify(receipt), { flag: 'wx', mode: 0o600 });
+      linkSync(temporary, file);
+    } catch (error) {
+      if (errorCode(error) !== 'EEXIST') throw error;
+    } finally {
+      rmSync(temporary, { force: true });
+    }
+  }
+  function githubIssueRecords() {
+    const records = new Map<string, GitHubIssueRecord>();
+    let incomplete = false;
+    const readRecord = (file: string) => {
+      try { return JSON.parse(readFileSync(resolve(receiptDirectory, file), 'utf8')); }
+      catch (error) {
+        if (errorCode(error) !== 'ENOENT') incomplete = true;
+        return null;
+      }
+    };
+    let files: string[];
+    try { files = readdirSync(receiptDirectory).filter(file => receiptName.test(file)); }
+    catch (error) {
+      if (errorCode(error) !== 'ENOENT') throw error;
+      files = [];
+    }
+    for (const file of files) {
+      const entry = readRecord(file);
+      if (!entry || typeof entry.title !== 'string' || typeof entry.repository !== 'string' || !repositoryPattern.test(entry.repository) ||
+          !Number.isSafeInteger(entry.number) || entry.number < 1 || typeof entry.version !== 'string' || !/^[a-f0-9]{64}$/.test(entry.version)) {
+        incomplete = true;
+        continue;
+      }
+      const { title, repository, number, version, recordedAt } = entry;
+      records.set(file.slice(0, 64), { title, repository, number, version,
+        url: 'https://github.com/' + repository + '/issues/' + number, recordedAt: typeof recordedAt === 'string' ? recordedAt : null });
+    }
+    const frameId = project?.offlineHandoff?.frameId;
+    if (frameId) {
+      const work = screenWork(frameId);
+      try {
+        const { input } = handoffPackage(frameId, work, work.draft?.digest);
+        if (!records.has(input.id)) {
+          const completed = readRecord(input.id + '.completed');
+          if (completed && Number.isSafeInteger(completed.number) && completed.number > 0 && /^[a-f0-9]{40}$/.test(completed.commit)) {
+            records.set(input.id, { title: input.title, repository: input.repository, number: completed.number,
+              url: 'https://github.com/' + input.repository + '/issues/' + completed.number, version: work.draft!.digest, recordedAt: null });
+          } else if (completed) incomplete = true;
+        }
+      } catch (error) {
+        if (!(error instanceof HttpError)) throw error;
+      }
+    }
+    return { github: [...records.values()], githubIncomplete: incomplete };
+  }
+
+  function projectWork(url: URL) {
+    const repository = developmentRepository();
+    const deleted = state.deletedScreens ?? {};
+    const registered = [...screens.values()].map(({ id: frameId, title, device, surface }) => ({ id: frameId, title, device, surface }));
+    const conversationLink = (conversation: Conversation, frameId: string) => {
+      const params = new URLSearchParams({ conversation: conversation.id, panel: 'ai' });
+      if (frameId !== projectPolicyContext.id) params.set('screen', frameId);
+      return 'conversations?' + params;
+    };
+    const items = new Map<string, { item: ReturnType<typeof conversationItem>; conversation: Conversation }>();
+    function conversationItem(conversation: Conversation) {
+      const live = screens.has(conversation.frameId);
+      const receipt = savedScreenReceipt(conversation.id, conversation.frameId, conversation.screenReceipt);
+      const successor = receipt && screens.get(receipt.id);
+      const project = conversation.frameId === projectPolicyContext.id;
+      const history = !project && !live && !successor;
+      const sourceDeleted = Boolean(deleted[conversation.frameId]);
+      const first = conversation.history.find(message => message.role === 'user');
+      const target = conversation.canvasFileId ? state.canvasFiles?.[conversation.canvasFileId]?.name :
+        !live ? successor?.title : undefined;
+      return { id: conversation.id, title: previewText(conversation.workflowPolicy?.title || first?.text
+        || first?.attachments?.[0]?.name, 72) || conversation.frameTitle || conversation.frameId,
+        target: { kind: project ? (conversation.canvasFileId ? 'file' : 'project') : history ? 'archived' : 'screen',
+          title: target ?? deleted[conversation.frameId]?.title ?? conversation.frameTitle, deleted: sourceDeleted },
+        savedAt: conversation.updatedAt, messageCount: conversation.history.length,
+        output: conversationOutput(conversation, receipt), readOnly: history,
+        link: history ? 'work?' + new URLSearchParams({ conversation: conversation.id }) + '#continue' :
+          conversationLink(conversation, (!live && !project && successor?.id) || conversation.frameId) };
+    }
+    for (const conversation of storedConversations()) {
+      if (!conversation?.id || items.has(conversation.id)) continue;
+      const item = conversationItem(conversation);
+      if (item.messageCount || item.output) items.set(conversation.id, { item, conversation });
+    }
+    const conversations = [...items.values()].map(({ item }) => item)
+      .sort((a, b) => b.savedAt.localeCompare(a.savedAt) || a.id.localeCompare(b.id));
+    const reviewPolicies = registered.flatMap(({ id: frameId, title }) => {
+      const work = screenWork(frameId);
+      if (!canApprove(work, frameId) || currentApproval(work, frameId)) return [];
+      return [{ frameId, title, draftTitle: work.draft.title, digest: work.draft.digest,
+        link: './?screen=' + frameId + '&panel=policy&draft=' + work.draft.digest }];
+    });
+    const entries = new Map(Object.values(state.developmentRequestHistory ?? {}).map(request => [request.id, { request, archived: true }]));
+    for (const request of Object.values(state.developmentRequests ?? {})) entries.set(request.id, { request, archived: false });
+    const describe = ({ request, archived }: { request: AgentDevelopmentRequest; archived: boolean }) => {
+      const base = outboxEntry(request, repository, archived);
+      const { brief } = request;
+      const previous = !base.current;
+      const status = previous ? 'previous' : base.status;
+      return { id: request.id, kind: brief.change ? 'screen-change' : 'policy', title: brief.title,
+        screen: { id: brief.screen.id, title: brief.screen.title }, digest: brief.change ? null : brief.digest,
+        version: brief.change ? request.version : null, action: brief.change?.action ?? null,
+        destination: brief.repository, channel: codexRecipient(request) ? 'codex-inbox' : 'agent-inbox',
+        sentAt: request.pending ? null : request.sentAt, updatedAt: base.updatedAt, current: base.current, previous,
+        status, completion: request.completion ?? null,
+        decision: request.decision ?? null, link: 'work?request=' + request.id + (status === 'awaiting' ? '#review' : '#requests') };
+    };
+    const described = [...entries.values()].map(describe).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+    const reviewDevelopment = described.filter(item => item.current && item.status === 'awaiting');
+    const requestId = url.searchParams.get('request');
+    let detail = null;
+    if (requestId !== null) {
+      const found = /^dev-[a-f0-9]{32}$/.test(requestId) ? entries.get(requestId) : undefined;
+      if (!found) reject('이 프로젝트에서 개발 요청을 찾지 못했습니다.', 404);
+      const { request } = found;
+      const { brief } = request;
+      const summary = described.find(item => item.id === request.id)!;
+      const lineage = summary.previous ? described.filter(item => item.id !== request.id && item.current && item.kind === summary.kind &&
+        item.screen.id === summary.screen.id && (summary.kind === 'policy' || item.action === brief.change?.action)) : [];
+      const approved = request.decision?.value === 'approved';
+      const readyToSend = Boolean(request.pending && brief.change && !summary.previous);
+      const [replacement] = lineage.length === 1 ? lineage : [];
+      detail = { ...summary, change: brief.change ?? null, build: brief.build,
+        linkedPolicies: brief.prototype.linkedPolicies?.length ?? 0,
+        implementation: approved && !request.completion ? '구현 결과 기록 없음' : null,
+        replacement: replacement ? { id: replacement.id, link: replacement.link } : null,
+        approval: summary.status === 'awaiting' ? (codexRecipient(request)
+          ? '연결된 Codex 세션의 개발 승인 카드에서 결정합니다.' : '전송함의 직접 승인 링크에서 결정합니다.') : null,
+        send: readyToSend ? { requestId: request.id, version: request.version } : null };
+    }
+    const conversationId = url.searchParams.get('conversation');
+    let conversation = null;
+    if (conversationId !== null) {
+      const found = items.get(conversationId);
+      if (!found) reject('이 프로젝트에서 저장된 대화를 찾지 못했습니다.', 404);
+      conversation = { ...found.item,
+        history: found.item.readOnly ? found.conversation.history.map(({ role, text, attachments }) =>
+          ({ role, text, attachments: (attachments ?? []).map(file => ({ name: previewText(file.name, 120) })) })) : [] };
+    }
+    const { github, githubIncomplete } = githubIssueRecords();
+    for (const [operation, work] of Object.entries(state.operations ?? {})) {
+      if (work.handoff) github.push({ title: operations.find(item => item.id === operation)?.title ?? operation,
+        repository: work.handoff.repository, number: work.handoff.issue.number, url: work.handoff.issue.url,
+        version: work.handoff.version, recordedAt: null });
+    }
+    github.sort((a, b) => (b.recordedAt ?? '').localeCompare(a.recordedAt ?? '') || a.number - b.number);
+    return { project: { id, name }, revision: state.revision, requestKey, continue: conversations,
+      review: { policies: reviewPolicies, development: reviewDevelopment }, requests: described, request: detail, conversation, github, githubIncomplete };
+  }
   async function handle(req: Request, res: Response, url: URL, prefix: string) {
     if (req.method === 'GET' && url.pathname === '/favicon.ico') {
       res.writeHead(204);
@@ -1435,10 +1653,12 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         frameEditor: frameEditors.find(rule => !rule.selector) ?? null, frameEditors,
         areaInspectionFrame: areaInspectionFrame && screens.has(areaInspectionFrame) ? areaInspectionFrame : null,
         design, handoffEnabled, policies: [...policies.values()], proposals: proposals.filter(item => screens.has(item.frameId)),
-        screenAuthoring: Boolean(screenCatalog && board), projectPolicyContext,
+        screenAuthoring: Boolean(screenCatalog && board), projectPolicyContext, buildState,
         reviewPrototypes: usablePrototypes(),
         activeProject: id, projects, ...(url.searchParams.get('review') === 'pm' ? { pmReview: pmReview && screens.has(pmReview.frameId) ? pmReview : null } : {}),
-        ...(url.searchParams.get('view') === 'conversations' ? { conversationFrames: [...screens.values()] } : {}) });
+        ...(url.searchParams.get('view') === 'conversations' ? {
+          conversationFrames: [...screens.values()], conversationResumeFrames: conversationResumeFrames(),
+        } : {}) });
     }
     if (req.method === 'GET' && url.pathname === '/open-review-prototype') {
       const frameId = url.searchParams.get('screen');
@@ -1523,6 +1743,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       storeScreen(screenId, { ...work, approved });
       return respond(res, 201, { created: true, approval: approved });
     }
+    if (req.method === 'GET' && url.pathname === '/api/project-work') return respond(res, 200, projectWork(url));
     if (req.method === 'GET' && url.pathname === '/api/development-outbox') {
       const repository = developmentRepository();
       const active = Object.values(state.developmentRequests ?? {}).map(request => outboxEntry(request, repository));
@@ -1681,8 +1902,11 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
           reject(error instanceof Error ? error.message : '테스트를 실행하지 못했습니다.', 409);
         }
       }
+      const previousSources = policyId === 'workspace:draft' || policyId === 'workspace:approved'
+        ? [work.previous, work.active?.draft?.source, ...(work.approvalHistory ?? []).map(record => record.draft?.source)]
+          .filter(item => typeof item === 'string' && item !== policy.source) : [];
       return respond(res, 200, { title: policy.title, needsCompletion: Boolean(developmentScreen),
-        evidence: await policyImplementation(root, id, policy.source, enabled, developmentScreen) });
+        ...await policyImplementationResponse(root, id, policy.source, enabled, developmentScreen, previousSources) });
     }
     const acceptsUpload = ['/api/dialogue', '/api/attachment-preview', '/api/canvas-files'].includes(url.pathname);
     const body = await json(req, acceptsUpload ? attachmentRequestBytes : undefined);
@@ -2426,6 +2650,8 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         };
         verify();
         const issue = await handoffOperation(() => publishHandoff(input, stateDirectory, verify));
+        try { recordGitHubIssue(input, String(body.digest), issue); }
+        catch { reject('GitHub 이슈는 확인했습니다. 로컬 기록을 저장하지 못했으니 같은 요청을 다시 확인해 주세요.', 503); }
         return respond(res, 200, issue);
       } else if (url.pathname === '/api/export-request') {
         return respond(res, 200, developmentBrief(frameId, work, body.digest));
