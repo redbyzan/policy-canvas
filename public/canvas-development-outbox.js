@@ -4,6 +4,7 @@ import { developmentRequestMessage } from './development-request-message.mjs';
 
 export function createOutbox({ creationCommands, deliveryCommands }) {
   const developmentOutbox = ui['development-outbox'];
+  const batchActions = ui['development-outbox-actions'];
 
   function screenChangeDescription(change) {
     const edit = change.elementEdit;
@@ -47,8 +48,12 @@ export function createOutbox({ creationCommands, deliveryCommands }) {
     const list = ui['development-outbox-list'];
     const reading = () => list.querySelector(':scope > li > details[open]') || list.contains(document.activeElement);
     try {
-      const { requests, codexEnabled } = await request('/api/development-outbox');
+      const result = await request('/api/development-outbox');
       if (outboxSession !== session || !developmentOutbox.open) return;
+      const { codexEnabled } = result;
+      const screenIds = item => (item.screens ?? [item.screen]).map(screen => screen.id);
+      const requests = session.frameIds
+        ? result.requests.filter(item => screenIds(item).some(id => session.frameIds.has(id))) : result.requests;
       if (reading()) {
         const entries = new Map(requests.map(item => [item.id, item]));
         for (const row of list.children) {
@@ -59,8 +64,19 @@ export function createOutbox({ creationCommands, deliveryCommands }) {
         }
         return;
       }
-      const description = !requests.length ? '저장하거나 보낸 개발 요청이 없습니다.' :
-        !codexEnabled ? 'Codex 세션 연결이 필요합니다. 전송한 요청은 캔버스 수신함에서 확인할 수 있습니다.' : '';
+      const connection = requests.length && !codexEnabled
+        ? 'Codex 세션 연결이 필요합니다. 전송한 요청은 캔버스 수신함에서 확인할 수 있습니다.' : '';
+      let description = requests.length ? connection : '저장하거나 보낸 개발 요청이 없습니다.';
+      if (session.frameIds) {
+        const withRequests = new Set(requests.flatMap(screenIds));
+        const empty = [...session.frameIds].filter(id => !withRequests.has(id))
+          .map(id => session.frameTitles.get(id) ?? id);
+        description = [
+          '선택한 화면 ' + session.frameIds.size + '개 · 개발 요청 ' + requests.length + '건',
+          empty.length ? '요청이 없는 화면 · ' + empty.join(', ') : '',
+          connection,
+        ].filter(Boolean).join('\n');
+      }
       ui['development-outbox-status'].textContent = description;
       ui['development-outbox-status'].hidden = !description;
       ui['development-outbox-list'].replaceChildren(...requests.map(item => {
@@ -70,7 +86,7 @@ export function createOutbox({ creationCommands, deliveryCommands }) {
         const title = document.createElement('strong');
         title.textContent = item.title;
         const meta = document.createElement('small');
-        meta.textContent = item.screen.title + ' · ' + formatReviewTime(item.sentAt) +
+        meta.textContent = (item.screens ?? [item.screen]).map(screen => screen.title).join(', ') + ' · ' + formatReviewTime(item.sentAt) +
           (!item.current && item.status !== 'stale' ? ' · 이전 버전' : '');
         detail.append(title, meta);
         const status = document.createElement('span');
@@ -180,25 +196,40 @@ export function createOutbox({ creationCommands, deliveryCommands }) {
     }
   }
 
-  function mount() {
-    ui['open-development-outbox'].addEventListener('click', () => {
-      ui['development-outbox-list'].replaceChildren();
-      ui['development-outbox-status'].hidden = false;
-      ui['development-outbox-status'].textContent = '전송 상태를 불러오고 있습니다.';
-      developmentOutbox.showModal();
-      outboxSession = {};
-      void refreshDevelopmentOutbox(outboxSession);
-    });
+  function open({ frames, openBatchAction, trigger = ui['open-development-outbox'] } = {}) {
+    ui['development-outbox-title'].textContent = frames ? '선택 화면 개발 요청' : '개발지시서 전송함';
+    ui['development-outbox-list'].replaceChildren();
+    ui['development-outbox-status'].hidden = false;
+    ui['development-outbox-status'].textContent = '전송 상태를 불러오고 있습니다.';
+    batchActions.hidden = !openBatchAction;
+    outboxSession = { trigger, openBatchAction,
+      frameIds: frames && new Set(frames.map(frame => frame.id)),
+      frameTitles: frames && new Map(frames.map(frame => [frame.id, frame.title])) };
+    developmentOutbox.showModal();
+    void refreshDevelopmentOutbox(outboxSession);
+  }
 
+  function mount() {
+    ui['open-development-outbox'].addEventListener('click', () => open());
     ui['close-development-outbox'].addEventListener('click', () => developmentOutbox.close());
+
+    for (const button of batchActions.querySelectorAll('button[data-batch-action]')) {
+      button.addEventListener('click', () => {
+        const openBatchAction = outboxSession?.openBatchAction;
+        if (!openBatchAction) return;
+        developmentOutbox.close();
+        openBatchAction(button.dataset.batchAction);
+      });
+    }
 
     developmentOutbox.addEventListener('close', () => {
       clearTimeout(outboxRefresh);
+      const trigger = outboxSession?.trigger;
       outboxSession = undefined;
-      const outboxTrigger = ui['open-development-outbox'];
-      (outboxTrigger.checkVisibility() ? outboxTrigger : ui['project-menu-toggle']).focus({ preventScroll: true });
+      if (document.querySelector('dialog[open]')) return;
+      (trigger?.checkVisibility() ? trigger : ui['project-menu-toggle']).focus({ preventScroll: true });
     });
   }
 
-  return { mount, screenChangeDescription };
+  return { mount, open, screenChangeDescription };
 }

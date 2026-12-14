@@ -131,6 +131,23 @@ export function createCreation({
 
   let pendingScreenChange;
 
+  function updateScreenChangePolicy() {
+    const options = pendingScreenChange?.preview.policyOptions;
+    const selected = options?.find(policy => policy.id === ui['screen-change-policy'].value);
+    const disabled = Boolean(options && !selected);
+    ui['confirm-screen-change'].disabled = ui['apply-and-open-development'].disabled = disabled;
+    const source = selected?.id === 'workspace:approved' ? work(pendingScreenChange.payload.frameId).draft?.source
+      : workspaceState.policies.get(selected?.id)?.markdown;
+    ui['screen-change-policy-review'].hidden = !source;
+    ui['screen-change-policy-source'].textContent = source ?? '';
+    const { frameId, designRevision } = pendingScreenChange?.payload ?? {};
+    const draftAction = ui['screen-change-policy-draft'];
+    draftAction.hidden = !(frameId && designRevision);
+    draftAction.textContent = policyCommands.savedAuthoringDraft(frameId) ? '저장된 정책 초안 열기'
+      : frameId && policyCommands.approved(frameId) ? '이 시안으로 정책 수정 초안 만들기' : '이 시안으로 정책 초안 만들기';
+    draftAction.disabled = activity.busy;
+  }
+
   function renderChangeScope(container, change) {
     const summary = document.createElement('p');
     summary.className = 'screen-change-summary';
@@ -199,8 +216,21 @@ export function createCreation({
     container.append(findings);
   }
 
-  function renderScreenChangeReview({ title, change }, keepInstruction = false) {
-    ui['screen-change-title'].textContent = changeActions[change.action] + ' 전 정책 검토';
+  function renderScreenChangeReview({ title, change, policyOptions }, keepInstruction = false) {
+    const select = ui['screen-change-policy'];
+    const previous = keepInstruction ? select.value : '';
+    const linked = policyOptions?.filter(policy => policy.linked);
+    ui['screen-change-policy-field'].hidden = !policyOptions;
+    ui['screen-change-policy-hint'].textContent = policyOptions?.length
+      ? '선택한 정책을 이 시안에 연결하고 확정합니다.'
+      : '정책 탭에서 정책을 작성하고 승인하면 이 시안을 확정할 수 있습니다.';
+    select.hidden = !policyOptions?.length;
+    select.replaceChildren(new Option('정책을 선택하세요', ''), ...(policyOptions ?? []).map(policy =>
+      new Option(policy.title + (policy.linked ? ' · 연결됨' : ''), policy.id)));
+    ui['screen-change-policy-review'].open = false;
+    select.value = policyOptions?.some(policy => policy.id === previous) ? previous : linked?.length === 1 ? linked[0].id : '';
+    updateScreenChangePolicy();
+    ui['screen-change-title'].textContent = policyOptions ? '시안 확정' : changeActions[change.action] + ' 전 정책 검토';
     ui['screen-change-name'].textContent = title;
     ui['screen-change-description'].textContent = outboxCommands.screenChangeDescription(change);
     ui['screen-change-error'].hidden = true;
@@ -209,7 +239,7 @@ export function createCreation({
     if (!keepInstruction) ui['screen-change-instruction'].value = '';
     ui['apply-and-open-development'].hidden = !elementEdit;
     const confirm = ui['confirm-screen-change'];
-    confirm.textContent = '범위 확인 후 ' + changeActions[change.action];
+    confirm.textContent = policyOptions ? '정책 연결하고 시안 확정' : '범위 확인 후 ' + changeActions[change.action];
     confirm.classList.toggle('screen-delete-button', change.action === 'delete');
     confirm.classList.toggle('primary', change.action !== 'delete' && !elementEdit);
     confirm.classList.toggle('secondary', change.action === 'delete' || elementEdit);
@@ -237,12 +267,16 @@ export function createCreation({
         sourceError.textContent = error.message;
         sourceError.hidden = false;
       }
-    });
+    }).then(updateScreenChangePolicy);
   }
 
-  async function confirmScreenChange(review, instruction) {
+  async function confirmScreenChange(review, instruction, policyId) {
     const { path, payload } = review;
-    const submit = ({ revision, preview }) => request(path, { ...payload, revision, reviewVersion: preview.version, instruction });
+    const submit = ({ revision, preview }) => {
+      const policy = preview.policyOptions?.find(option => option.id === policyId);
+      return request(path, { ...payload, revision, reviewVersion: preview.version, instruction,
+        ...(policy && { policyId: policy.id, policyDigest: policy.digest }) });
+    };
     try { return await submit(review); }
     catch (error) {
       if (error.code !== 'workspace_session_changed') throw error;
@@ -377,19 +411,47 @@ export function createCreation({
     screenChangeDialog.addEventListener('cancel', event => { if (activity.busy) event.preventDefault(); });
 
     screenChangeDialog.addEventListener('close', () => { pendingScreenChange = undefined; });
+    ui['screen-change-policy'].addEventListener('change', updateScreenChangePolicy);
+    ui['screen-change-open-policy'].addEventListener('click', () => {
+      if (activity.busy || !pendingScreenChange) return;
+      const { frameId, designRevision } = pendingScreenChange.payload;
+      const record = work(frameId);
+      const area = [record.screenEdit, ...(record.screenEditArchive ?? [])].find(edit => edit?.designRevision === designRevision);
+      const request = area?.history.findLast(message => message.policyRequest)?.policyRequest;
+      screenChangeDialog.close();
+      if (request) policyCommands.openRequestedPolicy(request);
+      else policyCommands.openPolicyAction();
+    });
+
+    ui['screen-change-policy-draft'].addEventListener('click', () => {
+      if (activity.busy || !pendingScreenChange) return;
+      const { frameId, designRevision, policyRequestId } = pendingScreenChange.payload;
+      if (!frameId || !designRevision) return;
+      const saved = policyCommands.savedAuthoringDraft(frameId);
+      // Closing only cancels this review; the persisted HTML preview stays reachable from the canvas.
+      screenChangeDialog.close();
+      policyCommands.startPolicyAuthoring({ frameId, designRevision, policyRequestId, generate: !saved, revise: policyCommands.approved(frameId) });
+    });
 
     ui['screen-change-form'].addEventListener('submit', event => {
       event.preventDefault();
       if (!pendingScreenChange) return;
       const review = pendingScreenChange;
+      const select = ui['screen-change-policy'];
+      const policyId = select.value;
+      if (activity.busy || (review.preview.policyOptions && !policyId)) return;
       const openOutbox = event.submitter === ui['apply-and-open-development'];
       const instruction = ui['screen-change-instruction-field'].hidden ? undefined : ui['screen-change-instruction'].value.trim();
+      select.disabled = ui['screen-change-open-policy'].disabled = true;
       withCreationFeedback(async () => {
-        const result = await confirmScreenChange(review, instruction);
+        const result = await confirmScreenChange(review, instruction, policyId);
         screenChangeDialog.close();
         await review.afterSave(result);
         if (openOutbox) location.assign(projectUrl('/work#requests'));
-      }, ui['screen-change-error'], event.submitter ?? ui['confirm-screen-change'], ui['cancel-screen-change']);
+      }, ui['screen-change-error'], event.submitter ?? ui['confirm-screen-change'], ui['cancel-screen-change']).then(() => {
+        select.disabled = ui['screen-change-open-policy'].disabled = false;
+        updateScreenChangePolicy();
+      });
     });
 
     ui['delete-screen'].addEventListener('click', () => {

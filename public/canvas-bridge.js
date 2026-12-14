@@ -63,6 +63,11 @@
     if (saved && typeof saved === 'object' && !Array.isArray(saved)) positions = saved;
   } catch { /* use the original grid */ }
   for (const [id, node] of nodes) {
+    const screen = frames.get(id);
+    if (screen?.html && screen.sources?.length) {
+      const paths = [...node.querySelectorAll('.artboard-text > span')].find(row => row.textContent.startsWith('출처 '));
+      if (paths) paths.hidden = true;
+    }
     const position = positions[id];
     if (Number.isFinite(position?.x) && Number.isFinite(position?.y)) {
       pairFor(node).style.translate = position.x + 'px ' + position.y + 'px';
@@ -275,6 +280,19 @@
   let draftTags = {};
   let workTarget;
   let references = new Set();
+  let batch = new Set();
+  let marqueeMode = false;
+  let marquee;
+  let marqueeClick;
+  const selectionSurface = document.createElement('div');
+  selectionSurface.className = 'canvas-batch-surface';
+  selectionSurface.hidden = true;
+  selectionSurface.setAttribute('aria-hidden', 'true');
+  const selectionBox = document.createElement('div');
+  selectionBox.className = 'canvas-marquee';
+  selectionBox.hidden = true;
+  selectionBox.setAttribute('aria-hidden', 'true');
+  viewport.append(selectionSurface, selectionBox);
   let firstVisible = false;
   const unloaded = new Set([...nodes.values()].filter(node => imageUrls.get(node.dataset.frameId)));
   let updateImagesPending = false;
@@ -395,6 +413,7 @@
 
   let touchPan;
   viewport.addEventListener('touchstart', event => {
+    if (marqueeMode) return;
     const touch = event.touches[0];
     touchPan = event.touches.length === 1 ? { id: touch.identifier, x: touch.screenX, y: touch.screenY } : undefined;
   }, { passive: true });
@@ -605,6 +624,10 @@
       node.toggleAttribute('data-workspace-selected', id === selected);
       node.toggleAttribute('data-workspace-target', id === workTarget);
       node.toggleAttribute('data-workspace-reference', references.has(id));
+      node.toggleAttribute('data-batch-selected', batch.has(id));
+      const hit = node.querySelector('.frame-hit');
+      if (marqueeMode) hit?.setAttribute('aria-pressed', String(batch.has(id)));
+      else hit?.removeAttribute('aria-pressed');
     }
     const query = search.value.trim().normalize('NFC').toLowerCase();
     let shown = 0;
@@ -616,14 +639,16 @@
         (missing.checked && (frame.policyIds.length || ['정책 연결', '정책 승인', '검수 통과'].includes(draftTags[frame.id]))));
       if (!row.hidden) shown++;
       const active = row.dataset.choiceKey === selected;
-      row.toggleAttribute('data-workspace-current', active);
-      row.querySelector('button')?.setAttribute('aria-pressed', String(active));
+      row.toggleAttribute('data-workspace-current', !marqueeMode && active);
+      row.toggleAttribute('data-batch-selected', batch.has(row.dataset.choiceKey));
+      row.querySelector('button')?.setAttribute('aria-pressed', String(marqueeMode ? batch.has(row.dataset.choiceKey) : active));
     }
     results.textContent = shown ? shown + '개 화면' : '조건에 맞는 화면이 없습니다.';
   }
 
-  function select(id, fit = false) {
+  function select(id, fit = false, keepBatch = false) {
     if (!frames.has(id)) return;
+    if (!keepBatch && (batch.size || marqueeMode)) changeBatch(new Set(), false);
     if ((preview?.editing || preview?.designView || preview?.pmMode || preview?.htmlMode) && preview.frameId !== id) closePreview({ switchingScreen: true });
     if (id !== selected && layout.hasAttribute('data-screens-open')) setNavigation(false);
     selected = id;
@@ -637,6 +662,7 @@
   function endPreview() {
     if (!preview) return;
     if (preview.areaPoint) notify('board:area-closed', { frameId: preview.frameId });
+    if (preview.htmlMode === 'inspect') notify('board:area-mode', { frameId: preview.frameId, active: false });
     preview.frame.remove();
     if (preview.image) preview.image.hidden = false;
     preview.hit.hidden = false;
@@ -656,6 +682,10 @@
   }
 
   function closePreviewFromControl() {
+    if (preview?.liveEditing) {
+      notify('board:edit-close-requested', { frameId: preview.frameId, designRevision: preview.designRevision });
+      return;
+    }
     const returnToInspect = preview?.returnToInspect;
     const returnToHtml = preview?.returnToHtml;
     const frameId = preview?.frameId;
@@ -663,6 +693,29 @@
     if (frameId !== selected) return;
     if (returnToHtml) openHtmlScreen(frameId, returnToHtml === 'inspect');
     else if (returnToInspect) openPmPilot(frameId, 'inspect');
+  }
+
+  const pausedAreas = new Map();
+
+  function updatePausedArea(frameId, draft) {
+    if (draft) pausedAreas.set(frameId, draft);
+    else pausedAreas.delete(frameId);
+    if (preview?.frameId === frameId) syncPausedArea(preview);
+  }
+
+  function syncPausedArea(current) {
+    if (!current.loaded || !current.htmlMode || current.editing) return;
+    const draft = pausedAreas.get(current.frameId);
+    const restoreView = Boolean(draft && current.restoredDraft !== draft.component);
+    if (restoreView) current.restoredDraft = draft.component;
+    current.frame.contentWindow.postMessage({ type: 'policy-canvas:area-draft', draft, restoreView }, '*');
+    renderPausedArea(current, draft);
+  }
+
+  function renderPausedArea(current, draft) {
+    current.status.textContent = current.htmlMode === 'inspect' ? '수정할 요소를 클릭하세요.'
+      : draft?.patch ? '시안 미리보기 · 적용 전' : '등록된 HTML 화면';
+    current.draftConversation.hidden = current.htmlMode !== 'view' || !draft?.conversation;
   }
 
   function mountPreview(frameId, src, title, closeLabel, initialStatus) {
@@ -677,7 +730,13 @@
     const close = makeButton(closeLabel, closePreviewFromControl);
     const status = document.createElement('span');
     status.textContent = initialStatus;
-    controls.append(status, close);
+    const draftConversation = makeButton('시안 대화 이어가기', () => {
+      if (preview?.frame !== frame) return;
+      const designRevision = preview.designView ? preview.designConversation : pausedAreas.get(frameId)?.conversation;
+      if (designRevision) notify('board:open-draft-conversation', { frameId, designRevision });
+    });
+    draftConversation.hidden = true;
+    controls.append(status, close, draftConversation);
     frame.className = 'inline-frame';
     const screen = frames.get(frameId);
     frame.title = screen.title + ' · ' + title;
@@ -691,7 +750,7 @@
     hit.hidden = true;
     node.dataset.live = 'true';
     media.append(frame);
-    preview = { frameId, frame, node, image, hit, controls, status };
+    preview = { frameId, frame, node, image, hit, controls, status, draftConversation };
     frame.addEventListener('load', () => {
       if (preview?.frame !== frame) return;
       preview.loaded = true;
@@ -700,9 +759,14 @@
         notify('board:visible', { id: frameId });
         updateImages();
       }
+      syncPausedArea(preview);
+      if (preview.editOpen) {
+        frame.contentWindow.postMessage(preview.editOpen, '*');
+        preview.editOpen = undefined;
+      }
       selectImportedArea();
     });
-    select(frameId);
+    select(frameId, false, true);
     focus(frameId, true);
     return preview;
   }
@@ -714,8 +778,21 @@
     result.token = run.token;
   }
 
-  function startEdit(frameId, designRevision, preselected) {
+  function startEdit({ frameId, designRevision, preselected, selector, resume }) {
     if (!nodes.has(frameId) || !/^[a-f0-9]{64}$/.test(designRevision)) return;
+    if (resume && (preview?.frameId !== frameId || !preview.htmlMode)) openHtmlScreen(frameId, false);
+    if (selector && preview?.frameId === frameId && preview.htmlMode) {
+      preview.editing = preview.liveEditing = true;
+      preview.frame.setAttribute('data-area-editing', '');
+      preview.draftConversation.hidden = true;
+      preview.designRevision = designRevision;
+      preview.status.textContent = '선택한 영역을 준비하는 중…';
+      preview.controls.querySelector('button').textContent = '수정 닫기';
+      const open = { type: 'policy-canvas:live-edit-open', selector, component: preselected, resume };
+      if (preview.loaded) preview.frame.contentWindow.postMessage(open, '*');
+      else preview.editOpen = open;
+      return;
+    }
     const query = new URLSearchParams({ edit: frameId, design: designRevision });
     if (preselected) query.set('selected', preselected);
     const returnToInspect = preview?.pmMode === 'inspect' || preview?.returnToInspect;
@@ -732,12 +809,23 @@
   function openHtmlScreen(frameId, inspect) {
     if (frameId !== selected || !nodes.has(frameId) || !frames.get(frameId)?.html) return;
     const mode = inspect ? 'inspect' : 'view';
-    if (preview?.frameId === frameId && preview.htmlMode === mode) return;
+    if (preview?.frameId === frameId && preview.htmlMode) {
+      if (preview.htmlMode !== mode && !preview.editing) {
+        preview.htmlMode = mode;
+        preview.frame.toggleAttribute('data-area-inspect', inspect);
+        notify('board:area-mode', { frameId, active: inspect });
+        preview.frame.contentWindow.postMessage({ type: 'policy-canvas:inspect-mode', active: inspect }, '*');
+        syncPausedArea(preview);
+      }
+      return;
+    }
     const query = new URLSearchParams({ html: frameId });
     if (inspect) query.set('inspect', '1');
     const result = mountPreview(frameId, projectPath + '/frame?' + query, 'HTML 화면', 'HTML 닫기',
       inspect ? '수정할 요소를 선택하세요.' : '등록된 HTML 화면');
     result.htmlMode = mode;
+    result.frame.toggleAttribute('data-area-inspect', inspect);
+    notify('board:area-mode', { frameId, active: inspect });
   }
 
   function selectImportedArea() {
@@ -746,12 +834,16 @@
     preview.reviewImport = undefined;
   }
 
-  function showDesign(frameId, designRevision) {
+  function showDesign(frameId, designRevision, conversation) {
     if (!nodes.has(frameId) || !/^[a-f0-9]{64}$/.test(designRevision)) return;
     const query = new URLSearchParams({ edit: frameId, design: designRevision, view: 'design' });
     const result = mountPreview(frameId, projectPath + '/frame?' + query,
       '편집 시안', '시안 닫기', '편집 시안을 불러오는 중입니다.');
     result.designView = true;
+    if (conversation === designRevision) {
+      result.designConversation = conversation;
+      result.draftConversation.hidden = false;
+    }
     notify('board:design', { frameId, designRevision });
   }
 
@@ -809,6 +901,7 @@
       }),
     }));
     notify('board:ready', { frames: frameList, selected, zoom: zoom.value, compact: compact.matches });
+    notify('board:batch', { ids: [...batch], mode: marqueeMode });
   }
 
   function refreshTags() {
@@ -817,6 +910,119 @@
       if (label) label.dataset.policyState = statusFor(frames.get(id));
     }
   }
+
+  function changeBatch(ids, mode = marqueeMode) {
+    batch = ids;
+    marqueeMode = mode;
+    viewport.toggleAttribute('data-marquee-mode', mode);
+    selectionSurface.hidden = !mode;
+    refreshSelection();
+    notify('board:batch', { ids: [...batch], mode });
+  }
+
+  function toggleBatch(id) {
+    if (!frames.has(id)) return;
+    const next = new Set(batch);
+    if (!next.delete(id)) next.add(id);
+    changeBatch(next);
+  }
+
+  function marqueePoint(event) {
+    const bounds = viewport.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(viewport.clientWidth, event.clientX - bounds.left)),
+      y: Math.max(0, Math.min(viewport.clientHeight, event.clientY - bounds.top)),
+    };
+  }
+
+  function marqueeBounds(from, to) {
+    return { left: Math.min(from.x, to.x), top: Math.min(from.y, to.y),
+      right: Math.max(from.x, to.x), bottom: Math.max(from.y, to.y) };
+  }
+
+  function marqueeHits(area) {
+    const view = viewport.getBoundingClientRect();
+    return [...nodes].filter(([, node]) => {
+      const bounds = node.getBoundingClientRect();
+      return bounds.width && bounds.height && node.getClientRects().length &&
+        bounds.right > view.left + area.left && bounds.left < view.left + area.right &&
+        bounds.bottom > view.top + area.top && bounds.top < view.top + area.bottom;
+    }).map(([id]) => id);
+  }
+
+  function cancelMarquee() {
+    const pointer = marquee?.pointer;
+    marquee = undefined;
+    selectionBox.hidden = true;
+    viewport.removeAttribute('data-marquee-dragging');
+    for (const node of nodes.values()) node.removeAttribute('data-batch-preview');
+    if (pointer !== undefined && viewport.hasPointerCapture(pointer)) viewport.releasePointerCapture(pointer);
+  }
+
+  function resetBatch() {
+    cancelMarquee();
+    if (batch.size || marqueeMode) changeBatch(new Set(), false);
+  }
+
+  viewport.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey) return;
+    const blank = !event.target.closest('.canvas-artboard, .canvas-file, .canvas-arrange-label, button, a, input');
+    if (!marqueeMode && (event.pointerType !== 'mouse' || (!event.shiftKey && !blank))) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    focusRequest++;
+    viewport.focus({ preventScroll: true });
+    marquee = { pointer: event.pointerId, start: marqueePoint(event), add: event.shiftKey, moved: false };
+    viewport.setPointerCapture(event.pointerId);
+  }, true);
+
+  viewport.addEventListener('pointermove', event => {
+    if (marquee?.pointer !== event.pointerId) return;
+    event.stopImmediatePropagation();
+    const point = marqueePoint(event);
+    if (!marquee.moved && Math.hypot(point.x - marquee.start.x, point.y - marquee.start.y) < 6) return;
+    marquee.moved = true;
+    const box = marqueeBounds(marquee.start, point);
+    selectionBox.hidden = false;
+    viewport.setAttribute('data-marquee-dragging', '');
+    Object.assign(selectionBox.style, { left: box.left + 'px', top: box.top + 'px',
+      width: (box.right - box.left) + 'px', height: (box.bottom - box.top) + 'px' });
+    const candidates = new Set(marqueeHits(box));
+    for (const [id, node] of nodes) node.toggleAttribute('data-batch-preview', candidates.has(id) || (marquee.add && batch.has(id)));
+  }, true);
+
+  viewport.addEventListener('pointerup', event => {
+    if (marquee?.pointer !== event.pointerId) return;
+    event.stopImmediatePropagation();
+    const { start, add, moved } = marquee;
+    cancelMarquee();
+    marqueeClick = event.pointerId;
+    setTimeout(() => { if (marqueeClick === event.pointerId) marqueeClick = undefined; }, 0);
+    if (moved) {
+      const hits = marqueeHits(marqueeBounds(start, marqueePoint(event)));
+      changeBatch(new Set(add ? [...batch, ...hits] : hits));
+    } else if (marqueeMode || add) {
+      const view = viewport.getBoundingClientRect();
+      const point = marqueePoint(event);
+      const id = [...nodes].reverse().find(([, node]) => {
+        const rect = node.getBoundingClientRect();
+        const x = view.left + point.x;
+        const y = view.top + point.y;
+        return x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
+      })?.[0];
+      if (id) toggleBatch(id);
+      else if (!add && batch.size) changeBatch(new Set());
+    } else if (batch.size) changeBatch(new Set());
+  }, true);
+
+  for (const name of ['pointercancel', 'lostpointercapture']) viewport.addEventListener(name, event => {
+    if (marquee?.pointer === event.pointerId) cancelMarquee();
+  }, true);
+  viewport.addEventListener('click', event => {
+    if (!event.detail || (marqueeClick === undefined && !marqueeMode)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
 
   let drag;
   let suppressClick = false;
@@ -876,6 +1082,7 @@
     if (!id) return;
     event.stopPropagation();
     if (suppressClick) return;
+    if (marqueeMode || event.shiftKey) return toggleBatch(id);
     select(id, compact.matches);
     if (!preview && frames.get(id)?.html) openHtmlScreen(id, false);
   }, true);
@@ -883,6 +1090,7 @@
     const entry = event.target.closest('[data-choice-key]');
     if (!entry) return;
     event.stopPropagation();
+    if (marqueeMode || event.shiftKey) return toggleBatch(entry.dataset.choiceKey);
     setNavigation(false, true);
     select(entry.dataset.choiceKey, true);
   }, true);
@@ -890,9 +1098,13 @@
     if (layout.hasAttribute('data-screens-open') && !navigationPane.contains(event.target)) setNavigation(false);
   });
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !event.isComposing && layout.hasAttribute('data-screens-open')) {
+    if (event.key !== 'Escape' || event.isComposing) return;
+    if (layout.hasAttribute('data-screens-open')) {
       event.preventDefault();
       setNavigation(false, true);
+    } else if (batch.size || marqueeMode || marquee) {
+      event.preventDefault();
+      resetBatch();
     }
   });
 
@@ -937,11 +1149,11 @@
       if (event.data?.type === 'policy-canvas:area') {
         if (preview.pmMode !== 'inspect' && !preview.htmlMode && !preview.editing &&
             !(preview.designView && frames.get(preview.frameId)?.html)) return;
-        const { anchor, section, label, point, htmlContext, reviewImportId } = event.data;
+        const { anchor, section, label, point, htmlContext, reviewImportId, view } = event.data;
         preview.areaPoint = [point?.x, point?.y].every(value => Number.isFinite(value) && value >= 0 && value <= 1)
           ? point : { x: .5, y: .5 };
-        notify('board:area', { frameId: preview.frameId, anchor, section, label, htmlContext, reviewImportId,
-          inspectHtml: preview.htmlMode === 'inspect' || (preview.editing && Boolean(frames.get(preview.frameId)?.html)),
+        notify('board:area', { frameId: preview.frameId, anchor, section, label, htmlContext, reviewImportId, view,
+          inspectHtml: preview.editing && Boolean(frames.get(preview.frameId)?.html),
           point: areaPosition() });
       } else if (preview.htmlMode === 'inspect' && event.data?.type === 'policy-canvas:review-import-miss') {
         notify('board:review-import-miss', { frameId: preview.frameId, reviewImportId: event.data.reviewImportId });
@@ -969,18 +1181,27 @@
         preview.status.textContent = '수정할 컴포넌트를 선택하세요.';
       } else if (preview.editing && event.data?.type === 'policy-canvas:edit-selected') {
         preview.status.textContent = '수정할 영역 선택됨';
-        notify('board:edit-selected', { frameId: preview.frameId, designRevision: preview.designRevision, component: event.data.component });
+        if (preview.liveEditing) pausedAreas.delete(preview.frameId);
+        notify('board:edit-selected', { frameId: preview.frameId, designRevision: preview.designRevision, component: event.data.component,
+          verifiesPreview: Boolean(preview.liveEditing), area: event.data.area });
       } else if (preview.editing && event.data?.type === 'policy-canvas:edit-resize') {
         notify('board:edit-resize', { designRevision: preview.designRevision, width: event.data.width, height: event.data.height });
       } else if (preview.editing && event.data?.type === 'policy-canvas:edit-move') {
         notify('board:edit-move', { designRevision: preview.designRevision, translate: event.data.translate });
       } else if (preview.editing && event.data?.type === 'policy-canvas:edit-order') {
         notify('board:edit-order', { designRevision: preview.designRevision, component: event.data.component, childOrder: event.data.childOrder });
+      } else if (preview.htmlMode === 'view' && !preview.editing && event.data?.type === 'policy-canvas:area-draft-visible') {
+        if (pausedAreas.get(preview.frameId)?.patch) {
+          preview.status.textContent = event.data.visible ? '시안 미리보기 · 적용 전' : '시안 영역이 현재 화면에 숨겨져 있습니다.';
+        }
+      } else if (preview.liveEditing && event.data?.type === 'policy-canvas:preview-result') {
+        notify('board:preview-result', { designRevision: preview.designRevision, component: event.data.component,
+          check: event.data.check, changed: event.data.changed === true, changedSinceRequest: event.data.changedSinceRequest });
       } else if (preview.editing && event.data?.type === 'policy-canvas:edit-metrics') {
         notify('board:edit-metrics', { designRevision: preview.designRevision, component: event.data.component, metrics: event.data.metrics });
       } else if (preview.editing && event.data?.type === 'policy-canvas:edit-unavailable') {
         notify('board:edit-unavailable', { frameId: preview.frameId, designRevision: preview.designRevision });
-        closePreviewFromControl();
+        if (!preview.liveEditing) closePreviewFromControl();
       } else if (!preview.editing && event.data?.type === 'policy-canvas:pass' && event.data.token === preview.token) {
         preview.status.textContent = '질문과 최종 답변이 같은 대화에 표시됐습니다.';
         notify('board:pass', { token: preview.token });
@@ -1000,16 +1221,21 @@
         break;
       }
       case 'workspace:focus': focus(selected, true); break;
-      case 'workspace:show-screen': select(action.id, true); break;
+      case 'workspace:show-screen': select(action.id, true, action.keepBatch === true); break;
       case 'workspace:all': overviewMode(); break;
       case 'workspace:auto-arrange': autoArrange(); break;
+      case 'workspace:batch-mode':
+        cancelMarquee();
+        changeBatch(batch, action.enabled === true);
+        break;
+      case 'workspace:batch-clear': resetBatch(); break;
       case 'workspace:zoom': byId(action.increment > 0 ? 'canvas-zoom-in' : 'canvas-zoom-out')?.click(); break;
       case 'workspace:screens': setNavigation(!layout.hasAttribute('data-screens-open')); break;
       case 'workspace:example': startOriginal(action.id, action.scenario); break;
       case 'workspace:example-close':
         if (action.id === activeExample) nodes.get(action.id)?.querySelector('.inline-actions > button:last-child')?.click();
         break;
-      case 'workspace:design-open': showDesign(action.id, action.designRevision); break;
+      case 'workspace:design-open': showDesign(action.id, action.designRevision, action.conversation); break;
       case 'workspace:design-close':
         if (preview?.designView && preview.frameId === action.id) closePreview();
         break;
@@ -1031,7 +1257,13 @@
         }
         break;
       case 'workspace:run': startReview(action.run, action.sample); break;
-      case 'workspace:edit-open': startEdit(action.frameId, action.designRevision, action.preselected); break;
+      case 'workspace:edit-open': startEdit(action); break;
+      case 'workspace:store-area-draft': updatePausedArea(action.frameId, action.draft); break;
+      case 'workspace:area-progress':
+        if (preview?.frameId === action.frameId) {
+          preview.frame.contentWindow.postMessage({ type: 'policy-canvas:area-progress', selector: action.selector, status: action.status }, '*');
+        }
+        break;
       case 'workspace:area-parent':
         preview?.frame.contentWindow?.postMessage({ type: 'policy-canvas:area-parent' }, '*');
         break;
@@ -1039,7 +1271,27 @@
         if (preview) preview.areaPoint = undefined;
         preview?.frame.contentWindow?.postMessage({ type: 'policy-canvas:area-clear' }, '*');
         break;
-      case 'workspace:edit-close': if (preview?.editing) closePreviewFromControl(); break;
+      case 'workspace:edit-close':
+        if (preview?.liveEditing) {
+          preview.frame.contentWindow.postMessage({ type: 'policy-canvas:live-edit-close', draft: action.draft, applied: action.applied }, '*');
+          if (action.draft) {
+            pausedAreas.set(preview.frameId, action.draft);
+            preview.restoredDraft = action.draft.component;
+          }
+          preview.editing = preview.liveEditing = false;
+          preview.frame.removeAttribute('data-area-editing');
+          preview.designRevision = undefined;
+          preview.htmlMode = 'view';
+          preview.frame.removeAttribute('data-area-inspect');
+          notify('board:area-mode', { frameId: preview.frameId, active: false });
+          renderPausedArea(preview, action.draft);
+          preview.controls.querySelector('button').textContent = 'HTML 닫기';
+          if (preview.areaPoint) {
+            preview.areaPoint = undefined;
+            notify('board:area-closed', { frameId: preview.frameId });
+          }
+        } else if (preview?.editing) closePreviewFromControl();
+        break;
       case 'workspace:edit-spacing':
         if (preview?.editing && preview.frameId === action.frameId && preview.designRevision === action.designRevision) {
           preview.frame.contentWindow?.postMessage({ type: 'policy-canvas:edit-spacing', spacing: action.spacing }, '*');
@@ -1047,8 +1299,8 @@
         break;
       case 'workspace:edit-patch':
         if (preview?.editing && preview.frameId === action.frameId && preview.designRevision === action.designRevision) {
-          preview.frame.contentWindow?.postMessage({ type: 'policy-canvas:edit-patch', patch: action.patch, resizable: action.resizable,
-            reorderable: action.reorderable }, '*');
+          preview.frame.contentWindow?.postMessage({ type: 'policy-canvas:edit-patch', patch: action.patch, applied: action.applied, resizable: action.resizable,
+            reorderable: action.reorderable, verify: action.verify, comparePrevious: action.comparePrevious }, '*');
         }
         break;
       case 'workspace:state': draftTags = action.tags; refreshTags(); refreshSelection(); break;

@@ -82,6 +82,23 @@ export function createReview({
     if (read && inspectionFor(frameId) === read) showDocument(read);
   }
 
+  function openDraftDocument(frameId = policyTarget(), trigger = ui['read-draft']) {
+    return inspectDraft(frameId, false, trigger);
+  }
+
+  // Opens the saved draft's Gherkin for reading only; approval stays an explicit user action.
+  function openSavedDraftReview(frameId) {
+    const { draft } = work(frameId);
+    if (!draft || activity.busy || dialogueTarget() !== frameId) return false;
+    policyState.savedDraft = { frameId, digest: draft.digest };
+    policyState.editingFrame = undefined;
+    policyState.reviewMode = 'source';
+    ui['ai-draft-body'].scrollTop = 0;
+    setDraftReview(true);
+    void inspectDraft(frameId, true);
+    return true;
+  }
+
   function approveDraft(frameId) {
     const digest = work(frameId).draft?.digest;
     const viewed = inspectionFor(frameId);
@@ -125,7 +142,7 @@ export function createReview({
       ui['open-ai-draft'].focus({ preventScroll: true });
     });
 
-    ui['read-draft'].addEventListener('click', event => void inspectDraft(policyTarget(), false, event.currentTarget));
+    ui['read-draft'].addEventListener('click', event => void openDraftDocument(policyTarget(), event.currentTarget));
 
     ui['open-draft-policy-document'].addEventListener('click', event => {
       openPolicyDocument(work().draft?.title, policyCommands.viewableDraftSource(), event.currentTarget);
@@ -183,8 +200,10 @@ export function createReview({
     changedReviewLink,
     inspectionFor,
     mount,
+    openDraftDocument,
     openLinkedReview,
     openPolicyDocument,
+    openSavedDraftReview,
     setInlinePolicy,
   };
 }

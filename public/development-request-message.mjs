@@ -5,10 +5,24 @@ const skillGuidance = '구현 전에 policy-canvas 스킬의 Receive a developme
   '정책의 의미를 바꿔야 하면 다시 검토를 요청하세요. 반려되었거나 이전 버전인 요청에서는 구현을 시작하지 마세요.';
 
 export function developmentBriefText(brief) {
-  const { change, gherkin } = brief;
+  const { batch, change, gherkin } = brief;
+  if (batch) {
+    const byScreen = new Map(batch.scope.map(item => [item.screen.id, item]));
+    const tasks = batch.tasks.map(({ frameId, instruction, contribution }) => {
+      const { screen, build } = byScreen.get(frameId);
+      return '• ' + screen.title + ' (' + screen.id + ', ' + build.commit.slice(0, 12) + ') · ' +
+        [contribution, instruction].filter(Boolean).join(' · ');
+    });
+    return [
+      ...(batch.story ? ['사용자 스토리', batch.story.actor, '목표 · ' + batch.story.goal,
+        '사용자 가치 · ' + batch.story.value, ''] : []),
+      '화면별 개발 범위', ...tasks, '', '승인된 공통 정책과 화면별 검증 기준', gherkin,
+    ].join('\n');
+  }
   if (!change) return gherkin;
   return [change.description, '',
     ...(change.instruction ? ['작업지시', change.instruction, ''] : []),
+    ...(change.policy ? ['시안 연결 정책', change.policy.title + ' · ' + change.policy.digest, ''] : []),
     ...(change.elementEdit ? ['선택 요소 변경 전후', JSON.stringify(change.elementEdit, null, 2), ''] : []),
     '개발 작업 범위', ...change.scope.map(item => '• ' + item), '',
     '검토한 정책 ' + change.inspected + '개',

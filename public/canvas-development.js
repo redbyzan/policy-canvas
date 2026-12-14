@@ -97,6 +97,8 @@ export function createDelivery({ policyCommands, reviewCommands, shellCommands, 
       file ? '현재 승인 정책의 개발 요청 JSON' : '현재 승인본 · 수신함 접수 후 요청 상세에서 추적';
     ui['development-request-actions'].hidden = false;
     ui['development-request-policy-link'].hidden = session.approved;
+    ui['development-request-policy-link'].textContent = session.openPolicy && !work(session.frameId).draft
+      ? '정책 작성하기' : '정책 검토 열기';
     ui['development-request-policy-link'].href = session.reviewLink ?? workflowCommands.workflowDraftLink(session.frameId);
     ui['development-request-send'].hidden = !ready || github || file || Boolean(receipt);
     ui['development-request-github'].hidden = !ready || !github;
@@ -145,12 +147,12 @@ export function createDelivery({ policyCommands, reviewCommands, shellCommands, 
     } catch { /* The policy panel can resolve the latest version on navigation. */ }
   }
 
-  async function openDevelopmentRequest(frameId, trigger) {
+  async function openDevelopmentRequest(frameId, trigger, { openPolicy } = {}) {
     const frame = navigationState.frames.get(frameId);
     if (!frame) return;
     const digest = work(frameId).draft?.digest;
     const session = developmentRequestSession = {
-      frameId, frame, digest, trigger, approved: Boolean(policyCommands.approved(frameId)),
+      frameId, frame, digest, trigger, openPolicy, approved: Boolean(policyCommands.approved(frameId)),
       projectName: ui['project-select'].selectedOptions[0]?.textContent ?? workspaceState.project?.name ?? '프로젝트',
       repository: ui['project-repository'].title || null,
     };
@@ -245,6 +247,15 @@ export function createDelivery({ policyCommands, reviewCommands, shellCommands, 
     });
 
     ui['development-request-close'].addEventListener('click', () => developmentDialog.close());
+
+    ui['development-request-policy-link'].addEventListener('click', event => {
+      const session = developmentRequestSession;
+      if (!session?.openPolicy || session.reviewLink || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      session.trigger = undefined;
+      developmentDialog.close();
+      session.openPolicy();
+    });
 
     developmentDialog.addEventListener('cancel', event => {
       if (developmentRequestSession?.sending) event.preventDefault();
@@ -527,5 +538,6 @@ export function createDelivery({ policyCommands, reviewCommands, shellCommands, 
     mount,
     openDevelopmentApproval,
     openDevelopmentInbox,
+    openDevelopmentRequest,
   };
 }

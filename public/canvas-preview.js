@@ -1,5 +1,5 @@
 import { boardAction, formatReviewTime, notice, projectUrl, request, ui, work } from './canvas-context.js';
-import { activity, navigationState, previewState, workspaceState } from './canvas-state.js';
+import { activity, editState, navigationState, previewState, workspaceState } from './canvas-state.js';
 import { designBaselineValue, designPropertyLabel } from './composer-edit.mjs';
 import { reviewPrototypeUrl } from './review-prototype.mjs';
 
@@ -77,6 +77,8 @@ export function createPreview({
     const designValue = design?.preview ?? design?.applied;
     const hasDesign = Boolean(designValue);
     const designOpen = hasDesign && previewState.activeDesign === designEditor.designRevision;
+    const paused = editState.pausedScreenEdits.get(navigationState.selected);
+    const showingPausedDraft = Boolean(paused?.draft.patch && paused.editing.editor.designRevision === designEditor?.designRevision);
     const registered = reviewPrototypeFor(navigationState.selected);
     const workflow = workflowCommands.workflowForScreen(navigationState.selected);
     const hasWorkflow = workflowCommands.renderWorkflowPrototypePanel(workflow);
@@ -106,7 +108,7 @@ export function createPreview({
       : designEditor.label + ' · 기준 화면과 편집 시안 비교';
     ui['design-preview-description'].hidden = !hasDesign;
     ui['design-preview-actions'].hidden = !hasDesign;
-    ui['view-design'].hidden = designOpen;
+    ui['view-design'].hidden = designOpen || showingPausedDraft;
     ui['close-design'].hidden = !designOpen;
     ui['view-design'].disabled = activity.busy;
     ui['edit-design-preview'].disabled = activity.busy;
@@ -210,6 +212,12 @@ export function createPreview({
     },
   };
 
+  function openDesignPreview(designRevision) {
+    const id = navigationState.selected;
+    const hasConversation = areaCommands.screenEditConversations(id).some(entry => entry.designRevision === designRevision);
+    boardAction('workspace:design-open', { id, designRevision, conversation: hasConversation ? designRevision : undefined });
+  }
+
   function mount() {
     ui['open-prototype'].addEventListener('click', () => {
       navigationCommands.openTab('prototype');
@@ -248,22 +256,21 @@ export function createPreview({
 
     ui['view-design'].addEventListener('click', () => {
       freeUpCanvas();
-      boardAction('workspace:design-open', { id: navigationState.selected, designRevision: ui['design-preview-area'].value });
+      openDesignPreview(ui['design-preview-area'].value);
     });
 
     ui['design-preview-area'].addEventListener('change', () => {
       previewState.designPreviewRevision = ui['design-preview-area'].value;
       renderPrototype();
-      if (previewState.activeDesign) boardAction('workspace:design-open', { id: navigationState.selected, designRevision: previewState.designPreviewRevision });
+      if (previewState.activeDesign) openDesignPreview(previewState.designPreviewRevision);
     });
 
     ui['close-design'].addEventListener('click', () => boardAction('workspace:design-close', { id: navigationState.selected }));
 
     ui['edit-design-preview'].addEventListener('click', () => {
       const editor = workspaceState.frameEditors.find(item => item.frameId === navigationState.selected && item.designRevision === ui['design-preview-area'].value);
-      if (!editor) return;
+      if (!editor || areaCommands.resumeScreenEdit(editor)) return;
       areaCommands.startScreenEdit(undefined, editor, 'ai', { preselect: true });
-      ui['screen-edit-controls'].open = true;
     });
 
     ui['pm-run'].addEventListener('click', () => launchPm(previewState.pmSession?.mode === 'no-reply' ? 'no-reply' : 'send'));

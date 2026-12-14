@@ -300,8 +300,9 @@ export function createPolicy({
     const id = pageParams.get('policy-request');
     if (!id) return;
     const record = work(frameId);
-    policyState.policyRequest = [record.screenEdit, ...(record.screenEditArchive ?? [])].flatMap(edit => edit?.history ?? [])
-      .map(message => message.policyRequest).find(request => request?.id === id && request.frameId === frameId);
+    const request = [record.screenEdit, ...(record.screenEditArchive ?? [])].flatMap(edit => edit?.history ?? [])
+      .map(message => message.policyRequest).find(request => request?.id === id && (!request.frameId || request.frameId === frameId));
+    policyState.policyRequest = request && { ...request, frameId };
   }
 
   function policyInput(form) {
@@ -401,40 +402,68 @@ export function createPolicy({
 
     ui['write-with-ai'].addEventListener('click', () => {
       const frameId = navigationState.selected;
-      if (!frameId || activity.busy) return;
-      const begin = () => {
-        navigationState.target = frameId;
-        policyState.reviewFrame = undefined;
-        const request = policyState.policyRequest?.frameId === frameId ? policyState.policyRequest : undefined;
-        if (request) conversationState.dialogueArea = request.area && { ...request.area, frameId };
-        navigationCommands.openTab('ai');
-        if (request && !work(frameId).draft && !ui.message.value.trim()) {
-          ui.message.value = request.text;
-          ui.message.dispatchEvent(new Event('input', { bubbles: true }));
-        }
-        ui.message.focus({ preventScroll: true });
-      };
-      // A chat that belongs to another screen or the project must never carry this screen's policy work.
-      if (conversationsCommands.currentConversation(frameId)) return begin();
-      let opened = false;
-      void shellCommands.perform('', async () => {
-        const result = await request('/api/conversations', { frameId });
-        workspaceState.state = result.state;
-        opened = conversationsCommands.activateConversation(result.conversationId, true);
-      }).then(() => {
-        if (opened && dialogueTarget() === frameId && conversationActive()) begin();
-      });
+      if (frameId) startPolicyAuthoring({ frameId, generate: false });
+    });
+  }
+
+  function savedAuthoringDraft(frameId) {
+    return Boolean(frameId && work(frameId).draft && !approved(frameId));
+  }
+
+  function startPolicyAuthoring({ frameId, designRevision, policyRequestId, generate = false, revise = false }) {
+    if (!frameId || activity.busy) return;
+    const sourceRequest = policyState.policyRequest?.frameId === frameId ? policyState.policyRequest : undefined;
+    const record = work(frameId);
+    const expectedDraft = revise ? record.draft?.digest : undefined;
+    const requestedEdit = sourceRequest && [record.screenEdit, ...(record.screenEditArchive ?? [])]
+      .find(edit => edit?.history.some(message => message.policyRequest?.id === sourceRequest.id));
+    if (!designRevision && requestedEdit) policyRequestId = sourceRequest.id;
+    const fromDesign = Boolean(designRevision || policyRequestId);
+    const current = conversationsCommands.currentConversation(frameId);
+    const plain = current && !current.policyAuthoring && current.history.length &&
+      !current.workflowPolicy && !current.screenProposal && !current.screenReceipt && !current.canvasFileId &&
+      !current.prototypeProposal && !current.prototypeReceipt ? current : undefined;
+    const generalAuthoring = !fromDesign && Object.values(workspaceState.state.conversations ?? {})
+      .filter(entry => entry.frameId === frameId && entry.policyAuthoring && !entry.policyAuthoring.snapshotDigest)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+    const existing = fromDesign ? (!generate && plain) : (plain ?? generalAuthoring);
+    let opened = false;
+    void shellCommands.perform('', async () => {
+      const result = await request('/api/conversations', { frameId, policyAuthoring: true,
+        ...(designRevision && { designRevision }), ...(policyRequestId && { policyRequestId }), ...(existing && { conversationId: existing.id }) });
+      workspaceState.state = result.state;
+      opened = conversationsCommands.activateConversation(result.conversationId, true);
+    }).then(() => {
+      if (!opened || activity.busy || dialogueTarget() !== frameId || !conversationActive()) return;
+      if (work(frameId).draft && (!revise || work(frameId).draft.digest !== expectedDraft)) {
+        reviewCommands.openSavedDraftReview(frameId);
+        return;
+      }
+      navigationState.target = frameId;
+      policyState.reviewFrame = undefined;
+      const authoring = conversationsCommands.currentConversation(frameId)?.policyAuthoring;
+      conversationState.dialogueArea = authoring?.selection && { ...authoring.selection, frameId };
+      navigationCommands.openTab('ai');
+      if (sourceRequest && !generate && !work(frameId).draft && !ui.message.value.trim()) {
+        ui.message.value = sourceRequest.text;
+        ui.message.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      if (generate && !authoring?.pending) void composerCommands.proposeFromAuthoring(revise ? 'revise' : 'create');
+      ui.message.focus({ preventScroll: true });
     });
   }
 
   return {
     activePolicy,
+    savedAuthoringDraft,
+    startPolicyAuthoring,
     approved,
     currentDraft,
     declined,
     fillPolicyEditor,
     framePolicies,
     mount,
+    openEditor,
     openPolicyAction,
     openRequestedPolicy,
     policyInput,

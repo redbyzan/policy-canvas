@@ -179,3 +179,17 @@ body.policy-canvas {
   position: absolute; z-index: 2; padding: 4px 10px; border-left: 4px solid var(--pc-accent);
   color: var(--pc-ink); font: 700 22px system-ui; white-space: nowrap; pointer-events: none;
 }
+
+.canvas-batch-surface { position: absolute; inset: 0; z-index: 2; cursor: crosshair; touch-action: none; }
+.canvas-marquee {
+  position: absolute; z-index: 3; box-sizing: border-box; pointer-events: none;
+  border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent);
+}
+.policy-canvas .canvas-viewport:not([data-marquee-dragging]) .canvas-artboard[data-batch-selected] .artboard-preview,
+.policy-canvas .canvas-artboard[data-batch-preview] .artboard-preview {
+  outline: min(10px, calc(3px / var(--camera-zoom, 1))) solid var(--accent-hover);
+  outline-offset: min(7px, calc(3px / var(--camera-zoom, 1)));
+}
+.policy-canvas #canvas-screens [data-batch-selected] .choice-list-button {
+  background: var(--accent-tint); border-color: var(--pc-accent-line);
+}

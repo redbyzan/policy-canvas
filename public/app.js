@@ -18,6 +18,7 @@ import { createBridge } from './canvas-review-import.js';
 import { createAuthoring } from './canvas-screen-authoring.js';
 import { createOutbox } from './canvas-development-outbox.js';
 import { createWeb } from './canvas-web-evidence.js';
+import { createBatchSelection } from './canvas-batch-selection.js';
 
 // Connect feature commands before mounting listeners. Some flows call back into navigation or the workspace view.
 const startupCommands = {};
@@ -153,6 +154,7 @@ Object.assign(authoringCommands, createAuthoring({
 }));
 Object.assign(outboxCommands, createOutbox({ creationCommands, deliveryCommands }));
 Object.assign(webCommands, createWeb({ conversationsCommands }));
+const batchCommands = createBatchSelection({ deliveryCommands, navigationCommands, outboxCommands, policyCommands, reviewCommands });
 
 startupCommands.mount();
 navigationCommands.mount();
@@ -171,6 +173,7 @@ filesCommands.mount();
 bridgeCommands.mount();
 authoringCommands.mount();
 outboxCommands.mount();
+batchCommands.mount();
 
 boardTransport.listen({
   ...startupCommands.boardMessages,
@@ -178,6 +181,7 @@ boardTransport.listen({
   ...areaCommands.boardMessages,
   ...previewCommands.boardMessages,
   ...filesCommands.boardMessages,
+  ...batchCommands.boardMessages,
 });
 
 void startupCommands.start();

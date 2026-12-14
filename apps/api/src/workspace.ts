@@ -1,6 +1,8 @@
+import type { PolicyStory, PolicyStoryPlan } from '../../../lib/policy-story.mjs';
 import type { CanvasFile } from '../../../lib/canvas-files.mjs';
 import type { Draft, Frame, Message, Policy } from '../../../lib/policy.mjs';
 import type { DesignEditRule, ScreenEditValue } from '../../../lib/composer-edit.mjs';
+import type { AreaViewControl, ScreenSelection } from '../../../lib/screen-selection.mjs';
 import type { ScreenDesign, ScreenSpec, WorkflowForm } from '../../../lib/screen-authoring.mjs';
 interface ScreenEdit {
   artifact: string;
@@ -8,6 +10,7 @@ interface ScreenEdit {
   history: Message[];
   applied?: ScreenEditValue;
   preview?: ScreenEditValue;
+  resume?: { selection: ScreenSelection; view?: AreaViewControl[]; mode?: 'manual' | 'ai' };
 }
 
 interface Decision {
@@ -49,7 +52,7 @@ export interface ConversationContent {
   screenReceipt?: { id: string; title: string };
   canvasFileId?: string;
   canvasFilePurpose?: 'screen' | 'policy';
-  workflowPolicy?: { title: string; source: string; digest: string };
+  workflowPolicy?: { title: string; source: string; digest: string; story?: PolicyStory; journey?: string[] };
   prototypeProposal?: { id: string; title: string; form: WorkflowForm; screenId: string; draftDigest: string; artifact: string };
   prototypeReceipt?: { id: string; title: string; frameId: string };
   prototypeVerification?: PrototypeVerification;
@@ -67,7 +70,26 @@ export interface RegisteredPrototype {
   registeredAt: string;
 }
 
+export interface PolicyAuthoring {
+  selection?: ScreenSelection;
+  designRevision?: string;
+  /** Server-computed digest of the design source; absent when the conversation has no design. */
+  snapshotDigest?: string;
+  design?: { artifact: string; revision: string; label: string; preview?: ScreenEditValue; applied?: ScreenEditValue };
+  pending?: { action: 'create' | 'revise'; draftDigest?: string; approvedAt?: string; question: string };
+  openQuestions?: string[];
+  /** Bounded saved design intent captured with the snapshot. */
+  designIntent?: string[];
+  /** Explicit user statements only, oldest first; kept beyond the prompt's last-16 window. */
+  requirements?: { text: string; at: string; question?: string }[];
+  requestId?: string;
+  /** Digest of the draft this conversation created or revised. */
+  draftDigest?: string;
+}
+
 export interface Conversation extends ConversationContent {
+  policyAuthoring?: PolicyAuthoring;
+  proposedStory?: PolicyStoryPlan & { digest: string; historyLength: number };
   id: string;
   frameId: string;
   frameTitle: string;
@@ -89,6 +111,8 @@ export interface ScreenWork extends ApprovalRecord, ConversationContent {
   active?: ApprovalRecord;
   approvalHistory?: ApprovalRecord[];
   previous?: string;
+  /** Unapproved drafts replaced by an explicit revision, newest last. */
+  draftRevisions?: { draft: Draft; at: string }[];
   links?: (Policy & { digest: string })[];
 }
 
@@ -123,6 +147,31 @@ export interface OperationWork {
   handoff?: { version: string; repository: string; issue: { number: number; url: string; commit: string; folderUrl: string } };
 }
 
+export type BatchScenario = Record<'scenario' | 'given' | 'when' | 'then', string>;
+
+export interface BatchScreen {
+  screen: DevelopmentBrief['screen'];
+  build: DevelopmentBrief['build'];
+}
+
+export interface BatchPolicy {
+  title: string;
+  scope: BatchScreen[];
+  source: string;
+  requirement: string;
+  story?: PolicyStory;
+  journey?: string[];
+  tasks: { frameId: string; instruction: string; contribution?: string }[];
+  digest: string;
+  approvedAt?: string;
+}
+
+export interface BatchStoryDiscussion {
+  buildVersion: string;
+  history: Message[];
+  proposal?: PolicyStoryPlan & { digest: string };
+}
+
 export interface DevelopmentBrief {
   formatVersion: 1;
   project: { id: string; name: string };
@@ -133,6 +182,7 @@ export interface DevelopmentBrief {
   digest: string;
   sourceSha256: string;
   approvedAt?: string;
+  batch?: Pick<BatchPolicy, 'scope' | 'tasks' | 'story'>;
   change?: import('./screen-change.js').ScreenChange & { reviewedAt: string };
   prototype: Pick<Draft['manifest'], 'interaction' | 'component' | 'token' | 'sample' | 'expectedAnswer'> & {
     linkedPolicies?: Pick<Policy, 'id' | 'title' | 'scenarios'>[];
@@ -179,6 +229,9 @@ export interface Workspace {
   deletedScreens?: Record<string, DeletedScreen>;
   prototypes?: Record<string, RegisteredPrototype>;
   conversations?: Record<string, Conversation>;
+  batchStories?: Record<string, BatchStoryDiscussion>;
+  batchPolicies?: Record<string, BatchPolicy>;
+  approvedBatchPolicies?: Record<string, BatchPolicy>;
   unlinkedPolicyDrafts?: Record<string, { id: string; title: string; source: string; input: Record<string, string> }>;
   developmentRequests?: Record<string, AgentDevelopmentRequest>;
   developmentRequestHistory?: Record<string, AgentDevelopmentRequest>;

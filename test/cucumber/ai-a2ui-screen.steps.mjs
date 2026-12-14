@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { After, Given, When, Then, setDefaultTimeout } from '@cucumber/cucumber';
 import { chromium } from 'playwright';
-import { api, fixture, unusedPort, waitForServer } from './canvas-fixture.mjs';
+import { api, confirmationPolicy, fixture, unusedPort, waitForServer } from './canvas-fixture.mjs';
 import { hash } from '../../lib/policy.mjs';
 
 setDefaultTimeout(45_000);
@@ -15,7 +15,7 @@ After(async function () {
 
 Given('프로젝트 화면 카탈로그가 authoringProtocol {string}을 선택했다', async function (protocol) {
   assert.equal(protocol, 'a2ui-1.0');
-  this.fixture = await fixture('A2UI 검증', 'cucumber-a2ui', 18479, 0, undefined, { a2ui: true });
+  this.fixture = await fixture('A2UI 검증', 'cucumber-a2ui', 18479, 0, undefined, { a2ui: true, policies: [confirmationPolicy] });
   this.server = this.fixture.launch(await unusedPort());
   await waitForServer(this.server, this.server.origin);
 });
@@ -82,7 +82,7 @@ Then('등록 화면을 다시 열면 섹션 여백 편집은 해당 섹션만 �
   const registeredView = board.locator('iframe[src*="html=' + this.added + '"]');
   await registeredView.contentFrame().locator('#a2ui-details').waitFor();
   await byId(this, 'edit-screen').click();
-  const inspect = board.locator('iframe[src*="html=' + this.added + '"][src*="inspect=1"]');
+  const inspect = board.locator('iframe[src*="html=' + this.added + '"][data-area-inspect]');
   await inspect.waitFor();
   const inner = inspect.contentFrame();
   const section = inner.locator('#a2ui-details');
@@ -91,9 +91,10 @@ Then('등록 화면을 다시 열면 섹션 여백 편집은 해당 섹션만 �
   const sibling = inner.locator('.a2ui-row');
   const siblingBefore = await sibling.evaluate(node => getComputedStyle(node).padding + '|' + node.getBoundingClientRect().height);
   await section.press('Enter');
+  await page.getByRole('button', { name: '직접 수정', exact: true }).click();
   await byId(this, 'area-edit-manual').waitFor();
   await page.locator('#area-edit-appearance > summary').click();
-  const edit = board.locator('iframe.inline-frame[src*="edit="]');
+  const edit = board.locator('iframe.inline-frame[data-area-editing]');
   await edit.waitFor();
   const editor = edit.contentFrame();
   await byId(this, 'area-edit-padding-block').fill('12');
@@ -110,8 +111,8 @@ Then('등록 화면을 다시 열면 섹션 여백 편집은 해당 섹션만 �
   }));
   assert.equal(await padding(editedSection), '12px');
   assert.equal(await editor.locator('.a2ui-row').evaluate(node => getComputedStyle(node).padding + '|' + node.getBoundingClientRect().height), siblingBefore);
-  await byId(this, 'screen-edit-design').click();
   await byId(this, 'screen-edit-apply').click();
+  await byId(this, 'screen-change-policy').selectOption(confirmationPolicy.id);
   await byId(this, 'confirm-screen-change').click();
   await page.locator('#screen-edit-status').filter({ hasText: '적용됨' }).waitFor();
   // 재열기: 적용된 오버레이만 유지되고 기준 HTML과 정책 초안은 그대로다.

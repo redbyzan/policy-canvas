@@ -66,7 +66,7 @@ export function createNavigation({ areaCommands, composerCommands, conversations
     const closeLabel = conversation ? '채팅 닫기' : '화면 검토 닫기';
     ui['properties-close'].setAttribute('aria-label', closeLabel);
     ui['properties-close'].title = closeLabel;
-    ui['screen-title'].textContent = navigationState.tab === 'ai' ? (editState.screenEditing ? '화면 수정 대화' : policyState.reviewFrame ? '정책 검토' : 'AI 정책 대화')
+    ui['screen-title'].textContent = navigationState.tab === 'ai' ? (editState.screenEditing ? '시안 대화' : policyState.reviewFrame ? '정책 검토' : 'AI 정책 대화')
       : frame?.title ?? '선택한 화면';
     ui['screen-type'].textContent = frame ? frame.surface + ' · ' + frame.device : '';
     ui['screen-type'].hidden = navigationState.tab === 'ai' || !frame;
@@ -102,6 +102,7 @@ export function createNavigation({ areaCommands, composerCommands, conversations
   function select(id) {
     if (!navigationState.frames.has(id) || id === navigationState.selected) return;
     navigationState.selected = id;
+    editState.areaPicking = false;
     bridgeState.pendingBridgeReview = undefined;
     if (!conversationLibrary) {
       const libraryUrl = projectUrl('/conversations?' + new URLSearchParams({ screen: id }));
@@ -122,6 +123,7 @@ export function createNavigation({ areaCommands, composerCommands, conversations
       try { localStorage.setItem(navigationState.lastScreenKey, id); } catch { /* project stays usable without storage */ }
     }
     if (!navigationState.target) composerCommands.loadComposer();
+    areaCommands.restoreScreenEdit(id);
     shellCommands.renderFrame();
     if (workspaceState.pmReview?.frameId === navigationState.selected && document.body.hasAttribute('data-compact')) {
       setProperties(true);
@@ -133,7 +135,10 @@ export function createNavigation({ areaCommands, composerCommands, conversations
   function openBridgeFrame() {
     if (!boardTransport.isVisible() || !navigationState.selected) return;
     if (navigationState.frames.get(navigationState.selected)?.html) {
-      boardAction('workspace:html-open', { id: navigationState.selected });
+      const id = navigationState.selected;
+      const draft = areaCommands.restoreScreenEdit(id);
+      if (draft) boardAction('workspace:store-area-draft', { frameId: id, draft });
+      boardAction('workspace:html-open', { id });
     } else if (navigationState.selected === workspaceState.areaInspectionFrame) {
       boardAction('workspace:pm-open', { id: navigationState.selected, mode: 'inspect' });
     }

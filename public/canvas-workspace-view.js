@@ -29,6 +29,13 @@ export function createShell({
     ui['screen-size'].textContent = frame.gap ? '화면 캡처 없음 · ' + frame.gap : frame.width + ' × ' + frame.height;
     ui['screen-version'].textContent = (frame.commit || workspaceState.project.commit).slice(0, 9);
     ui['screen-design-system'].textContent = workspaceState.projectDesign ? workspaceState.projectDesign.label + ' · ' + workspaceState.projectDesign.version : '연결된 디자인 시스템 없음';
+    const sources = frame.sources ?? [];
+    ui['screen-sources'].hidden = !sources.length;
+    ui['screen-source-paths'].replaceChildren(...sources.map(source => {
+      const item = document.createElement('li');
+      item.textContent = source.path;
+      return item;
+    }));
     const designFrames = (frame.designRefs ?? []).map(id => navigationState.frames.get(id)).filter(Boolean);
     ui['design-links'].hidden = !designFrames.length;
     ui['design-link-list'].replaceChildren(...designFrames.map(design => {
@@ -67,9 +74,16 @@ export function createShell({
     ui['open-policy'].textContent = policyCount ? '정책 보기' : selectedWork.draft ? '정책 초안 보기' : '이 화면의 정책 만들기';
     const html = navigationState.frames.get(navigationState.selected)?.html;
     ui['edit-screen'].hidden = !html && (!workspaceState.frameEditor || navigationState.selected !== workspaceState.frameEditor.frameId);
-    ui['edit-screen'].textContent = html ? '영역 수정' : 'AI로 화면 수정';
+    const editingSelection = editState.screenEditing?.editor.frameId === navigationState.selected;
+    ui['edit-screen'].textContent = html ? editingSelection ? '수정 닫기'
+      : editState.areaPicking ? '선택 모드 끝내기' : '수정할 영역 선택' : 'AI로 화면 수정';
     ui['edit-screen'].disabled = activity.busy;
-    ui['edit-screen'].setAttribute('aria-pressed', String(Boolean(editState.screenEditing)));
+    ui['edit-screen'].setAttribute('aria-pressed', String(editState.areaPicking || editingSelection));
+    const paused = editState.pausedScreenEdits.get(navigationState.selected);
+    const resume = ui['resume-screen-edit'];
+    resume.hidden = !html || editingSelection || !paused;
+    resume.title = paused ? paused.editing.selection.label + ' 수정 이어가기' : '';
+    resume.disabled = activity.busy;
     ui['review-bridge-import'].hidden = !html;
     ui['review-bridge-import'].disabled = activity.busy || Boolean(editState.openingAreaRequest);
     ui['no-linked-policy'].hidden = Boolean(policyCommands.framePolicies(id).length || policyCommands.activePolicy(id) || record.sourcePolicy || editing || draft || selectedWork.draft);

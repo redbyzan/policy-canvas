@@ -22,10 +22,11 @@ const frontendSkill = (await readFile(new URL('../skills/frontend-design/SKILL.m
 async function confirmScreenChange(send, route, payload) {
   const preview = await send('screen-change-preview', { ...payload, operation: '/api/' + route });
   assert.equal(preview.status, 200, await preview.clone().text());
-  const { version, change } = await preview.json();
+  const { version, change, policyOptions } = await preview.json();
   assert.match(version, /^[a-f0-9]{64}$/);
   assert.ok(change.scope.length);
-  return send(route, { ...payload, reviewVersion: version });
+  const policy = policyOptions?.find(item => item.linked) ?? policyOptions?.[0];
+  return send(route, { ...payload, reviewVersion: version, ...(policy && { policyId: policy.id, policyDigest: policy.digest }) });
 }
 
 async function withServer(run, { multiple = false, editable = false, handoff = false, reviewPrototypes, htmlScreen, policyMarkdown,
@@ -647,13 +648,37 @@ if (process.argv[2] === '--version') {
     }
     const design = params.outputSchema.properties.spacing;
     const properties = params.outputSchema.properties;
+    if (properties.openQuestions) {
+      const decided = prompt.includes('결정완료');
+      const authored = prompt.includes('"intent":"propose"') && decided;
+      write({ method: 'turn/completed', params: { threadId: 'fixture-thread', turn: { status: 'completed', items: [{ type: 'agentMessage',
+        text: JSON.stringify({ reply: authored ? '초안을 작성했습니다.' : decided ? '초안 만들기 버튼으로 진행해 주세요.' : '어느 동작에 적용하나요?',
+          followUp: null, readyToDraft: decided, recommendedPolicyId: null, openQuestions: authored ? ['예외 문구는 무엇인가요?'] : [],
+          proposal: authored ? { title: prompt.includes('결정완료 수정') ? '합성 수정 초안' : '합성 초안',
+            scenario: '합성 시나리오를 확인한다', given: '화면이 열려 있다',
+            when: '사용자가 전송한다', then: '결과가 표시된다' } : null }) }] } } });
+      return;
+    }
+    if (properties.story && properties.journey) {
+      const promptText = params.input.find(item => item.type === 'text').text;
+      const context = JSON.parse(promptText.split('\\n').at(-1));
+      const question = context.dialogue.findLast(item => item.role === 'user')?.text.includes('목표가 정해지지 않았습니다')
+        ? '참가 신청을 마친 사용자가 어떤 결과를 확인해야 하나요?' : null;
+      const story = { actor: '워크숍에 참여하려는 사람', goal: '워크숍 참가 신청을 마친다',
+        value: '신청자가 자기 신청이 접수됐는지 확인한다' };
+      write({ method: 'turn/completed', params: { threadId: 'fixture-thread', turn: { status: 'completed',
+        items: [{ type: 'agentMessage', text: JSON.stringify({ reply: '스토리를 정리했습니다.', question,
+          story: question ? null : story,
+          journey: question ? [] : ['참여할 워크숍을 결정한다', '참가 의사를 전달한다', '신청이 접수됐음을 확인한다'] }) }] } } });
+      return;
+    }
     if (properties.scenarios || properties.form) {
       const form = { title: '워크숍 참가 신청', summary: '이름을 입력해 신청합니다.', label: '이름', placeholder: '합성 이름 입력',
         submit: '신청', error: '이름을 입력해 주세요.', success: '신청이 완료되었습니다.' };
       const policy = { title: '워크숍 참가 신청', scenarios: [
         { name: '이름을 비우고 신청한다', given: '신청 화면이 초기 상태다', when: '이름 없이 신청을 누른다', then: '이름 필수 오류를 표시한다' },
         { name: '유효한 이름으로 신청한다', given: '신청 화면이 초기 상태다', when: '테스트참가자01로 신청을 누른다', then: '신청 완료를 표시한다' }] };
-      const body = properties.scenarios ? policy : { form };
+      const body = properties.scenarios ? { ...policy, ...(properties.question && { question: null }) } : { form };
       write({ method: 'turn/completed', params: { threadId: 'fixture-thread', turn: { status: 'completed',
         items: [{ type: 'agentMessage', text: JSON.stringify({ reply: '준비했습니다.', ...body }) }] } } });
       return;
@@ -855,7 +880,16 @@ test('registered HTML edits target exact elements without requiring spacing toke
 
     const frameUrl = origin + '/frame?html=target';
     assert.doesNotMatch(await (await fetch(frameUrl)).text(), /"min-height":"var\(--control-lg\)"/);
-    const result = await confirmScreenChange(send, 'screen-edit', { ...fields, action: 'apply', revision: second.revision });
+    const finish = { ...fields, action: 'apply', revision: second.revision };
+    const review = await send('screen-change-preview', { ...finish, operation: '/api/screen-edit' });
+    assert.equal(review.status, 200, await review.clone().text());
+    const { version, policyOptions } = await review.json();
+    const missingPolicy = await send('screen-edit', { ...finish, reviewVersion: version });
+    assert.equal(missingPolicy.status, 409);
+    const stalePolicy = await send('screen-edit', { ...finish, reviewVersion: version,
+      policyId: policyOptions[0].id, policyDigest: '0'.repeat(64) });
+    assert.equal(stalePolicy.status, 409);
+    const result = await confirmScreenChange(send, 'screen-edit', finish);
     assert.equal(result.status, 200, await result.clone().text());
     const applied = await result.json();
     assert.deepEqual(applied.screens.target.screenEdit.applied, { styles, text: '계속하기' });
@@ -1236,7 +1270,14 @@ test('project policy conversations can start without a screen and bind the scree
     assert.equal(consulted.conversations[conversationId].history.at(-1).role, 'assistant');
     assert.deepEqual(consulted.screens, quiet);
 
-    const drafted = conversation(await flow('draft-policy', { text: '이름 필수 규칙으로 정책을 작성해 주세요.', effort: 'high' })).workflowPolicy;
+    await post('conversation-workflow', { ...base, action: 'draft-policy' }, 409);
+    const asked = conversation(await flow('draft-story', { text: '목표가 정해지지 않았습니다' }));
+    assert.equal(asked.proposedStory, undefined);
+    assert.equal(asked.history.at(-1).text, '참가 신청을 마친 사용자가 어떤 결과를 확인해야 하나요?');
+    const plan = conversation(await flow('draft-story', { text: '워크숍 신청자가 자기 신청의 접수 여부를 확인해야 합니다.' }));
+    assert.equal(plan.workflowPolicy, undefined);
+    const drafted = conversation(await flow('draft-policy', { storyDigest: plan.proposedStory.digest, effort: 'high' })).workflowPolicy;
+    assert.deepEqual(drafted.story, plan.proposedStory.story);
     assert.equal(JSON.parse(await readFile(join(directory, 'codex-last-turn.json'), 'utf8')).effort, 'high');
     assert.equal((drafted.source.match(/시나리오:/g) ?? []).length, 2);
     assert.equal(drafted.digest, hash(drafted.source));
@@ -1381,9 +1422,17 @@ test('an A2UI catalog keeps manual registration and the policy form workflow ava
     const frameId = (await getWorkspace()).projectPolicyContext.id;
     const { conversationId } = await post('conversations', { start: 'project-policy' }, 201);
     const context = { frameId, conversationId, model: 'fixture-model' };
-    await post('conversation-workflow', { ...context, action: 'draft-policy', text: '이름 필수 규칙으로 정책을 작성해 주세요.' });
-    const draft = await post('conversation-workflow', { ...context, action: 'prepare-screen' });
-    const proposal = draft.state.conversations[conversationId].screenProposal;
+    const proposalState = await post('conversation-workflow', { ...context, action: 'draft-story',
+      text: '워크숍에 참여하려는 사람이 참가 신청을 마치고 접수 여부를 확인하고 싶어 합니다.' });
+    const storedStory = proposalState.state.conversations[conversationId].proposedStory;
+    const draft = await post('conversation-workflow', { ...context, action: 'draft-policy', storyDigest: storedStory.digest });
+    const policy = draft.state.conversations[conversationId].workflowPolicy;
+    assert.equal(draft.state.conversations[conversationId].screenReceipt, undefined);
+    assert.equal(policy.story.value, '신청자가 자기 신청이 접수됐는지 확인한다');
+    assert.deepEqual(policy.journey, ['참여할 워크숍을 결정한다', '참가 의사를 전달한다', '신청이 접수됐음을 확인한다']);
+    assert.match(policy.source, /사용자 가치 · 신청자가 자기 신청이 접수됐는지 확인한다/);
+    const prepared = await post('conversation-workflow', { ...context, action: 'prepare-screen' });
+    const proposal = prepared.state.conversations[conversationId].screenProposal;
     const preview = await fetch(origin + '/frame?' + new URLSearchParams({ screen: frameId, proposal: proposal.id, conversation: conversationId }));
     assert.equal(preview.status, 200);
     assert.match(await preview.text(), /<input id="applicant-name"/);
@@ -1392,6 +1441,7 @@ test('an A2UI catalog keeps manual registration and the policy form workflow ava
     });
     assert.equal(registration.status, 201);
     const { receipt, state } = await registration.json();
+    assert.equal(state.screens[receipt.id].draft.source, policy.source);
     assert.equal(state.screens[receipt.id].draft.source, proposal.policySource);
     const reopened = await fetch(origin + '/frame?html=' + receipt.id);
     assert.equal(reopened.status, 200);
@@ -1422,4 +1472,104 @@ test('workflow machine: legacy artifact, live contract and explicit bindings onl
   assert.deepEqual(bindings.empty, ['빈 이름']);
   assert.deepEqual([bindings.valid, bindings.whitespace, bindings.retry], [[], [], []]);
   assert.deepEqual(workflowBindings('not gherkin').empty, []);
+});
+
+test('정책 작성 대화는 명시적 초안 작성, 질문 재개, 기존 초안 보호를 지킨다', { timeout: 30000 }, async () => {
+  await withServer(async ({ send, workspace, getWorkspace, state: directory }) => {
+    assert.ok(workspace.frameEditor.designRevision);
+    const start = async body => (await send('conversations', { policyAuthoring: true, frameId: 'target', ...body }));
+    const stale = await start({ designRevision: 'x'.repeat(64) });
+    assert.equal(stale.status, 409);
+    const created = await start({});
+    assert.equal(created.status, 201);
+    const { conversationId, state } = await created.json();
+    assert.deepEqual(state.conversations[conversationId].policyAuthoring, {});
+    const dialogue = async (body, revision) => send('dialogue', { revision, model: 'fixture-model', frameId: 'target',
+      conversationId, dialogueId: 'b'.repeat(32), ...body });
+    let revision = state.revision;
+    assert.equal((await dialogue({ intent: 'propose', text: '초안', revision })).status, 422);
+    const asked = await dialogue({ intent: 'propose', draftAction: 'create', text: '합성 요구 하나', revision });
+    assert.equal(asked.status, 200);
+    let view = await asked.json();
+    let authoring = view.conversations[conversationId].policyAuthoring;
+    assert.equal(authoring.pending.action, 'create');
+    assert.equal(view.screens.target?.draft, undefined);
+    revision = view.revision;
+    const chat = await dialogue({ intent: 'chat', text: '결정완료 답변', revision });
+    assert.equal(chat.status, 200);
+    view = await chat.json();
+    authoring = view.conversations[conversationId].policyAuthoring;
+    assert.equal(authoring.pending, undefined);
+    assert.deepEqual(authoring.openQuestions, ['예외 문구는 무엇인가요?']);
+    assert.equal(view.screens.target.draft.title, '합성 초안');
+    assert.equal(view.screens.target.approved, null);
+    assert.equal(view.conversations[conversationId].history.at(-1).draftReady, false);
+    assert.deepEqual(authoring.requirements.map(item => item.text), ['합성 요구 하나', '결정완료 답변']);
+    revision = view.revision;
+    const again = await dialogue({ intent: 'propose', draftAction: 'create', revision });
+    assert.equal(again.status, 200);
+    assert.equal((await again.json()).screens.target.draft.digest, view.screens.target.draft.digest);
+    const other = await (await start({ revision: (await getWorkspace()).state.revision })).json();
+    const rival = await (await start({ revision: other.state.revision })).json();
+    assert.notEqual(other.conversationId, conversationId);
+    const waiting = await send('dialogue', { revision: rival.state.revision, model: 'fixture-model', frameId: 'target', intent: 'propose',
+      draftAction: 'revise', draftDigest: view.screens.target.draft.digest, conversationId: rival.conversationId,
+      text: '어떤 표현으로 바꿀까요', dialogueId: 'd'.repeat(32) });
+    assert.equal(waiting.status, 200, await waiting.clone().text());
+    const paused = await waiting.json();
+    assert.equal(paused.conversations[rival.conversationId].policyAuthoring.pending.action, 'revise');
+    const clash = await send('dialogue', { revision: paused.revision, model: 'fixture-model', frameId: 'target', intent: 'propose',
+      draftAction: 'create', conversationId: other.conversationId, text: '결정완료', dialogueId: 'c'.repeat(32) });
+    assert.equal(clash.status, 409, JSON.stringify([other.conversationId, conversationId, (await clash.clone().json()).screens?.target?.draft?.digest]));
+    const wrong = await dialogue({ intent: 'propose', draftAction: 'revise', draftDigest: 'f'.repeat(64), text: '결정완료', revision: (await getWorkspace()).state.revision });
+    assert.equal(wrong.status, 409);
+    const revise = await dialogue({ intent: 'propose', draftAction: 'revise', draftDigest: view.screens.target.draft.digest,
+      text: '결정완료 수정', revision: (await getWorkspace()).state.revision });
+    assert.equal(revise.status, 200);
+    const revised = await revise.json();
+    assert.equal(revised.screens.target.draftRevisions.length, 1);
+    const resume = await send('dialogue', { revision: revised.revision, model: 'fixture-model', frameId: 'target', intent: 'chat',
+      conversationId: rival.conversationId, text: '그대로 이어가 주세요', dialogueId: 'e'.repeat(32) });
+    assert.equal(resume.status, 200, await resume.clone().text());
+    const recovered = await resume.json();
+    assert.equal(recovered.conversations[rival.conversationId].policyAuthoring.pending, undefined);
+    assert.equal(recovered.screens.target.draft.digest, revised.screens.target.draft.digest);
+
+    let latest = recovered;
+    for (let turn = 0; turn < 9; turn++) {
+      const continued = await dialogue({ intent: 'chat', text: '합성 추가 조건 ' + turn, revision: latest.revision });
+      assert.equal(continued.status, 200, await continued.clone().text());
+      latest = await continued.json();
+    }
+    const { prompt } = JSON.parse(await readFile(join(directory, 'codex-last-turn.json'), 'utf8'));
+    const input = JSON.parse(prompt.split('\n').at(-1));
+    assert.equal(input.dialogue.some(message => message.text === '합성 요구 하나'), false);
+    assert.ok(input.policyAuthoring.userRequirements.includes('합성 요구 하나'));
+    assert.ok(input.policyAuthoring.clarificationAnswers.some(({ question, answer }) =>
+      question === '어느 동작에 적용하나요?' && answer === '결정완료 답변'));
+    assert.deepEqual(latest.conversations[conversationId].policyAuthoring.openQuestions, ['예외 문구는 무엇인가요?']);
+  }, { editable: true, configure: configureCodexFixture });
+});
+
+test('기준 시안이 변경된 뒤에도 초안 질문에 대한 답변은 보존하고 생성을 다시 시작하지 않는다', async () => {
+  const conversationId = 'chat-' + '8'.repeat(32);
+  const designRevision = '7'.repeat(64);
+  await withServer(async ({ send }) => {
+    const response = await send('dialogue', { frameId: 'target', conversationId, intent: 'chat', model: 'fixture-model',
+      text: '같은 화자의 이후 발언에도 적용해 주세요.' });
+    assert.equal(response.status, 200, await response.clone().text());
+    const result = await response.json();
+    const conversation = result.conversations[conversationId];
+    assert.equal(conversation.policyAuthoring.pending, undefined);
+    assert.equal(conversation.policyAuthoring.requirements[0].text, '같은 화자의 이후 발언에도 적용해 주세요.');
+    assert.match(conversation.history.at(-1).text, /시안의 기준 화면이 바뀌었습니다/);
+    assert.equal(result.screens.target.draft, undefined);
+  }, { configure: async state => writeFile(join(state, 'workspace.json'), JSON.stringify({
+    revision: 2, screens: { target: { history: [] } }, conversations: { [conversationId]: { id: conversationId,
+      frameId: 'target', frameTitle: '검증 화면', updatedAt: '2026-12-01T00:00:00.000Z',
+      history: [{ role: 'assistant', text: '어느 발언에 적용할까요?' }],
+      policyAuthoring: { designRevision, snapshotDigest: '5'.repeat(64),
+        design: { revision: designRevision, artifact: '4'.repeat(64), label: '이전 영역' },
+        pending: { action: 'create', question: '어느 발언에 적용할까요?' } } } },
+  })) });
 });
