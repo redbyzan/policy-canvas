@@ -55,11 +55,16 @@ export function createWorkflow({ composerCommands, conversationsCommands, policy
     }));
   }
 
+  function usesStoryDiscussion(entry) {
+    return conversationsCommands.isProjectPolicyConversation(entry) && !entry.canvasFileId &&
+      !entry.workflowPolicy && !entry.screenReceipt;
+  }
+
   function renderConversationWorkflow(entry, allowed) {
     const visible = allowed && conversationWorkflow(entry);
     const editing = visible && workflowPolicyEditor === entry.id;
     const expanded = visible && (editing || (workflowPanels.get(entry.id) ??
-      !(ui.message.value.trim() || entry.history.some(message => message.role === 'user'))));
+      (usesStoryDiscussion(entry) || !(ui.message.value.trim() || entry.history.some(message => message.role === 'user')))));
     const panel = ui['conversation-workflow'];
     const details = ui['workflow-details'];
     const position = panel.hidden === visible || (visible && details.hidden === expanded) ? conversationsCommands.captureChatScroll() : undefined;
@@ -81,6 +86,7 @@ export function createWorkflow({ composerCommands, conversationsCommands, policy
     const fileScreen = Boolean(file && entry.canvasFilePurpose === 'screen');
     const canPrepareScreen = workspaceState.screenAuthoring || Boolean(file);
     const storyFirst = conversationsCommands.isProjectPolicyConversation(entry) && !entry.canvasFileId;
+    panel.toggleAttribute('data-story-first', storyFirst);
     const proposal = entry.proposedStory?.historyLength === entry.history.length ? entry.proposedStory : undefined;
     const visibleStory = policy?.story ? policy : proposal;
     const composing = Boolean(ui.message.value.trim());
@@ -90,8 +96,8 @@ export function createWorkflow({ composerCommands, conversationsCommands, policy
     const policyApproved = Boolean(screenId && policyCommands.approved(screenId));
     const report = workflowVerification(entry);
     const prototypeReady = prototypeReceipt && entry.prototypeCurrent !== false;
-    const active = !policy && (!fileScreen || screenId) || screenId && !policyApproved
-      ? 'policy' : !screenId ? 'screen' : 'prototype';
+    const needsPolicy = (!policy && (!fileScreen || screenId)) || (screenId && !policyApproved);
+    const active = storyFirst && !policy ? 'story' : needsPolicy ? 'policy' : !screenId ? 'screen' : 'prototype';
     ui['workflow-title'].textContent = screenReceipt?.title ?? screenProposal?.spec.title ?? policy?.title ??
       (storyFirst ? '사용자 스토리로 정책 시작' : '정책·화면 제작');
     ui['workflow-context'].textContent = file ? '참고 파일 · ' + file.name :
@@ -105,11 +111,13 @@ export function createWorkflow({ composerCommands, conversationsCommands, policy
       item.textContent = step;
       return item;
     }));
+    ui['workflow-story-step'].hidden = !storyFirst;
+    ui['workflow-story-status'].textContent = policy?.story ? '확인됨' : proposal ? '확인할 제안' : '협의 중';
     ui['workflow-policy-status'].textContent = policyApproved ? '승인됨' : screenId && policy ? '승인 대기' :
       policy ? '초안 작성됨' : '작성 전';
     ui['workflow-screen-status'].textContent = screenId ? '등록됨' : screenProposal ? '시안 준비됨' : '제작 전';
     ui['workflow-prototype-status'].textContent = workflowPrototypeStatus(entry);
-    for (const stage of ['policy', 'screen', 'prototype']) {
+    for (const stage of ['story', 'policy', 'screen', 'prototype']) {
       if (stage === active) ui['workflow-' + stage + '-step'].setAttribute('aria-current', 'step');
       else ui['workflow-' + stage + '-step'].removeAttribute('aria-current');
     }
@@ -147,7 +155,7 @@ export function createWorkflow({ composerCommands, conversationsCommands, policy
     const button = ui['workflow-next'];
     button.dataset.action = action;
     button.textContent = label;
-    button.hidden = editing;
+    button.hidden = editing || (action === 'draft-story' && composing);
     button.disabled = activity.busy || (['draft-story', 'draft-policy', 'prepare-screen', 'prepare-prototype'].includes(action) && !ui.model.value) ||
       (action === 'prepare-screen' && !canPrepareScreen) ||
       ((action === 'draft-story' || action === 'draft-policy') && !file && !composing && !entry.history.some(message => message.role === 'user'));
@@ -185,6 +193,7 @@ export function createWorkflow({ composerCommands, conversationsCommands, policy
         ui.message.value = '';
         ui.message.dispatchEvent(new Event('input', { bubbles: true }));
       }
+      if (action === 'draft-story') workflowPanels.set(entry.id, true);
       notice('');
       if (conversationsCommands.currentConversation()?.id !== entry.id || !conversationActive() || editState.screenEditing || policyState.reviewFrame) return;
       conversationsCommands.renderHistory();
@@ -606,6 +615,8 @@ export function createWorkflow({ composerCommands, conversationsCommands, policy
     conversationWorkflow,
     mount,
     renderConversationWorkflow,
+    usesStoryDiscussion,
+    submitStory(entry) { prepareWorkflow(entry, 'draft-story'); },
     renderWorkflowDialog,
     renderWorkflowPrototypePanel,
     workflowConversationLink,

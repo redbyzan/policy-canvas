@@ -74,6 +74,13 @@ export function createComposer({
     ui['suggestion-hint'].textContent = allowSpaceForSuggestion ? '제안 입력 · 스페이스' : '제안 입력 · Tab 또는 →';
   }
 
+  function usesStoryInput() {
+    const entry = conversationsCommands.currentConversation();
+    const key = conversationsCommands.conversationKey(dialogueTarget(), false);
+    return !editState.screenEditing && workflowCommands.usesStoryDiscussion(entry) &&
+      !attachmentsCommands.attachmentDrafts.get(key)?.length;
+  }
+
   function renderComposer() {
     const frameId = dialogueTarget();
     const frame = navigationState.frames.get(frameId) ?? (conversationsCommands.isProjectPolicyConversation(conversationsCommands.currentConversation(frameId)) ? workspaceState.projectPolicyContext : undefined);
@@ -96,7 +103,8 @@ export function createComposer({
     draftChat.disabled = activity.busy;
     if (ui['conversation-tools'].hidden && ui['conversation-list'].matches(':popover-open')) ui['conversation-list'].hidePopover();
     const send = ui['talk-send'];
-    const action = pending ? '중지' : editState.screenEditing ? '시안 만들기' : '보내기';
+    const storyDiscussion = usesStoryInput();
+    const action = pending ? '중지' : editState.screenEditing ? '시안 만들기' : storyDiscussion ? '스토리 의견 보내기' : '보내기';
     send.toggleAttribute('data-stop', Boolean(pending));
     send.type = pending ? 'button' : 'submit';
     send.setAttribute('aria-label', action);
@@ -616,6 +624,10 @@ export function createComposer({
 
     ui.talk.addEventListener('submit', event => {
       event.preventDefault();
+      if (usesStoryInput() && ui.message.value.trim() && !activity.busy) {
+        workflowCommands.submitStory(conversationsCommands.currentConversation());
+        return;
+      }
       sendDialogue(editState.screenEditing ? 'design' : 'chat');
     });
 

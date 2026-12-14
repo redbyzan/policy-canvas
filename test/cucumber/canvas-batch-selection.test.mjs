@@ -96,7 +96,8 @@ test('캔버스에서 묶어 선택한 화면의 정책과 개발 요청을 확�
   await page.locator('#batch-review-requests').click();
   await outbox.getByRole('button', { name: '새 개발 요청', exact: true }).click();
   const batch = page.locator('#batch-work-dialog[open]');
-  await batch.getByRole('heading', { name: '묶음 개발 요청' }).waitFor();
+  const stages = batch.getByRole('navigation', { name: '공통 정책 작성 단계' });
+  await batch.getByRole('heading', { name: '개발 요청 검토' }).waitFor();
   await batch.getByText('선택한 화면의 공통 정책을 작성하고 승인하면 개발 요청을 보낼 수 있습니다.').waitFor();
   assert.deepEqual(await batch.locator('#batch-work-screens li').allTextContents(), ['제품 화면 1', '제품 화면 2']);
   assert.equal(await batch.getByRole('button', { name: '개발 요청 한 건 보내기', exact: true }).count(), 0);
@@ -108,6 +109,8 @@ test('캔버스에서 묶어 선택한 화면의 정책과 개발 요청을 확�
   await batch.getByLabel('사용자 스토리와 공통 요구사항').fill('회의를 마친 사용자가 두 화면을 거쳐 재녹음 없이 처리 결과를 확인한다');
   await batch.getByRole('button', { name: 'AI와 스토리 정리', exact: true }).click();
   await batch.getByRole('heading', { name: '제안된 사용자 스토리' }).waitFor();
+  await batch.getByRole('button', { name: '스토리 수정', exact: true }).click();
+  assert.equal(await batch.locator('#batch-work-requirement').evaluate(el => el === document.activeElement), true);
   const discussion = (await api(server)).state.batchStories;
   assert.ok(Object.values(discussion)[0].proposal);
   assert.equal((await api(server)).state.batchPolicies, undefined);
@@ -116,6 +119,9 @@ test('캔버스에서 묶어 선택한 화면의 정책과 개발 요청을 확�
   await batch.getByText('회의 녹음을 마친 사용자가 마지막에 무엇을 확인해야 하나요?', { exact: true }).waitFor();
   await batch.getByRole('button', { name: '이 스토리로 공통 정책 초안 만들기', exact: true }).click();
   await batch.getByText('공통 정책 초안이 저장됐습니다. 승인 대기 중입니다.').waitFor();
+  assert.equal(await stages.getByRole('button', { name: '정책 검토' }).getAttribute('aria-current'), 'step');
+  assert.equal(await batch.locator('#batch-work-policy-heading').evaluate(el => el === document.activeElement), true);
+  await batch.locator('#batch-work-scenarios').getByRole('heading', { name: '공통으로 회의 상태 확인' }).waitFor();
   assert.equal(await batch.locator('#batch-work-tasks dt').count(), 2);
   await batch.getByText('제품 화면 1에서 저장 상태를 표시한다', { exact: true }).waitFor();
   await batch.getByText('제품 화면 2에서 저장 상태를 표시한다', { exact: true }).waitFor();
@@ -129,6 +135,8 @@ test('캔버스에서 묶어 선택한 화면의 정책과 개발 요청을 확�
   assert.equal(sharedPolicy.approvedAt, undefined);
   assert.equal(stored.screens['frame-1'].draft.title, approvedTitle);
   assert.equal(stored.screens['frame-2'].draft.title, sample.title);
+  await stages.getByRole('button', { name: '개발 요청' }).click();
+  assert.equal(await batch.getByRole('button', { name: '개발 요청 한 건 보내기', exact: true }).isVisible(), false);
   await batch.getByRole('button', { name: '닫기', exact: true }).click();
   await page.locator('#batch-write-policy').click();
   await batch.getByRole('button', { name: '이 공통 정책 승인', exact: true }).click();
@@ -157,6 +165,7 @@ test('캔버스에서 묶어 선택한 화면의 정책과 개발 요청을 확�
   await batch.getByRole('button', { name: '닫기', exact: true }).click();
   assert.equal(await all.count(), 2);
   await page.locator('#batch-write-policy').click();
+  await stages.getByRole('button', { name: '스토리 협의' }).click();
   await batch.getByLabel('사용자 스토리와 공통 요구사항').fill('하나 누락 응답은 저장하지 않는다');
   await batch.getByRole('button', { name: 'AI와 스토리 정리', exact: true }).click();
   await batch.getByRole('button', { name: '이 스토리로 공통 정책 초안 만들기', exact: true }).click();
