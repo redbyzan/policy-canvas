@@ -3668,6 +3668,7 @@ ui['screens-toggle'].addEventListener('click', () => boardAction('workspace:scre
 ui['zoom-out'].addEventListener('click', () => boardAction('workspace:zoom', { increment: -1 }));
 ui['zoom-in'].addEventListener('click', () => boardAction('workspace:zoom', { increment: 1 }));
 ui['fit-all'].addEventListener('click', () => boardAction('workspace:all'));
+ui['auto-arrange'].addEventListener('click', () => boardAction('workspace:auto-arrange'));
 ui['fit-screen'].addEventListener('click', () => boardAction('workspace:focus'));
 ui['properties-toggle'].addEventListener('click', () => {
   if (tab === 'ai') openTab('screen');

@@ -93,7 +93,8 @@ body.policy-canvas {
 }
 .policy-canvas .canvas-world { gap: 65px 56px; }
 .policy-canvas .screen-pair { display: block; --frame-caption-height: 84px; }
-.policy-canvas .screen-pair.frame-dragging { z-index: 1; user-select: none; }
+.policy-canvas :is(.screen-pair, .canvas-artboard).frame-dragging { z-index: 1; user-select: none; }
+.policy-canvas .canvas-artboard[data-arranged-screen] { position: absolute; width: max-content; }
 .policy-canvas .artboard-text { grid-template-columns: 1fr; }
 .policy-canvas .artboard-text .canvas-frame-title { font-size: min(44px, calc(13px / var(--camera-zoom, 1))); }
 @media (pointer: fine) {
@@ -162,3 +163,8 @@ body.policy-canvas {
 .canvas-file-actions button:disabled { opacity: .5; cursor: default; }
 [data-file-drop] { outline: 2px dashed var(--pc-accent); outline-offset: -3px; }
 [data-file-drop] iframe { pointer-events: none; }
+
+.canvas-arrange-label {
+  position: absolute; z-index: 2; padding: 4px 10px; border-left: 4px solid var(--pc-accent);
+  color: var(--pc-ink); font: 700 22px system-ui; white-space: nowrap; pointer-events: none;
+}

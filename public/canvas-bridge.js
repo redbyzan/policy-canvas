@@ -93,14 +93,84 @@
     placeFiles(Array.from(event.dataTransfer.files), event.clientX, event.clientY);
   });
 
+  const relations = JSON.parse(byId('policy-canvas-relations')?.textContent ?? '{}');
+  const layoutKey = 'policy-canvas.layout.v1.' + projectPath;
+  const validPoint = point => Number.isFinite(point?.x) && Number.isFinite(point?.y);
+  const readPositions = saved => Object.assign(Object.create(null),
+    Object.fromEntries(Object.entries(saved ?? {}).filter(([, point]) => validPoint(point))));
+  let arranged = { frames: readPositions(), files: readPositions(), labels: [] };
+  try {
+    const saved = JSON.parse(localStorage.getItem(layoutKey) || 'null');
+    if (saved) arranged = {
+      frames: readPositions(saved.frames),
+      files: readPositions(saved.files),
+      labels: Array.isArray(saved.labels) ? saved.labels.filter(item => validPoint(item) && typeof item.text === 'string') : [],
+    };
+  } catch { /* no saved arrangement */ }
+  const cameraScale = () => parseFloat(viewport.style.getPropertyValue('--camera-zoom')) || 1;
+  function makeScreenAbsolute(node) {
+    const pair = pairFor(node);
+    // Keep the original wrapper and its policy controls available to the imported board.
+    if (pair !== world) {
+      pair.style.position = 'static';
+      pair.style.translate = '';
+    }
+    node.dataset.arrangedScreen = '';
+  }
+
+  function positionCard(node, { x, y }) {
+    node.style.left = x + 'px';
+    node.style.top = y + 'px';
+  }
+
+  function placeArranged() {
+    for (const [id, node] of nodes) {
+      const to = arranged.frames[id];
+      if (!to) continue;
+      makeScreenAbsolute(node);
+      positionCard(node, to);
+    }
+    for (const [id, card] of fileNodes) {
+      if (arranged.files[id]) positionCard(card, arranged.files[id]);
+    }
+    for (const label of world.querySelectorAll('[data-arrange-label]')) label.remove();
+    for (const item of arranged.labels) {
+      const label = document.createElement('div');
+      label.className = 'canvas-arrange-label';
+      label.dataset.arrangeLabel = '';
+      label.textContent = item.text;
+      positionCard(label, item);
+      world.append(label);
+    }
+    world.toggleAttribute('data-arranged', Boolean(Object.keys(arranged.frames).length || Object.keys(arranged.files).length));
+  }
+
+  function saveArrangement() {
+    try { localStorage.setItem(layoutKey, JSON.stringify(arranged)); } catch { /* keep this session's layout */ }
+  }
+
+  function autoArrange() {
+    // Caption text grows as the camera zooms out, so measure at the smallest zoom (largest boxes) in world units.
+    const original = viewport.style.getPropertyValue('--camera-zoom');
+    viewport.style.setProperty('--camera-zoom', '.03');
+    for (const node of nodes.values()) makeScreenAbsolute(node);
+    const sized = element => ({ width: element.offsetWidth, height: element.offsetHeight });
+    const screens = [...nodes].map(([id, node]) => ({ id, ...sized(node) }));
+    const files = [...fileNodes].map(([id, card]) => ({ id, ...sized(card) }));
+    viewport.style.setProperty('--camera-zoom', original);
+    arranged = globalThis.policyCanvasArrange.planArrangement({ screens, files, relations });
+    placeArranged();
+    saveArrangement();
+    overviewMode();
+  }
+
   function showFiles(files) {
     for (const file of files) {
       if (fileNodes.has(file.id)) continue;
       const card = document.createElement('article');
       card.className = 'canvas-file';
       card.dataset.canvasFileId = file.id;
-      card.style.left = file.x + 'px';
-      card.style.top = file.y + 'px';
+      positionCard(card, arranged.files[file.id] ?? file);
       const heading = document.createElement('strong');
       heading.textContent = file.name;
       heading.title = file.name;
@@ -146,6 +216,7 @@
     }
   }
   showFiles(JSON.parse(byId('policy-canvas-files')?.textContent ?? '[]'));
+  placeArranged();
   const requestedScreen = new URLSearchParams(location.search).get('screen');
   const firstCapture = Array.isArray(catalog.proposals) ? catalog.frames.find(frame => frame.capture)?.id : undefined;
   let selected = frames.has(requestedScreen) ? requestedScreen :
@@ -707,9 +778,11 @@
     if (!title) return;
     const node = title.closest('.canvas-artboard');
     const id = node.dataset.frameId;
-    const position = positions[id];
+    const placed = arranged.frames[id];
+    const position = placed ?? positions[id];
     focusRequest++;
-    drag = { title, node, id, pointer: event.pointerId, startX: event.clientX, startY: event.clientY,
+    drag = { node, id, placed: Boolean(placed), target: placed ? node : pairFor(node),
+      pointer: event.pointerId, startX: event.clientX, startY: event.clientY,
       originX: Number.isFinite(position?.x) ? position.x : 0, originY: Number.isFinite(position?.y) ? position.y : 0 };
     title.setPointerCapture(event.pointerId);
     event.stopPropagation();
@@ -720,22 +793,29 @@
     const y = event.clientY - drag.startY;
     if (!drag.moved && Math.hypot(x, y) < 6) return;
     drag.moved = true;
-    const scale = parseFloat(viewport.style.getPropertyValue('--camera-zoom')) || 1;
-    positions[drag.id] = { x: Math.round(drag.originX + x / scale), y: Math.round(drag.originY + y / scale) };
-    const position = positions[drag.id];
-    const pair = pairFor(drag.node);
-    pair.style.translate = position.x + 'px ' + position.y + 'px';
-    pair.classList.add('frame-dragging');
+    const scale = cameraScale();
+    const position = { x: Math.round(drag.originX + x / scale), y: Math.round(drag.originY + y / scale) };
+    if (drag.placed) {
+      arranged.frames[drag.id] = position;
+      positionCard(drag.node, position);
+    } else {
+      positions[drag.id] = position;
+      drag.target.style.translate = position.x + 'px ' + position.y + 'px';
+    }
+    drag.target.classList.add('frame-dragging');
   });
   function finishDrag(event) {
     if (drag?.pointer !== event.pointerId) return;
     const completed = drag;
     drag = undefined;
     if (!completed.moved) return;
-    pairFor(completed.node).classList.remove('frame-dragging');
+    completed.target.classList.remove('frame-dragging');
     suppressClick = true;
     setTimeout(() => { suppressClick = false; }, 250);
-    try { localStorage.setItem(arrangementKey, JSON.stringify(positions)); } catch { /* retain this session's layout */ }
+    if (completed.placed) saveArrangement();
+    else {
+      try { localStorage.setItem(arrangementKey, JSON.stringify(positions)); } catch { /* retain this session's layout */ }
+    }
     select(completed.id);
   }
   for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) world.addEventListener(event, finishDrag);
@@ -872,6 +952,7 @@
       case 'workspace:focus': focus(selected, true); break;
       case 'workspace:show-screen': select(action.id, true); break;
       case 'workspace:all': overviewMode(); break;
+      case 'workspace:auto-arrange': autoArrange(); break;
       case 'workspace:zoom': byId(action.increment > 0 ? 'canvas-zoom-in' : 'canvas-zoom-out')?.click(); break;
       case 'workspace:screens': setNavigation(!layout.hasAttribute('data-screens-open')); break;
       case 'workspace:example': startOriginal(action.id, action.scenario); break;
