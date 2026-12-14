@@ -31,9 +31,10 @@
         <time datetime="2026-12-14">2026년 12월 14일</time>
       </div>
       <div>
-        <h3>SQLite 상태 이관과 캔버스 안정화</h3>
+        <h3>SQLite 상태 이관과 자동 정렬 통합</h3>
         <ul>
           <li>프로젝트 설정과 워크스페이스를 SQLite로 이관할 수 있습니다. 서버를 종료한 뒤 <code>npm exec -- policy-canvas storage migrate</code>를 실행합니다. 이관 이후 변경을 포함한 복구용 JSON은 <code>npm exec -- policy-canvas storage export --output &lt;새 폴더&gt;</code>로 내보냅니다.</li>
+          <li><a href="#v0.15.0">0.15.0에서 추가한 자동 정렬</a>을 리팩토링된 캔버스에 통합했습니다. <strong>자동 정렬</strong>에서 사용할 화면과 자료의 관계는 프로젝트의 선택 설정 파일 <code>canvas-relations.json</code>에서 지정할 수 있습니다.</li>
           <li>캔버스가 이동하는 동안 참고 파일의 화면·정책 만들기 버튼을 눌러도 새 작업을 열 수 있습니다.</li>
           <li>공용 브라우저 코드가 바뀌면 연결된 Cucumber 검증 버전도 갱신됩니다. 검토 카드에서 확인한 정책의 정확한 버전을 승인하거나 거절할 수 있습니다.</li>
         </ul>
