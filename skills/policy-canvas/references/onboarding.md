@@ -32,6 +32,16 @@ Connect a trusted `screenCatalog` JSON file to the selected design system in `pr
 
 In the project's AI chat, use **새 화면** or request a new screen in the conversation. Specify its purpose and the required sections. If the user requests a policy, show the pending Gherkin with the preview. Let the user confirm **캔버스에 등록**, then follow the registration link and verify that the embedded HTML supports **영역 수정**. The registration stores its own HTML artifact and leaves policy approval to the existing Gherkin review flow.
 
+### Opt in to A2UI v1.0 screen authoring
+
+Add `"authoringProtocol": "a2ui-1.0"` alongside `"version": 1` in the connected `screenCatalog` JSON file. Projects that omit the key use the existing screen authoring format. Adding or removing the key changes the catalog digest. Request a new preview for any pending proposal after changing the key. Previously registered screens still open from their saved HTML.
+
+In AI chat, request a new screen or create a screen from a reference file. Canvas expects one A2UI v1.0 `createSurface` message in `screen.surface`, with catalog ID `urn:policy-canvas:screen:1`. The flat component list starts from a component with ID `root` and uses child IDs for nesting. The title, description, and optional Gherkin are stored alongside the message. [A2UI message reference](https://a2ui.org/concepts/messages/#createsurface)
+
+Use `Column` with the `stack` layout and `Row` with `columns`. Include at least one `CanvasSection`, which uses a registered component ID and spacing token and can be edited after registration. `Text` can contain a literal string or a binding such as `{"@path":"/values/0"}` into the initial `dataModel.values` string array. Include that array even when the screen has no bindings. Canvas allows up to 40 components, four levels, eight children per container, 12 text components, six editable sections, and 12 data values.
+
+The server renders a static HTML preview and resolves bindings once. Action handling and incremental messages are outside this authoring mode. If Canvas rejects the proposal, check the component IDs, spacing tokens, and binding indices and request a new preview. After registration, use **영역 수정** to change the section spacing. The edit is stored separately from the registered HTML and its policy reference.
+
 ## Import board evidence
 
 For board previews and policy evidence, write `policy-canvas.manifest.json` using repository-relative paths. Run `npm exec -- policy-canvas onboard --manifest policy-canvas.manifest.json` and `npm exec -- policy-canvas dev`. The CLI validates and renders this evidence.

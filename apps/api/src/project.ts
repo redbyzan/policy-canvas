@@ -37,7 +37,7 @@ import { readWorkspace, type Conversation, type ConversationContent, type Create
   type Workspace, type OperationWork, type RegisteredPrototype, type AgentDevelopmentRequest,
   type DevelopmentBrief } from './workspace.js';
 import { manualScreenSpec, normalizeScreenSpec, openScreenCatalog, renderAuthoredScreen, screenAuthoringContext,
-  screenAuthoringInstructions, type ScreenCatalog, type ScreenSpec, type WorkflowForm } from '../../../lib/screen-authoring.mjs';
+  screenInstructionsFor, type ScreenCatalog, type ScreenSpec, type WorkflowForm } from '../../../lib/screen-authoring.mjs';
 import { defaultProjectId, repositoryPattern, type ProjectEntry, type ProjectLocation } from './project-registry.js';
 import { inspectHandoffRepository, publishHandoff, type HandoffInput } from './github-handoff.js';
 import { canonicalJson, leaksCredentials, loadOperationRegistry, observeMatches, operationVersion, operationView,
@@ -2547,7 +2547,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
             currentScreenPreview: chat.screenProposal?.catalog === catalog.digest &&
               chat.screenProposal.build === project?.artifact
               ? chat.screenProposal.spec : null,
-          } : context, Boolean(scope), Boolean(scope?.visual)) + (catalog ? '\n\n' + screenAuthoringInstructions : '');
+          } : context, Boolean(scope), Boolean(scope?.visual)) + (catalog ? '\n\n' + screenInstructionsFor(catalog) : '');
           const file = conversation?.canvasFileId ? state.canvasFiles?.[conversation.canvasFileId] : undefined;
           const reference = file ? await canvasFileReference(canvasFileRoot, file, controller.signal) : undefined;
           collaboration = await connector.collaborate(body.model, prompt, documentOnly, controller.signal, uploads, catalog, grant, body.effort, reference);
@@ -2726,7 +2726,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
             ? (await connector.collaborate(body.model,
               '참고 파일의 내용과 사용자의 요청에 맞는 새 화면 시안을 만드세요.\n' +
               JSON.stringify({ ...context, screenAuthoring: screenAuthoringContext(composition), dialogue: history.slice(-16) }) +
-              '\n' + screenAuthoringInstructions, true, controller.signal, [], composition, undefined, body.effort, reference)).result
+              '\n' + screenInstructionsFor(composition), true, controller.signal, [], composition, undefined, body.effort, reference)).result
             : await connector.workflow(body.model, workflowPrompt(kind, history, { ...context, referenceFile: file?.name }), kind, controller.signal, body.effort, reference) as
               Record<string, unknown> | null;
           const reply = typeof result?.reply === 'string' ? result.reply.trim() : '';
@@ -2774,8 +2774,12 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         });
         const id = 'ai-' + randomBytes(12).toString('hex');
         const created = authoredScreen(spec, id, conversation.frameId, catalog, project.commit);
+        const screenPolicy = spec.surface ? spec.policy : null;
+        const policySource = policy?.source ?? (screenPolicy
+          ? checked(() => documentDraftFrom(screenPolicy, project, created.frame).source) : undefined);
         store({ history, screenProposal: { id, catalog: catalog.digest, build: project.artifact, artifact: created.frame.artifact!,
-          spec, ...(policy && { policySource: policy.source, policyDigest: policy.digest }) } });
+          spec, ...(policySource !== undefined && { policySource }),
+          ...(policy && { policyDigest: policy.digest }) } });
       } else if (action === 'prepare-prototype') {
         const screenId = conversation.screenReceipt?.id;
         const work = screenId ? screenWork(screenId) : undefined;

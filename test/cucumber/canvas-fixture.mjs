@@ -48,7 +48,7 @@ export async function waitForServer(server, origin) {
   throw new Error('캔버스 시작 시간 초과 ' + server.output());
 }
 
-export async function fixture(name = '검증 프로젝트', id = 'cucumber-product', configuredPort = 18479, extraFrames = 0, htmlScreen) {
+export async function fixture(name = '검증 프로젝트', id = 'cucumber-product', configuredPort = 18479, extraFrames = 0, htmlScreen, { a2ui = false } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'canvas-cucumber-'));
   const project = join(directory, 'build');
   const local = join(directory, '.policy-canvas');
@@ -79,7 +79,8 @@ export async function fixture(name = '검증 프로젝트', id = 'cucumber-produ
       { id: 'fixture', label: '테마', source: '합성', version: '1', file: 'theme.css', screenCatalog: 'catalog.json', defaultFor: id },
     ] }),
     writeFile(join(state, 'theme.css'), ':root{' + Object.values(colors).map(token => token + ':#123').join(';') + '}'),
-    json(join(state, 'catalog.json'), { version: 1, layouts: ['stack'], colors, spacing: { '--space-3': 12, '--space-4': 16 },
+    json(join(state, 'catalog.json'), { version: 1, ...(a2ui && { authoringProtocol: 'a2ui-1.0' }),
+      layouts: a2ui ? ['stack', 'columns'] : ['stack'], colors, spacing: { '--space-3': 12, '--space-4': 16 },
       components: [{ id: 'properties', label: '속성 목록', kind: 'properties' }] }),
   ]);
 
@@ -98,6 +99,9 @@ if (process.argv.includes('--version')) {
     console.log(JSON.stringify({ id, result: results[method] ?? {} }));
     if (method === 'turn/start') {
       const prompt = JSON.stringify(params?.input ?? []);
+      const a2uiScreen = Boolean(params.outputSchema?.properties?.screen?.anyOf?.[0]?.properties?.surface);
+      if (a2uiScreen) require('node:fs').writeFileSync(require('node:path').join(__dirname, 'a2ui-request.json'),
+        JSON.stringify({ schema: params.outputSchema, prompt }));
       const stockFile = prompt.includes('정책 파일 근거: 재고 주문');
       let fileReply;
       if (params.outputSchema?.properties?.childOrder) {
@@ -116,6 +120,21 @@ if (process.argv.includes('--version')) {
           fileReply = { reply: '주변 영역을 찾을 수 없습니다.', outcome: 'clarify', styles: [],
             text: null, target: null, childOrder: null };
         }
+      } else if (a2uiScreen) {
+        const bad = prompt.includes('잘못된 바인딩');
+        const fromFile = prompt.includes('파일 근거: 시안에 37건을 표시한다.');
+        const showPolicy = fromFile || prompt.includes('검토할 Gherkin도 함께 작성해 주세요.');
+        const policy = showPolicy ? { title: '신청 표시 정책', scenario: '신청 상태 보기', given: '신청이 처리됐다',
+          when: '신청 현황 화면을 연다', then: fromFile ? '접수 37건을 표시한다' : '신청 완료 상태를 표시한다' } : null;
+        fileReply = { reply: '중첩 화면 시안을 만들었습니다.', screen: { title: '신청 현황', summary: '중첩 구성의 정적 시안입니다.', policy,
+          surface: { version: '1.0', createSurface: { surfaceId: 'application', catalogId: 'urn:policy-canvas:screen:1',
+            components: [{ id: 'root', component: 'Column', children: ['details', 'pair'] },
+              { id: 'details', component: 'CanvasSection', componentId: 'properties', title: '신청 정보', text: null,
+                items: [{ label: '번호', value: '123' }], spacing: '--space-4' },
+              { id: 'pair', component: 'Row', children: ['status', 'note'] },
+              { id: 'status', component: 'Text', text: { '@path': bad ? '/values/5' : '/values/0' } },
+              { id: 'note', component: 'Text', text: '<b>그대로 표시</b>' }],
+            dataModel: { values: [fromFile ? '접수 37건' : '신청 완료'] } } } } };
       } else if (prompt.includes('P0 화면 대상 확인')) {
         fileReply = { reply: '화면의 동작 조건을 정리했습니다.', readyToDraft: true,
           proposal: { title: '화면 대상 확인 정책', scenario: '기록이 비어 있다', given: '대화에 시각 기록이 없다',
