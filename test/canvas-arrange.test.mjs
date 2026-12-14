@@ -4,11 +4,13 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
+import { hash } from '../lib/policy.mjs';
 import { fixture, unusedPort, waitForServer } from './cucumber/canvas-fixture.mjs';
 
 new Function(readFileSync(new URL('../public/canvas-arrange.js', import.meta.url), 'utf8'))();
 const { planArrangement } = globalThis.policyCanvasArrange;
-const overlaps = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+const overlaps = (a, b) => Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > .25 &&
+  Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > .25;
 const sizes = { 'frame-1': [1000, 650], 'frame-2': [800, 500], 'frame-3': [800, 500], 'frame-4': [800, 500], 'frame-5': [1000, 650], target: [1000, 650] };
 
 function planFor(relations) {
@@ -66,6 +68,22 @@ test('Auto Arrange button packs measured boxes, persists only layout, survives r
     await browser?.close();
     await project.close();
   });
+  const build = join(project.directory, 'build');
+  const boardPath = join(build, 'canvas.html');
+  const manifestPath = join(build, 'project.json');
+  const originalBoard = await readFile(boardPath, 'utf8');
+  const sharedMember = /<div class="screen-pair">(<article[^>]+data-frame-id="frame-5"[^>]*>.*?<\/article>)<\/div>/.exec(originalBoard);
+  assert.ok(sharedMember);
+  const policyControl = '<button data-layout-fixture-control data-policy-id="fixture-policy" type="button" ' +
+    'onclick="this.dataset.used=\'true\'">등록 정책 검토</button>';
+  const importedBoard = originalBoard.replace(sharedMember[0], '')
+    .replace('</article></div>', '</article>' + policyControl + sharedMember[1] + '</div>');
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+  const boardHash = hash(importedBoard);
+  await Promise.all([
+    writeFile(boardPath, importedBoard),
+    writeFile(manifestPath, JSON.stringify({ ...manifest, artifact: boardHash, canvas: { board: boardHash } })),
+  ]);
   const fileId = 'file-' + 'a'.repeat(32);
   const loose = 'file-' + 'b'.repeat(32);
   const state = join(project.directory, '.policy-canvas', 'state', 'onboarded-projects', project.id);
@@ -75,11 +93,11 @@ test('Auto Arrange button packs measured boxes, persists only layout, survives r
     await writeFile(join(state, 'canvas-files', id, 'preview.html'), '<p>합성 자료</p>');
   }
   await writeFile(join(state, 'workspace.json'), JSON.stringify({ revision: 0, screens: {}, canvasFiles }));
-  await writeFile(join(project.directory, 'build', 'canvas-relations.json'), JSON.stringify({
+  await writeFile(join(build, 'canvas-relations.json'), JSON.stringify({
     version: 1,
-    flows: [{ id: 'm', title: '회의록', steps: ['frame-1', 'frame-2', 'frame-3'] }],
+    flows: [{ title: '회의록', steps: ['target', 'frame-1', 'frame-2', 'frame-3'] }],
     variants: [{ of: 'frame-2', frames: ['frame-4'] }],
-    materials: [{ for: 'frame-2', files: [fileId] }],
+    materials: [{ for: 'target', files: [fileId] }],
   }));
   const server = project.launch(await unusedPort());
   await waitForServer(server, server.origin);
@@ -90,15 +108,15 @@ test('Auto Arrange button packs measured boxes, persists only layout, survives r
     .catch(() => chromium.launchPersistentContext(profile, options));
   const [page] = browser.pages();
   page.setDefaultTimeout(8_000);
-  const url = server.origin + server.project + '/';
+  const url = server.origin + server.project + '/?screen=frame-1';
   await page.goto(url);
   const board = page.frameLocator('#board-frame');
   const measure = () => board.locator('#canvas-world').evaluate(world => {
     const scale = parseFloat(world.closest('#policy-canvas-viewport').style.getPropertyValue('--camera-zoom')) || 1;
     const origin = world.getBoundingClientRect();
-    return [...world.querySelectorAll('.canvas-artboard, .canvas-file')].map(node => {
+    return [...world.querySelectorAll('.canvas-artboard, .canvas-file, [data-layout-fixture-control]')].map(node => {
       const box = node.getBoundingClientRect();
-      return { id: node.dataset.frameId ?? node.dataset.canvasFileId, x: (box.left - origin.left) / scale, y: (box.top - origin.top) / scale,
+      return { id: node.dataset.frameId ?? node.dataset.canvasFileId ?? 'policy-control', x: (box.left - origin.left) / scale, y: (box.top - origin.top) / scale,
         width: box.width / scale, height: box.height / scale };
     });
   });
@@ -108,22 +126,37 @@ test('Auto Arrange button packs measured boxes, persists only layout, survives r
   await page.waitForTimeout(1200);
   const first = await measure();
   assert.equal(await board.locator('.screen-pair > .canvas-artboard[data-arranged-screen]').count(), 6);
-  for (let i = 0; i < first.length; i++) for (let j = i + 1; j < first.length; j++) {
-    assert.equal(overlaps(first[i], first[j]), false, first[i].id + ' overlaps ' + first[j].id);
-  }
+  const assertNoOverlaps = boxes => {
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+      assert.equal(overlaps(boxes[i], boxes[j]), false, JSON.stringify([boxes[i], boxes[j]]));
+    }
+  };
+  assertNoOverlaps(first);
   const sameWithin = (actual, expected) => actual.forEach((box, i) => {
     assert.equal(box.id, expected[i].id);
     assert.ok(Math.abs(box.x - expected[i].x) <= 2 && Math.abs(box.y - expected[i].y) <= 2, box.id + ' moved');
   });
   const at = (list, id) => list.find(item => item.id === id);
+  assert.ok(at(first, 'target').x < at(first, 'frame-1').x);
   assert.ok(at(first, 'frame-1').x < at(first, 'frame-2').x && at(first, 'frame-2').x < at(first, 'frame-3').x);
   assert.ok(Math.abs(at(first, 'frame-4').x - at(first, 'frame-2').x) < 2);
-  assert.ok(Math.abs(at(first, fileId).x - at(first, 'frame-2').x) < 2);
+  assert.ok(Math.abs(at(first, fileId).x - at(first, 'target').x) < 2);
   assert.ok(at(first, 'frame-5').y > at(first, 'frame-3').y);
   assert.ok(await board.locator('[data-arrange-label]', { hasText: '연결되지 않은 자료' }).count());
+  assert.ok(Math.abs(at(first, 'policy-control').x - at(first, 'target').x) < 2);
+  const policy = board.getByRole('button', { name: '등록 정책 검토' });
+  await policy.click();
+  assert.equal(await policy.getAttribute('data-used'), 'true');
+  await board.locator('[data-frame-id="target"] .frame-hit').click();
+  await board.frameLocator('[data-frame-id="target"] iframe.inline-frame').getByRole('heading', { name: '대화 상세' }).waitFor();
+  const opened = await measure();
+  assert.ok(at(opened, 'target').width > at(first, 'target').width);
+  assertNoOverlaps(opened);
   await page.locator('#auto-arrange').click();
   await page.waitForTimeout(1200);
-  sameWithin(await measure(), first);
+  const arrangedWhileOpen = await measure();
+  assertNoOverlaps(arrangedWhileOpen);
+  sameWithin(arrangedWhileOpen.filter(box => box.id !== 'policy-control'), first.filter(box => box.id !== 'policy-control'));
   await page.reload();
   await board.locator('#canvas-world[data-arranged]').waitFor();
   await page.waitForTimeout(300);

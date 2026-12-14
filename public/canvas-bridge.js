@@ -41,6 +41,19 @@
   const nodes = new Map([...world.querySelectorAll('.canvas-artboard')].map(node => [node.dataset.frameId, node]));
   const fileNodes = new Map();
   const pairFor = node => node.parentElement;
+  const screenGroups = new Map();
+  const screenPlacements = new Map();
+  for (const [id, node] of nodes) {
+    const pair = pairFor(node);
+    const wrapper = pair === world ? node : pair;
+    let group = screenGroups.get(wrapper);
+    if (!group) {
+      group = { anchor: id, members: [] };
+      screenGroups.set(wrapper, group);
+    }
+    group.members.push(id);
+    screenPlacements.set(id, { target: group.anchor === id ? wrapper : node, group });
+  }
   const scope = projectPath === '/p/unad-agent' ? '' : projectPath;
   const arrangementKey = 'policy-canvas.arrangement.' + (scope ? scope + '.' : '') + sourceFrames.filter(frame => !frame.capture).map(frame => frame.id).join('.');
   for (const item of created) frames.set(item.id, { ...item, gap: '등록된 HTML 화면' });
@@ -108,13 +121,10 @@
     };
   } catch { /* no saved arrangement */ }
   const cameraScale = () => parseFloat(viewport.style.getPropertyValue('--camera-zoom')) || 1;
-  function makeScreenAbsolute(node) {
-    const pair = pairFor(node);
-    // Keep the original wrapper and its policy controls available to the imported board.
-    if (pair !== world) {
-      pair.style.position = 'static';
-      pair.style.translate = '';
-    }
+  function prepareScreen(id, node) {
+    const { target } = screenPlacements.get(id);
+    target.dataset.arrangedCard = '';
+    target.style.translate = '';
     node.dataset.arrangedScreen = '';
   }
 
@@ -123,12 +133,20 @@
     node.style.top = y + 'px';
   }
 
+  function positionScreen(id) {
+    const { target, group } = screenPlacements.get(id);
+    const point = arranged.frames[id];
+    // The first screen takes its wrapper and sibling controls with it. Any other
+    // artboard in that wrapper uses a position relative to the first screen's card.
+    const anchor = group.anchor === id ? undefined : arranged.frames[group.anchor];
+    positionCard(target, anchor ? { x: point.x - anchor.x, y: point.y - anchor.y } : point);
+  }
+
   function placeArranged() {
     for (const [id, node] of nodes) {
-      const to = arranged.frames[id];
-      if (!to) continue;
-      makeScreenAbsolute(node);
-      positionCard(node, to);
+      if (!arranged.frames[id]) continue;
+      prepareScreen(id, node);
+      positionScreen(id);
     }
     for (const [id, card] of fileNodes) {
       if (arranged.files[id]) positionCard(card, arranged.files[id]);
@@ -153,10 +171,20 @@
     // Caption text grows as the camera zooms out, so measure at the smallest zoom (largest boxes) in world units.
     const original = viewport.style.getPropertyValue('--camera-zoom');
     viewport.style.setProperty('--camera-zoom', '.03');
-    for (const node of nodes.values()) makeScreenAbsolute(node);
+    world.dataset.arrangeMeasuring = '';
+    for (const [id, node] of nodes) {
+      prepareScreen(id, node);
+      const media = node.querySelector('.artboard-preview');
+      const screen = frames.get(id);
+      if (media && screen?.html) {
+        media.style.setProperty('--arrange-preview-width', screen.width + 'px');
+        media.style.setProperty('--arrange-preview-height', screen.height + 'px');
+      }
+    }
     const sized = element => ({ width: element.offsetWidth, height: element.offsetHeight });
-    const screens = [...nodes].map(([id, node]) => ({ id, ...sized(node) }));
+    const screens = [...screenPlacements].map(([id, { target }]) => ({ id, ...sized(target) }));
     const files = [...fileNodes].map(([id, card]) => ({ id, ...sized(card) }));
+    delete world.dataset.arrangeMeasuring;
     viewport.style.setProperty('--camera-zoom', original);
     arranged = globalThis.policyCanvasArrange.planArrangement({ screens, files, relations });
     placeArranged();
@@ -533,7 +561,8 @@
 
   function overviewMode() {
     overview = true;
-    fitFrames([...nodes.values(), ...fileNodes.values()], true);
+    const screens = [...nodes].map(([id, node]) => arranged.frames[id] ? screenPlacements.get(id).target : node);
+    fitFrames([...screens, ...fileNodes.values()], true);
     refreshSelection();
   }
 
@@ -781,7 +810,7 @@
     const placed = arranged.frames[id];
     const position = placed ?? positions[id];
     focusRequest++;
-    drag = { node, id, placed: Boolean(placed), target: placed ? node : pairFor(node),
+    drag = { id, placed: Boolean(placed), target: placed ? screenPlacements.get(id).target : pairFor(node),
       pointer: event.pointerId, startX: event.clientX, startY: event.clientY,
       originX: Number.isFinite(position?.x) ? position.x : 0, originY: Number.isFinite(position?.y) ? position.y : 0 };
     title.setPointerCapture(event.pointerId);
@@ -797,7 +826,9 @@
     const position = { x: Math.round(drag.originX + x / scale), y: Math.round(drag.originY + y / scale) };
     if (drag.placed) {
       arranged.frames[drag.id] = position;
-      positionCard(drag.node, position);
+      const { anchor, members } = screenPlacements.get(drag.id).group;
+      const changed = drag.id === anchor ? members : [drag.id];
+      for (const id of changed) if (arranged.frames[id]) positionScreen(id);
     } else {
       positions[drag.id] = position;
       drag.target.style.translate = position.x + 'px ' + position.y + 'px';

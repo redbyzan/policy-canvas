@@ -94,7 +94,18 @@ body.policy-canvas {
 .policy-canvas .canvas-world { gap: 65px 56px; }
 .policy-canvas .screen-pair { display: block; --frame-caption-height: 84px; }
 .policy-canvas :is(.screen-pair, .canvas-artboard).frame-dragging { z-index: 1; user-select: none; }
-.policy-canvas .canvas-artboard[data-arranged-screen] { position: absolute; width: max-content; }
+.policy-canvas [data-arranged-card] { position: absolute; width: max-content; }
+.policy-canvas [data-arranged-screen] { --arrange-controls-height: 96px; }
+.policy-canvas [data-arranged-screen] .inline-controls {
+  width: 0; min-width: 100%; max-height: var(--arrange-controls-height); overflow: auto;
+}
+.policy-canvas [data-arrange-measuring] .inline-controls { min-height: var(--arrange-controls-height); }
+.policy-canvas [data-arrange-measuring] .artboard-preview {
+  min-width: var(--arrange-preview-width, 300px);
+  min-height: var(--arrange-preview-height, 150px);
+}
+.policy-canvas [data-arrange-measuring] .artboard-preview > iframe { display: none; }
+.policy-canvas [data-arrange-measuring] .artboard-preview > :is(img, .artboard-gap)[hidden] { display: block; }
 .policy-canvas .artboard-text { grid-template-columns: 1fr; }
 .policy-canvas .artboard-text .canvas-frame-title { font-size: min(44px, calc(13px / var(--camera-zoom, 1))); }
 @media (pointer: fine) {
