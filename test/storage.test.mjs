@@ -157,8 +157,11 @@ test('CLI commands migrate legacy snapshots, persist changes and export complete
 test('interrupted processes release the state lock and an invalid legacy file leaves JSON active', { timeout: 10000 }, async t => {
   const { root, state } = fixture(t);
   const url = new URL('../apps/api/dist/state/lock.js', import.meta.url).href;
+  // Keep the SQLite connection reachable until the holder process exits.
   const holder = spawn(process.execPath, ['--input-type=module', '-e',
-    'import { lockStateDirectory } from ' + JSON.stringify(url) + '; lockStateDirectory(process.argv[1]); console.log("locked"); setInterval(() => {}, 1000);', state],
+    'import { lockStateDirectory } from ' + JSON.stringify(url) +
+    '; const unlock = lockStateDirectory(process.argv[1]); process.once("exit", unlock);' +
+    ' console.log("locked"); setInterval(() => {}, 1000);', state],
   { stdio: ['ignore', 'pipe', 'pipe'] });
   const exit = once(holder, 'exit');
   try {
