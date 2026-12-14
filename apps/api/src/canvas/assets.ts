@@ -1,0 +1,92 @@
+import type { Response } from 'express';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { reject } from '../http.js';
+import { errorCode } from '../state/snapshots.js';
+
+export const publicRoot = fileURLToPath(new URL('../../../../public/', import.meta.url));
+const reviewRoot = fileURLToPath(new URL('../../../web/dist/', import.meta.url));
+const browserRoot = fileURLToPath(new URL('../browser/', import.meta.url));
+const contractsRoot = fileURLToPath(new URL('../../../../packages/contracts/dist/', import.meta.url));
+
+const staticFiles = new Map<string, [file: string, type: string, directory?: string]>([
+  ['/', ['index.html', 'text/html']], ['/conversations', ['index.html', 'text/html']], ['/app.js', ['app.js', 'text/javascript']],
+  ['/canvas-conversations.js', ['conversations.js', 'text/javascript', browserRoot]],
+  ['/policy-reader.js', ['policy-reader.js', 'text/javascript', browserRoot]],
+  ['/canvas-files.js', ['canvas-files.js', 'text/javascript', browserRoot]],
+  ['/attachment-encoding.js', ['attachment-encoding.js', 'text/javascript', browserRoot]],
+  ['/canvas-review-import.js', ['canvas-review-import.js', 'text/javascript']],
+  ['/canvas-screen-authoring.js', ['canvas-screen-authoring.js', 'text/javascript']],
+  ['/canvas-development-outbox.js', ['canvas-development-outbox.js', 'text/javascript']],
+  ['/canvas-web-evidence.js', ['canvas-web-evidence.js', 'text/javascript']],
+  ['/development-inbox.js', ['development-inbox.js', 'text/javascript']],
+  ['/styles.css', ['styles.css', 'text/css']], ['/colors.css', ['colors.css', 'text/css']],
+  ['/canvas-routes.js', ['canvas-routes.js', 'text/javascript', browserRoot]],
+  ['/canvas-workspace.js', ['canvas-workspace.js', 'text/javascript', browserRoot]],
+  ['/canvas-board-transport.js', ['canvas-board-transport.js', 'text/javascript', browserRoot]],
+  ['/canvas-attachments.js', ['canvas-attachments.js', 'text/javascript']],
+  ['/canvas-composer.js', ['canvas-composer.js', 'text/javascript']],
+  ['/canvas-context.js', ['canvas-context.js', 'text/javascript']],
+  ['/canvas-conversation-flow.js', ['canvas-conversation-flow.js', 'text/javascript']],
+  ['/canvas-creation.js', ['canvas-creation.js', 'text/javascript']],
+  ['/canvas-development.js', ['canvas-development.js', 'text/javascript']],
+  ['/canvas-file-actions.js', ['canvas-file-actions.js', 'text/javascript']],
+  ['/canvas-implementation-panel.js', ['canvas-implementation-panel.js', 'text/javascript']],
+  ['/canvas-navigation.js', ['canvas-navigation.js', 'text/javascript']],
+  ['/canvas-policy-panel.js', ['canvas-policy-panel.js', 'text/javascript']],
+  ['/canvas-policy-review.js', ['canvas-policy-review.js', 'text/javascript']],
+  ['/canvas-policy-workflow.js', ['canvas-policy-workflow.js', 'text/javascript']],
+  ['/canvas-preview.js', ['canvas-preview.js', 'text/javascript']],
+  ['/canvas-screen-editing.js', ['canvas-screen-editing.js', 'text/javascript']],
+  ['/canvas-startup.js', ['canvas-startup.js', 'text/javascript']],
+  ['/canvas-state.js', ['canvas-state.js', 'text/javascript']],
+  ['/canvas-workspace-view.js', ['canvas-workspace-view.js', 'text/javascript']],
+  ['/composer-suggestion.js', ['composer-suggestion.js', 'text/javascript']],
+  ['/policy-document.js', ['policy-document.js', 'text/javascript']],
+  ['/review-prototype.mjs', ['review-prototype.mjs', 'text/javascript', fileURLToPath(new URL('../../../../lib/', import.meta.url))]],
+  ['/workflow-machine.mjs', ['workflow-machine.mjs', 'text/javascript', contractsRoot]],
+  ['/review-bridge-import.mjs', ['review-bridge-import.mjs', 'text/javascript', fileURLToPath(new URL('../../../../lib/', import.meta.url))]],
+  ['/development-request-message.mjs', ['development-request-message.mjs', 'text/javascript']],
+  ['/composer-edit.mjs', ['composer-edit.mjs', 'text/javascript', fileURLToPath(new URL('../../../../lib/', import.meta.url))]],
+  ['/attachment-rules.mjs', ['attachment-rules.mjs', 'text/javascript', fileURLToPath(new URL('../../../../lib/', import.meta.url))]],
+  ['/projects', ['projects.html', 'text/html']],
+  ['/settings', ['projects.html', 'text/html']],
+  ['/projects.js', ['projects.js', 'text/javascript']],
+  ['/projects.css', ['projects.css', 'text/css']],
+  ['/tools', ['tools.html', 'text/html']],
+  ['/tools.js', ['tools.js', 'text/javascript']],
+  ['/tools.css', ['tools.css', 'text/css']],
+  ['/work', ['work.html', 'text/html']],
+  ['/work.js', ['work.js', 'text/javascript']],
+  ['/work.css', ['work.css', 'text/css']],
+  ['/review-pilot', ['index.html', 'text/html', reviewRoot]],
+  ['/review-pilot-assets/main.js', ['review-pilot-assets/main.js', 'text/javascript', reviewRoot]],
+  ['/review-pilot-assets/main.css', ['review-pilot-assets/main.css', 'text/css', reviewRoot]],
+]);
+
+export function serveCanvasAsset(res: Response, path: string) {
+  if (path === '/favicon.ico') {
+    res.writeHead(204);
+    res.end();
+    return true;
+  }
+  const staticFile = staticFiles.get(path);
+  if (staticFile) {
+    const [file, type, directory = publicRoot] = staticFile;
+    let content;
+    try { content = readFileSync(resolve(directory, file)); }
+    catch (error) {
+      if (directory === reviewRoot && errorCode(error) === 'ENOENT') {
+        reject('읽기 전용 검토 패널을 먼저 빌드해 주세요.', 404);
+      }
+      throw error;
+    }
+    const images = ['/', '/conversations'].includes(path) ? " img-src 'self' blob:;" : '';
+    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self';" + images + " frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+    res.writeHead(200, { 'Content-Type': type + '; charset=utf-8' });
+    res.end(content);
+    return true;
+  }
+  return false;
+}

@@ -1,11 +1,56 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { hash } from '../lib/policy.mjs';
-import { readFileSync } from 'node:fs';
 import { policyImplementation, policyImplementationResponse, verifyPolicyImplementation } from '../lib/policy-implementation.mjs';
+
+test('저장소의 구현 근거는 실제 소스에서 한 곳을 가리킨다', () => {
+  const root = new URL('../', import.meta.url);
+  const registry = JSON.parse(readFileSync(new URL('policies/implementations.json', root), 'utf8'));
+  for (const entries of Object.values(registry.projects)) {
+    for (const entry of entries) {
+      for (const { path, anchor, lines } of entry.implementation) {
+        const source = readFileSync(new URL(path, root), 'utf8').split(/\r?\n/);
+        const description = entry.scenario + ' · ' + path + ' · ' + anchor;
+        assert.equal(source.filter(line => line.includes(anchor)).length, 1, description);
+        assert.ok(source.findIndex(line => line.includes(anchor)) + lines <= source.length, description);
+      }
+    }
+  }
+});
+
+test('공용 브라우저 입력이 바뀌면 연결된 Cucumber 결과 버전만 갱신한다', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'canvas-browser-version-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, 'policies'));
+  const source = 'Feature: Canvas\n  Scenario: Open panel\n    Given a panel\n';
+  const write = (path, text) => writeFileSync(join(root, path), text);
+  write('policies/canvas.feature', source);
+  write('panel.js', 'export const panel = true;\n');
+  write('transport.js', 'export const ready = false;\n');
+  write('steps.mjs', '// Test support\n');
+  const entry = {
+    policyFile: 'policies/canvas.feature', policySha256: hash(source), scenario: 'Open panel',
+    implementation: [{ path: 'panel.js', anchor: 'export const panel', lines: 1 }],
+    checks: [{ path: 'steps.mjs', test: 'panel' }],
+    cucumber: { support: ['steps.mjs'], inputGroup: 'browser' },
+  };
+  write('policies/implementations.json', JSON.stringify({
+    version: 1, projects: { canvas: [entry] }, cucumberInputGroups: { browser: ['transport.js'] },
+  }));
+  const tests = async () => (await policyImplementation(root, 'canvas', source, true))[0].productTests;
+  const [beforeNode, beforeCucumber] = await tests();
+  assert.ok(beforeCucumber.version);
+  write('transport.js', 'export const ready = true;\n');
+  const [afterNode, afterCucumber] = await tests();
+  assert.equal(afterNode.version, beforeNode.version);
+  assert.notEqual(afterCucumber.version, beforeCucumber.version);
+  assert.equal(afterCucumber.runnable, true);
+  rmSync(join(root, 'transport.js'));
+  assert.equal((await tests())[1].status, 'unavailable');
+});
 
 test('구현 검사 결과는 연결된 정책과 실제 소스 버전에만 적용한다', async () => {
   const root = mkdtempSync(join(tmpdir(), 'canvas-implementation-'));

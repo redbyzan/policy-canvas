@@ -178,7 +178,7 @@ if (process.argv.includes('--version')) {
         cwd: directory, env: handoff ? { ...env, POLICY_CANVAS_LOCAL_HANDOFF: '1' } : env,
       });
       children.push(server);
-      return { ...server, origin: 'http://127.0.0.1:' + port, project: '/p/' + id };
+      return { ...server, origin: 'http://127.0.0.1:' + port, project: '/p/' + id, stop: () => stop(server) };
     },
     async close() {
       await Promise.all(children.map(stop));

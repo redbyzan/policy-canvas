@@ -1,17 +1,18 @@
 import type { Request, Response } from 'express';
-import type { IncomingMessage } from 'node:http';
+import { HttpError, json, reject, respond } from './http.js';
+import { publicRoot, serveCanvasAsset } from './canvas/assets.js';
+import { handleCanvasUpload } from './canvas/upload.js';
+import { readCanvasRelations } from './canvas/relations.js';
+import { draftAttachmentPreview, sentAttachmentPreview, storeDialogue } from './conversations/attachments.js';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { isReviewFrameId, parseReviewResponse } from '../../../packages/contracts/review.mjs';
-import { policyDocument, policyReadingView } from '../../../lib/policy-document.mjs';
+import { policyDocument } from '../../../lib/policy-document.mjs';
 import { cliApprovalMessage, developmentCompletionMessage } from '../../../lib/policy-review-client.mjs';
 import { developmentCommit } from './development-completion.js';
 import { prepareEvidence, readEvidence, storeEvidence } from './development-evidence.js';
-import { policyImplementationResponse, runPolicyCucumber, verificationTargets } from '../../../lib/policy-implementation.mjs';
+import { verificationTargets } from '../../../lib/policy-implementation.mjs';
 import { createCodexConnector, type CodexDevelopmentNotice } from '../../../lib/codex.mjs';
 import { contextCards, createContextScope, type ContextCitation, type ContextScope, type ContextSource } from '../../../lib/policy-context.mjs';
 import { contextPath, createContextMcp } from '../../../lib/policy-context-mcp.mjs';
@@ -20,10 +21,10 @@ import { createScreenshotStore, referencedScreenshots } from './dialogue-screens
 import { autoSectionRule, cssDesignTokens, designBaselineValue, designEditRules, designPropertyLabel, htmlAreaProposalPatch, htmlAreaRule,
   isAreaChildOrder, isComposerSpacing, isHtmlAreaPatch, isNearbyAreaKey, isScreenEditValue, matchesDesignArea, pixelTokens, usesDeclaredCssTokens,
   type DesignEditRule, type ScreenEditValue } from '../../../lib/composer-edit.mjs';
-import { canvasFileReference, parseCanvasFiles, readCanvasPreview, storeCanvasFiles } from '../../../lib/canvas-files.mjs';
-import { attachmentInputs, attachmentRequestBytes, readUploads, type DocumentPreview, type Upload } from '../../../lib/attachments.mjs';
+import { canvasFileReference, readCanvasPreview } from '../../../lib/canvas-files.mjs';
+import { attachmentRequestBytes, readUploads, type Upload } from '../../../lib/attachments.mjs';
 import { buildPrompt, contract, documentDraftFrom, documentInteraction, draftFrom, hash, normalizeFollowUp, policyTextFrom,
-  type Attachment, type Draft, type Frame, type Message, type Policy, type Project } from '../../../lib/policy.mjs';
+  type Draft, type Frame, type Message, type Policy, type Project } from '../../../lib/policy.mjs';
 import { judgeObservations, normalizeForm, openWorkflowSource, renderWorkflowForm, workflowBindings, workflowDraft, workflowPrompt,
   workflowSource } from '../../../lib/conversation-workflow.mjs';
 import { validChannel } from '../../../lib/workflow-machine.mjs';
@@ -38,13 +39,17 @@ import { readWorkspace, type Conversation, type ConversationContent, type Create
   type DevelopmentBrief } from './workspace.js';
 import { manualScreenSpec, normalizeScreenSpec, openScreenCatalog, renderAuthoredScreen, screenAuthoringContext,
   screenInstructionsFor, type ScreenCatalog, type ScreenSpec, type WorkflowForm } from '../../../lib/screen-authoring.mjs';
-import { defaultProjectId, repositoryPattern, type ProjectEntry, type ProjectLocation } from './project-registry.js';
-import { inspectHandoffRepository, publishHandoff, type HandoffInput } from './github-handoff.js';
-import { canonicalJson, leaksCredentials, loadOperationRegistry, observeMatches, operationVersion, operationView,
-  parseOperationFeature, projectOperations, runOperationProbe, type OperationEntry } from '../../../lib/operations.mjs';
+import { defaultProjectId, type ProjectEntry, type ProjectLocation } from './project-registry.js';
+import { githubReceipts } from './github-receipts.js';
+import { handoffOperation, inspectHandoffRepository, publishHandoff, type HandoffInput } from './github-handoff.js';
+import { loadOperationRegistry, projectOperations } from '../../../lib/operations.mjs';
+import { createOperationService } from './operations/service.js';
+import { operationAction, operationRoutes } from './operations/routes.js';
+import { replacePolicyDraft } from './policies/draft.js';
+import { handlePolicyRoute, isPolicyRoute } from './policies/routes.js';
+import { errorCode, type SnapshotStore } from './state/snapshots.js';
 import { reviewScreenChange, screenChangeLabel, type ChangePolicy, type ScreenChangeAction, type ScreenChange } from './screen-change.js';
 
-const publicRoot = fileURLToPath(new URL('../../../public/', import.meta.url));
 const fileScreenCatalog = openScreenCatalog(JSON.stringify({
   version: 1, layouts: ['stack', 'columns'],
   colors: { canvas: '--pc-canvas', surface: '--pc-paper', border: '--pc-frame-line', ink: '--pc-ink', muted: '--pc-muted', accent: '--pc-accent' },
@@ -53,7 +58,6 @@ const fileScreenCatalog = openScreenCatalog(JSON.stringify({
     { id: 'status', label: '상태', kind: 'status' }, { id: 'disclosure', label: '상세 정보', kind: 'disclosure' }],
 }), readFileSync(resolve(publicRoot, 'colors.css'), 'utf8'),
 { id: 'policy-canvas-default', label: 'Policy Canvas 기본 디자인', version: '1' });
-const reviewRoot = fileURLToPath(new URL('../../web/dist/', import.meta.url));
 const connector = createCodexConnector();
 const stylesFromHtml = (html: string) =>
   [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map(([, css]) => css).join('\n');
@@ -65,7 +69,7 @@ const reviewBridge = bridgeBundle ? readFileSync(bridgeBundle, 'utf8').replace(/
 const registeredHtmlBridge = reviewBridge.includes('data-policy-canvas-anchor-only')
   ? '<script data-policy-canvas-anchor-only>' + reviewBridge + '</script>' : '';
 
-interface Proposal {
+export interface Proposal {
   id: string;
   frameId: string;
   label: '검토 초안';
@@ -94,100 +98,18 @@ function reviewProposals(value: unknown, frames: Map<string, Frame>): Proposal[]
   });
 }
 
-function errorCode(error: unknown) {
-  return error instanceof Error && 'code' in error ? error.code : undefined;
-}
-
-export function respond(res: Response, status: number, value: unknown) {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
-  res.end(JSON.stringify(value));
-}
-export class HttpError extends Error {
-  constructor(readonly status: number, message: string) { super(message); }
-}
-function reject(message: string, status = 422): never {
-  throw new HttpError(status, message);
-}
 function isDialogueId(value: unknown): value is string {
   return typeof value === 'string' && /^[0-9a-f]{32}$/.test(value);
 }
-export async function json(req: IncomingMessage, limit = 24_000): Promise<Record<string, unknown>> {
-  if (req.headers['content-type'] !== 'application/json') reject('JSON 요청이 필요합니다.', 415);
-  let size = 0;
-  const chunks: Buffer[] = [];
-  for await (const part of req) {
-    size += part.length;
-    if (size > limit) reject('입력이 너무 깁니다.', 413);
-    chunks.push(part);
-  }
-  try {
-    const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    if (body && typeof body === 'object' && !Array.isArray(body)) return body as Record<string, unknown>;
-  } catch { /* invalid JSON */ }
-  reject('요청 내용을 확인해 주세요.', 400);
-}
-const staticFiles = new Map<string, [file: string, type: string, directory?: string]>([
-  ['/', ['index.html', 'text/html']], ['/conversations', ['index.html', 'text/html']], ['/app.js', ['app.js', 'text/javascript']],
-  ['/styles.css', ['styles.css', 'text/css']], ['/colors.css', ['colors.css', 'text/css']],
-  ['/composer-suggestion.js', ['composer-suggestion.js', 'text/javascript']],
-  ['/development-inbox.js', ['development-inbox.js', 'text/javascript']],
-  ['/policy-document.js', ['policy-document.js', 'text/javascript']],
-  ['/review-prototype.mjs', ['review-prototype.mjs', 'text/javascript', fileURLToPath(new URL('../../../lib/', import.meta.url))]],
-  ['/review-bridge-import.mjs', ['review-bridge-import.mjs', 'text/javascript', fileURLToPath(new URL('../../../lib/', import.meta.url))]],
-  ['/workflow-machine.mjs', ['workflow-machine.mjs', 'text/javascript', fileURLToPath(new URL('../../../lib/', import.meta.url))]],
-  ['/composer-edit.mjs', ['composer-edit.mjs', 'text/javascript', fileURLToPath(new URL('../../../lib/', import.meta.url))]],
-  ['/development-request-message.mjs', ['development-request-message.mjs', 'text/javascript']],
-  ['/attachment-rules.mjs', ['attachment-rules.mjs', 'text/javascript', fileURLToPath(new URL('../../../lib/', import.meta.url))]],
-  ['/projects', ['projects.html', 'text/html']],
-  ['/settings', ['projects.html', 'text/html']],
-  ['/projects.js', ['projects.js', 'text/javascript']],
-  ['/projects.css', ['projects.css', 'text/css']],
-  ['/tools', ['tools.html', 'text/html']],
-  ['/tools.js', ['tools.js', 'text/javascript']],
-  ['/tools.css', ['tools.css', 'text/css']],
-  ['/work', ['work.html', 'text/html']],
-  ['/work.js', ['work.js', 'text/javascript']],
-  ['/work.css', ['work.css', 'text/css']],
-  ['/review-pilot', ['index.html', 'text/html', reviewRoot]],
-  ['/review-pilot-assets/main.js', ['review-pilot-assets/main.js', 'text/javascript', reviewRoot]],
-  ['/review-pilot-assets/main.css', ['review-pilot-assets/main.css', 'text/css', reviewRoot]],
-]);
-
 export function createProjectHandler(location: ProjectLocation, listProjects: () => ProjectEntry[], origin: string,
-  isCurrent: () => boolean, strictBuild = false, developmentKey?: string,
+  isCurrent: () => boolean, store: SnapshotStore, stateKey: string, strictBuild = false, developmentKey?: string,
   cliAuthority?: (message: string, mac: string) => string | undefined, codexThread?: string) {
   const { id, name, projectRoot, stateDirectory } = location;
-  const statePath = resolve(stateDirectory, 'workspace.json');
   const attachmentRoot = resolve(stateDirectory, 'attachment-previews');
   const canvasFileRoot = resolve(stateDirectory, 'canvas-files');
   const evidenceDirectory = resolve(stateDirectory, 'development-evidence');
-  let state = readWorkspace({ history: [], revision: 0 });
+  let state = readWorkspace(store.read<Parameters<typeof readWorkspace>[0]>(stateKey) ?? { history: [], revision: 0 });
   mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
-  try { state = readWorkspace(JSON.parse(readFileSync(statePath, 'utf8'))); }
-  catch (error) { if (errorCode(error) !== 'ENOENT') throw error; }
-  // Explicit, user-maintained relations for Auto Arrange. Read-only here; unreadable or malformed input means no relations.
-  function readCanvasRelations() {
-    const ids = (value: unknown, pattern: RegExp) => Array.isArray(value)
-      ? value.filter((item): item is string => typeof item === 'string' && pattern.test(item)).slice(0, 200) : [];
-    const frame = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
-    const file = /^file-[a-f0-9]{32}$/;
-    try {
-      if (!projectRoot) return {};
-      const saved = JSON.parse(readFileSync(resolve(projectRoot, 'canvas-relations.json'), 'utf8'));
-      if (saved?.version !== 1) return {};
-      const list = (value: unknown) => Array.isArray(value)
-        ? value.slice(0, 100).filter((item): item is Record<string, unknown> =>
-          Boolean(item) && typeof item === 'object' && !Array.isArray(item))
-        : [];
-      return {
-        flows: list(saved.flows).map(item => ({ title: typeof item.title === 'string' ? item.title.slice(0, 80) : '', steps: ids(item.steps, frame) })),
-        variants: list(saved.variants).filter(item => typeof item.of === 'string' && frame.test(item.of))
-          .map(item => ({ of: item.of, frames: ids(item.frames, frame) })),
-        materials: list(saved.materials).filter(item => typeof item.for === 'string' && frame.test(item.for))
-          .map(item => ({ for: item.for, files: ids(item.files, file) })),
-      };
-    } catch { return {}; }
-  }
   const screenshots = createScreenshotStore(stateDirectory);
   screenshots.sweep(referencedScreenshots(state), 10 * 60_000);
 
@@ -197,6 +119,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
   let demo = '';
   let editorImage: Upload[] = [];
   let screenImages: ReturnType<typeof attachAgentScreens>['images'] = new Map();
+  const embeddedCaptures = new Map<string, string>();
   let screens = new Map<string, Frame>();
   // 'absent': no build configured; 'invalid': configured but unreadable/failed verification.
   let buildState: 'ready' | 'absent' | 'invalid' = projectRoot ? 'ready' : location.buildConfigured ? 'invalid' : 'absent';
@@ -241,6 +164,17 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         [id, { id, title, device, surface, notes, imageUrl, width, height, commit, artifact, capture, html, component, policyIds,
           sources: Array.isArray(sources) ? sources.filter(item => typeof item?.path === 'string' && item.path.length <= 500 &&
             !item.path.startsWith('/') && !item.path.split('/').includes('..') && /^[a-f0-9]{64}$/.test(item.sha256)).slice(0, 40) : undefined }]));
+      const rasterSource = /^data:image\/(?:png|webp|jpeg);base64,[a-z0-9+/=]+$/i;
+      for (const frame of catalog.frames) {
+        if (frame.image && !frame.imageUrl && rasterSource.test(frame.image)) embeddedCaptures.set(frame.id, frame.image);
+      }
+      if (catalog.frames.some(frame => frame.capture && !frame.imageUrl && !embeddedCaptures.has(frame.id))) {
+        for (const [, frameId, artboard] of board.matchAll(/<article class="canvas-artboard" data-frame-id="([a-z0-9-]+)">([\s\S]*?)<\/article>/g)) {
+          if (!frameId || !artboard || !screens.get(frameId)?.capture || embeddedCaptures.has(frameId)) continue;
+          const src = /<img\b[^>]*\bsrc="([^"]+)"/.exec(artboard)?.[1];
+          if (src && rasterSource.test(src)) embeddedCaptures.set(frameId, src);
+        }
+      }
       let htmlTotal = 0;
       for (const entry of loaded.htmlScreens ?? []) {
         const frame = screens.get(entry.frameId);
@@ -282,6 +216,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     board = '';
     demo = '';
     screenImages = new Map();
+    embeddedCaptures.clear();
     screens = new Map();
     policies = new Map();
     proposals = [];
@@ -313,9 +248,9 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
   const handoffChecks = new Map<string, { token: string; version: string; expiresAt: number; opened: boolean }>();
 
   function save(next: Workspace) {
-    const temporary = statePath + '.next';
-    writeFileSync(temporary, JSON.stringify(next, null, 2), { mode: 0o600 });
-    renameSync(temporary, statePath);
+    if (!isCurrent() || !store.save(stateKey, state.revision, next)) {
+      reject('새로운 정책 변경이 있습니다. 페이지를 새로 열어 주세요.', 409);
+    }
     state = next;
   }
   function workspaceView() {
@@ -377,6 +312,14 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
   const storeOperation = (key: string, work: OperationWork) => save({
     ...state, revision: state.revision + 1, operations: { ...(state.operations ?? {}), [key]: work },
   });
+  const operationService = createOperationService({
+    id, operations, stateDirectory, isCurrent,
+    repositoryForProject: () => listProjects().find(record => record.id === id)?.repository,
+    operationWork, storeOperation, inspection, inspected,
+  });
+  const operationHttp = operationRoutes(operationService, () => ({
+    project: { id, name }, requestKey, revision: state.revision,
+  }), workspaceView);
   const executable = (work: Pick<ScreenWork, 'draft'>) => work.draft?.manifest.interaction === contract.interaction;
   function canApprove<T extends Pick<ScreenWork, 'draft'>>(work: T, id: string): work is T & { draft: Draft } {
     const manifest = work.draft?.manifest;
@@ -392,6 +335,9 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
   }
   function currentApproval<T extends Pick<ScreenWork, 'draft' | 'approved'>>(work: T, id: string): work is T & { draft: Draft; approved: NonNullable<T['approved']> } {
     return canApprove(work, id) && work.approved?.digest === work.draft.digest;
+  }
+  function currentDecline(work: ScreenWork, id: string) {
+    return canApprove(work, id) ? work.declinedDrafts?.[work.draft.digest] : undefined;
   }
   const storeScreen = (id: string, work: ScreenWork, updates: Partial<Workspace> = {}) => save({
     ...state, ...updates, revision: state.revision + 1, screens: { ...state.screens, [id]: work },
@@ -640,6 +586,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     return legacy.sha256 === artifact ? legacy : current;
   }
 
+
   function requireScreenEdit(body: Record<string, unknown>, frameId: string, work: ScreenWork) {
     if (!frameEditors.some(editor => editor.frameId === frameId)) reject('이 화면에는 편집 규칙이 없습니다.', 404);
     const editor = editorFor(frameId, body.designRevision);
@@ -667,25 +614,6 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       storeScreen(frameId, withDraft(updated, { ...draft, manifest, digest: hash(JSON.stringify({ source: draft.source, manifest })) }, frameId), updates);
     } else storeScreen(frameId, updated, updates);
   }
-  function storeDialogue(user: Message, uploads: Upload[], documents: DocumentPreview[], commit: () => void) {
-    if (!uploads.length) return commit();
-    const turnId = randomBytes(16).toString('hex');
-    const directory = resolve(attachmentRoot, turnId);
-    mkdirSync(attachmentRoot, { recursive: true, mode: 0o700 });
-    mkdirSync(directory, { mode: 0o700 });
-    try {
-      let documentIndex = 0;
-      user.attachments = uploads.map(({ name, kind, bytes }, index) => {
-        const content = kind === 'image' ? bytes : JSON.stringify(documents[documentIndex++]);
-        writeFileSync(resolve(directory, String(index)), content, { mode: 0o600, flag: 'wx' });
-        return { name, kind, previewId: turnId + '-' + index };
-      });
-      commit();
-    } catch (error) {
-      rmSync(directory, { recursive: true, force: true });
-      throw error;
-    }
-  }
   // Same scope rules as sent attachments, but the lookup key is a saved assistant citation, never a path.
   function citedScreenshot(frameId: unknown, id: unknown, conversationId: unknown) {
     if (!isConversationTarget(frameId) || typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id)) reject('이 대화에서 스크린샷을 찾지 못했습니다.', 404);
@@ -711,56 +639,10 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     }
     return created;
   }
-  function sentAttachmentPreview(frameId: unknown, id: unknown, conversationId: unknown) {
-    const [, turnId, index] = (typeof id === 'string' && /^([a-f0-9]{32})-(\d{1,2})$/.exec(id)) || [];
-    if (!turnId || index === undefined || !isConversationTarget(frameId)) {
-      reject('이 대화에서 첨부 파일을 찾지 못했습니다.', 404);
-    }
-    const file = (conversationFor(frameId, conversationId) ?? screenWork(frameId)).history
-      .flatMap(message => message.attachments ?? [])
-      .find((entry: Attachment) => entry.previewId === id);
-    if (!file) reject('이 대화에서 첨부 파일을 찾지 못했습니다.', 404);
-    let content: Buffer;
-    try { content = readFileSync(resolve(attachmentRoot, turnId, index)); }
-    catch (error) {
-      if (errorCode(error) === 'ENOENT') reject('첨부 파일의 미리보기를 찾지 못했습니다.', 404);
-      throw error;
-    }
-    if (file.kind === 'document') return { kind: file.kind, ...JSON.parse(content.toString('utf8')) };
-    const name = file.name.toLowerCase();
-    const mediaType = name.endsWith('.png') ? 'image/png' : name.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
-    return { kind: file.kind, mediaType, data: content.toString('base64') };
-  }
-  async function draftAttachmentPreview(res: Response, attachment: unknown) {
-    let uploads: Upload[];
-    try { uploads = readUploads([attachment]); }
-    catch (error) { reject(error instanceof Error ? error.message : '첨부 파일을 확인해 주세요.'); }
-    if (uploads[0]?.kind !== 'document') reject('미리 볼 문서를 선택해 주세요.');
-    const directory = await mkdtemp(resolve(tmpdir(), 'policy-preview-'));
-    const controller = new AbortController();
-    const abort = () => controller.abort();
-    res.once('close', abort);
-    try {
-      const { documents } = await attachmentInputs(uploads, directory, controller.signal);
-      if (!res.destroyed) respond(res, 200, { kind: 'document', ...documents[0] });
-    } catch (error) {
-      if (!controller.signal.aborted) reject(error instanceof Error ? error.message : '문서를 미리 보지 못했습니다.');
-    } finally {
-      res.off('close', abort);
-      await rm(directory, { recursive: true, force: true });
-    }
-  }
   function withDraft(work: ScreenWork, draft: Draft, frameId: string): ScreenWork {
-    if (draft.digest === work.draft?.digest) return work;
-    if (reviewToken?.frameId === frameId) reviewToken = null;
-    const prior = work.draft && work.approved?.digest === work.draft.digest
-      ? { draft: work.draft, approved: work.approved, review: work.review } : undefined;
-    const history = work.approvalHistory ?? [];
-    const archive = [prior, work.active].filter(item => item?.approved && item.draft);
-    const approvalHistory = [...new Map([...history, ...archive].map(item => [item?.approved ? item.approved.digest + ':' + item.approved.at : '', item])).values()]
-      .filter(item => item !== undefined);
-    return { ...work, ...(approvalHistory.length ? { approvalHistory } : {}), active: prior ?? work.active,
-      previous: work.draft?.source, draft, approved: null, review: null, handoffReview: undefined };
+    const next = replacePolicyDraft(work, draft);
+    if (next !== work && reviewToken?.frameId === frameId) reviewToken = null;
+    return next;
   }
   function inspection(id: string, digest: unknown, until: string) {
     return createHmac('sha256', inspectionKey).update(JSON.stringify([id, digest, state.revision, until])).digest();
@@ -925,7 +807,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       reject('이 개발지시서의 승인 버전 또는 대상 저장소가 바뀌었습니다.', 409);
     }
     const updated = { ...latest, ...fields };
-    save({ ...state, developmentRequests: { ...state.developmentRequests, [key]: updated } });
+    save({ ...state, revision: state.revision + 1, developmentRequests: { ...state.developmentRequests, [key]: updated } });
     return updated;
   }
   function requiresDevelopmentApproval(request: AgentDevelopmentRequest) {
@@ -1118,90 +1000,6 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       build, screen, design, review: { at: review.at, observed: review.observed }, files: Object.keys(input.files) } };
   }
 
-  function currentOperationIssue(work: OperationWork, repository: string | undefined, version: string | undefined) {
-    return work.handoff?.repository === repository && work.handoff?.version === version ? work.handoff?.issue : undefined;
-  }
-
-  function operationHandoffPackage(entry: OperationEntry, work: OperationWork) {
-    if (process.env.POLICY_CANVAS_LOCAL_HANDOFF !== '1') reject('프로젝트 로컬 모드에서 개발 요청을 보내 주세요.', 403);
-    const version = work.draft && operationVersion(entry, work.draft.digest);
-    if (!work.draft || !work.approved || work.approved.version !== version) {
-      reject('도구·API 정책과 기대 결과를 먼저 승인해 주세요.', 409);
-    }
-    if (!work.review || work.review.version !== version || work.draft.source !== entry.feature) {
-      reject('현재 원문과 기대 결과로 실행 검증을 다시 진행해 주세요.', 409);
-    }
-    const repository = listProjects().find(record => record.id === id)?.repository;
-    if (!repository) reject('프로젝트 설정에서 비공개 GitHub 저장소를 연결해 주세요.', 409);
-    const { source, digest } = work.draft;
-    const observedJson = canonicalJson(work.review.observed);
-    const contract = { formatVersion: 1, policyId: entry.policyId,
-      target: { id: entry.id, protocol: entry.protocol, operation: entry.operation }, expected: entry.expected };
-    if (leaksCredentials(source, observedJson, canonicalJson(contract.expected))) {
-      reject('전달할 정책과 검증 기록에서 로컬 경로 또는 인증정보를 제거해 주세요.');
-    }
-    const files = {
-      'policy.feature': source,
-      'contract.json': JSON.stringify(contract, null, 2) + '\n',
-      'review.json': JSON.stringify({ formatVersion: 1, policyId: entry.policyId, verifiedAt: work.review.at,
-        revision: work.review.revision, observed: work.review.observed }, null, 2) + '\n',
-    };
-    const requestId = hash(JSON.stringify([id, repository.toLowerCase(), entry.policyId, version, work.review.revision, work.review.at]));
-    const manifest = { formatVersion: 1, requestId, project: id, repository, policyId: entry.policyId,
-      policyDigest: digest, approvalVersion: version, approvedAt: work.approved.at, verifiedAt: work.review.at, revision: work.review.revision,
-      files: Object.fromEntries(Object.entries(files).map(([name, content]) => [name, hash(content)])) };
-    const input: HandoffInput = {
-      repository, id: requestId, title: entry.title,
-      issueMarkdown: [
-        '## 승인된 정책',
-        source.trimEnd().split('\n').map(line => '    ' + line).join('\n'),
-        '## 식별된 대상',
-        '`' + entry.id + '` — 프로토콜 `' + entry.protocol + '`, 연산 `' + entry.operation + '`',
-        '## 실행 명령',
-        '개발자 체크아웃에서 `npm run --silent ' + entry.script + '` 를 실행해 확인합니다.',
-        '## 실행 검증',
-        '검증 리비전 `' + work.review.revision + '`에서 기대 계약과 실제 관찰이 서버에서 일치함을 확인했습니다.',
-        '전달 파일은 이 커밋에 고정되어 있습니다.',
-      ].join('\n\n'),
-      files: { ...files, 'manifest.json': JSON.stringify(manifest, null, 2) + '\n' },
-    };
-    const issue = currentOperationIssue(work, repository, version);
-    return { input, issue, version, preview: { id: requestId, repository, title: entry.title, policyId: entry.policyId, issue,
-      gherkin: source, target: contract.target, expected: entry.expected, script: entry.script,
-      review: { at: work.review.at, revision: work.review.revision }, files: Object.keys(input.files) } };
-  }
-
-  async function observeOperation(entry: OperationEntry, work: OperationWork) {
-    const clearReview = () => {
-      if (work.review) storeOperation(entry.id, { ...work, review: null });
-    };
-    try {
-      if (work.draft?.source !== entry.feature) {
-        reject('이 정책의 자동 검수를 먼저 설정해 주세요.', 409);
-      }
-      const probe = await runOperationProbe(entry);
-      if (leaksCredentials(canonicalJson(probe.observed))) {
-        reject('검수 결과에 로컬 경로나 인증정보가 포함되어 있습니다.', 409);
-      }
-      const match = observeMatches(probe.observed, entry.expected);
-      if (!match) clearReview();
-      return { ...probe, match };
-    } catch (error) {
-      clearReview();
-      reject(error instanceof Error ? error.message : '자동 검수를 실행하지 못했습니다.', 409);
-    }
-  }
-
-  async function handoffOperation<T>(action: () => Promise<T>): Promise<T> {
-    try { return await action(); }
-    catch (error) {
-      if (error instanceof HttpError) throw error;
-      if (error instanceof Error && 'status' in error && typeof error.status === 'number') {
-        reject(error.message, error.status);
-      }
-      reject('GitHub와 통신하지 못했습니다. 로컬 gh 로그인과 저장소 권한을 확인한 뒤 다시 시도해 주세요.', 502);
-    }
-  }
   function catalogContext(frame: Frame, refs: Frame[]) {
     const direct = new Set([frame, ...refs].flatMap(item => item.policyIds ?? []));
     return [...policies.values()].map(policy => ({
@@ -1268,75 +1066,18 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     const message = [...conversation.history].reverse().find(item => item.role === 'assistant' && item.text);
     return message ? { kind: 'message', title: previewText(message.text), state: 'saved' } : null;
   }
-  const receiptDirectory = resolve(stateDirectory, 'handoff-requests');
-  const receiptName = /^[a-f0-9]{64}\.receipt\.json$/;
-  interface GitHubIssueRecord {
-    title: string;
-    repository: string;
-    number: number;
-    url: string;
-    version: string;
-    recordedAt: string | null;
-  }
-  function recordGitHubIssue(input: HandoffInput, digest: string, issue: { number: number; url: string }) {
-    mkdirSync(receiptDirectory, { recursive: true, mode: 0o700 });
-    const receipt: GitHubIssueRecord = { title: input.title, repository: input.repository, number: issue.number, url: issue.url,
-      version: digest, recordedAt: new Date().toISOString() };
-    const file = resolve(receiptDirectory, input.id + '.receipt.json');
-    const temporary = file + '.' + randomBytes(12).toString('hex');
-    try {
-      writeFileSync(temporary, JSON.stringify(receipt), { flag: 'wx', mode: 0o600 });
-      linkSync(temporary, file);
-    } catch (error) {
-      if (errorCode(error) !== 'EEXIST') throw error;
-    } finally {
-      rmSync(temporary, { force: true });
-    }
-  }
-  function githubIssueRecords() {
-    const records = new Map<string, GitHubIssueRecord>();
-    let incomplete = false;
-    const readRecord = (file: string) => {
-      try { return JSON.parse(readFileSync(resolve(receiptDirectory, file), 'utf8')); }
-      catch (error) {
-        if (errorCode(error) !== 'ENOENT') incomplete = true;
-        return null;
-      }
-    };
-    let files: string[];
-    try { files = readdirSync(receiptDirectory).filter(file => receiptName.test(file)); }
-    catch (error) {
-      if (errorCode(error) !== 'ENOENT') throw error;
-      files = [];
-    }
-    for (const file of files) {
-      const entry = readRecord(file);
-      if (!entry || typeof entry.title !== 'string' || typeof entry.repository !== 'string' || !repositoryPattern.test(entry.repository) ||
-          !Number.isSafeInteger(entry.number) || entry.number < 1 || typeof entry.version !== 'string' || !/^[a-f0-9]{64}$/.test(entry.version)) {
-        incomplete = true;
-        continue;
-      }
-      const { title, repository, number, version, recordedAt } = entry;
-      records.set(file.slice(0, 64), { title, repository, number, version,
-        url: 'https://github.com/' + repository + '/issues/' + number, recordedAt: typeof recordedAt === 'string' ? recordedAt : null });
-    }
+  const { recordGitHubIssue, githubIssueRecords } = githubReceipts(stateDirectory);
+
+  function currentHandoffReceipt() {
     const frameId = project?.offlineHandoff?.frameId;
-    if (frameId) {
-      const work = screenWork(frameId);
-      try {
-        const { input } = handoffPackage(frameId, work, work.draft?.digest);
-        if (!records.has(input.id)) {
-          const completed = readRecord(input.id + '.completed');
-          if (completed && Number.isSafeInteger(completed.number) && completed.number > 0 && /^[a-f0-9]{40}$/.test(completed.commit)) {
-            records.set(input.id, { title: input.title, repository: input.repository, number: completed.number,
-              url: 'https://github.com/' + input.repository + '/issues/' + completed.number, version: work.draft!.digest, recordedAt: null });
-          } else if (completed) incomplete = true;
-        }
-      } catch (error) {
-        if (!(error instanceof HttpError)) throw error;
-      }
+    if (!frameId) return;
+    const work = screenWork(frameId);
+    try {
+      const { input } = handoffPackage(frameId, work, work.draft?.digest);
+      return { input, digest: work.draft!.digest };
+    } catch (error) {
+      if (!(error instanceof HttpError)) throw error;
     }
-    return { github: [...records.values()], githubIncomplete: incomplete };
   }
 
   function projectWork(url: URL) {
@@ -1377,7 +1118,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       .sort((a, b) => b.savedAt.localeCompare(a.savedAt) || a.id.localeCompare(b.id));
     const reviewPolicies = registered.flatMap(({ id: frameId, title }) => {
       const work = screenWork(frameId);
-      if (!canApprove(work, frameId) || currentApproval(work, frameId)) return [];
+      if (!canApprove(work, frameId) || currentApproval(work, frameId) || currentDecline(work, frameId)) return [];
       return [{ frameId, title, draftTitle: work.draft.title, digest: work.draft.digest,
         link: './?screen=' + frameId + '&panel=policy&draft=' + work.draft.digest }];
     });
@@ -1428,7 +1169,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         history: found.item.readOnly ? found.conversation.history.map(({ role, text, attachments }) =>
           ({ role, text, attachments: (attachments ?? []).map(file => ({ name: previewText(file.name, 120) })) })) : [] };
     }
-    const { github, githubIncomplete } = githubIssueRecords();
+    const { github, githubIncomplete } = githubIssueRecords(currentHandoffReceipt);
     for (const [operation, work] of Object.entries(state.operations ?? {})) {
       if (work.handoff) github.push({ title: operations.find(item => item.id === operation)?.title ?? operation,
         repository: work.handoff.repository, number: work.handoff.issue.number, url: work.handoff.issue.url,
@@ -1439,30 +1180,11 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       review: { policies: reviewPolicies, development: reviewDevelopment }, requests: described, request: detail, conversation, github, githubIncomplete };
   }
   async function handle(req: Request, res: Response, url: URL, prefix: string) {
-    if (req.method === 'GET' && url.pathname === '/favicon.ico') {
-      res.writeHead(204);
-      return res.end();
-    }
+    if (req.method === 'GET' && serveCanvasAsset(res, url.pathname)) return;
     // Internal context MCP: authenticated by its per-request bearer instead of the browser session headers.
     if (url.pathname === contextPath) {
       if (prefix !== '/p/' + id) return respond(res, 404, { error: '프로젝트 범위를 확인해 주세요.' });
       return contextMcp.handle(req, res);
-    }
-    const staticFile = staticFiles.get(url.pathname);
-    if (req.method === 'GET' && staticFile) {
-      const [file, type, directory = publicRoot] = staticFile;
-      let content;
-      try { content = readFileSync(resolve(directory, file)); }
-      catch (error) {
-        if (directory === reviewRoot && errorCode(error) === 'ENOENT') {
-          reject('읽기 전용 검토 패널을 먼저 빌드해 주세요.', 404);
-        }
-        throw error;
-      }
-      const images = ['/', '/conversations'].includes(url.pathname) ? " img-src 'self' blob:;" : '';
-      res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self';" + images + " frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
-      res.writeHead(200, { 'Content-Type': type + '; charset=utf-8' });
-      return res.end(content);
     }
     if (req.method === 'GET' && url.pathname.startsWith('/agent-screens/')) {
       const image = screenImages.get(url.pathname.slice('/agent-screens/'.length));
@@ -1526,7 +1248,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       const fileCatalog = '<script type="application/json" id="policy-canvas-files">' +
         JSON.stringify(Object.values(state.canvasFiles ?? {})).replaceAll('<', '\\u003c') + '</script>';
       const relationCatalog = '<script type="application/json" id="policy-canvas-relations">' +
-        JSON.stringify(readCanvasRelations()).replaceAll('<', '\\u003c') + '</script>';
+        JSON.stringify(readCanvasRelations(projectRoot)).replaceAll('<', '\\u003c') + '</script>';
       const arrange = readFileSync(resolve(publicRoot, 'canvas-arrange.js'), 'utf8');
       const styled = liveBoard.slice(0, scriptEnd) + '<style>' + css + '</style>' + createdCatalog + deletedCatalog + fileCatalog +
         relationCatalog + '<script>' + arrange.replace(/<\/script/gi, '<\\/script') + '</script><script>' +
@@ -1711,6 +1433,23 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       return respond(res, 200, url.searchParams.get('view') === 'document' ?
         { ...response, document: policyDocument(draft?.source) } : response);
     }
+    if (req.method === 'GET' && url.pathname === '/api/agent-screen-preview') {
+      const frameId = url.searchParams.get('screen');
+      if (!isReviewFrameId(frameId)) reject('미리 볼 화면을 확인해 주세요.', 400);
+      const frame = screens.get(frameId);
+      if (!frame || state.deletedScreens?.[frameId]) reject('미리 볼 화면을 찾지 못했습니다.', 404);
+      const work = screenWork(frameId);
+      const artifact = workflowScreenArtifact(frameId, work) ?? frame.artifact ?? project?.artifact;
+      if (!artifact || url.searchParams.get('artifact') !== artifact) reject('화면 버전이 바뀌었습니다. 검토 카드를 다시 열어 주세요.', 409);
+      const { width = 1200, height = 800 } = frame;
+      const html = registeredHtml.get(frameId)?.html ?? (frameId === htmlFrame ? asset : undefined);
+      if (html) return respond(res, 200, { kind: 'html', html, width, height });
+      const image = frame.imageUrl?.startsWith('/agent-screens/')
+        ? screenImages.get(frame.imageUrl.slice('/agent-screens/'.length)) : undefined;
+      const src = image && ['image/png', 'image/webp', 'image/jpeg'].includes(image.type)
+        ? 'data:' + image.type + ';base64,' + image.bytes.toString('base64') : embeddedCaptures.get(frameId);
+      return respond(res, 200, src ? { kind: 'image', src, width, height } : null);
+    }
     if (req.method === 'GET' && url.pathname === '/api/agent-review') {
       const projectInfo = { id, name };
       const frameId = url.searchParams.get('screen');
@@ -1725,18 +1464,21 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       if (!frame) reject('검토할 화면을 찾지 못했습니다.', 404);
       const work = screenWork(frameId);
       const approved = currentApproval(work, frameId);
+      const declined = currentDecline(work, frameId);
       const previousApproval = work.active && currentApproval(work.active, frameId) ? work.active.approved : null;
       const audit = (record: { actor?: string; channel?: string }) => ({
         ...(record.actor ? { actor: record.actor } : {}), ...(record.channel ? { channel: record.channel } : {}) });
+      const artifact = workflowScreenArtifact(frameId, work) ?? frame.artifact ?? project?.artifact;
       return respond(res, 200, {
         project: projectInfo,
-        screen: { id: frame.id, title: frame.title },
+        screen: { id: frame.id, title: frame.title, artifact },
         // The workspace revision a CLI approval must present; any other change invalidates it.
         revision: state.revision,
         review: work.draft ? {
           title: work.draft.title, source: work.draft.source, digest: work.draft.digest,
-          status: approved ? 'approved' : canApprove(work, frameId) ? 'pending' : 'stale',
+          status: approved ? 'approved' : declined ? 'declined' : canApprove(work, frameId) ? 'pending' : 'stale',
           approvedAt: approved ? work.approved.at : null,
+          ...(declined && { declinedAt: declined.at }),
           ...(approved ? { approval: { at: work.approved.at, ...audit(work.approved) } } : {}),
         } : null,
         previousApproval: previousApproval ? { digest: previousApproval.digest, at: previousApproval.at, ...audit(previousApproval) } : null,
@@ -1757,6 +1499,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       // No await between these checks and the commit, so a competing change cannot interleave.
       const work = screenWork(screenId);
       if (!canApprove(work, screenId) || work.draft.digest !== digest) reject('검토한 버전이 바뀌었습니다. 다시 검토해 주세요.', 409);
+      if (currentDecline(work, screenId)) reject('거절된 정책입니다. 내용을 수정한 뒤 다시 검토해 주세요.', 409);
       if (currentApproval(work, screenId)) return respond(res, 200, { created: false, approval: work.approved });
       if (revision !== state.revision) reject('검토한 이후 작업 공간이 바뀌었습니다. 다시 검토해 주세요.', 409);
       const prior = [work.active, ...(work.approvalHistory ?? [])].find(record =>
@@ -1849,19 +1592,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         'Content-Security-Policy': "default-src 'none'; sandbox" });
       return res.end(bytes);
     }
-    if (req.method === 'GET' && url.pathname === '/api/operations') {
-      const repository = listProjects().find(record => record.id === id)?.repository;
-      return respond(res, 200, { project: { id, name }, requestKey, revision: state.revision,
-        operations: operations.map(entry => {
-          const work = operationWork(entry.id);
-          const version = work.draft && operationVersion(entry, work.draft.digest);
-          const approved = Boolean(version && work.approved?.version === version);
-          const connected = work.draft?.source === entry.feature;
-          const review = approved && connected && work.review?.version === version ? work.review : null;
-          const issue = approved ? currentOperationIssue(work, repository, version) : undefined;
-          return { ...operationView(entry), work: { draft: work.draft, approved, connected, verified: Boolean(review), review, issue } };
-        }) });
-    }
+    if (req.method === 'GET' && url.pathname === '/api/operations') return operationHttp.list(res);
     if (req.method === 'GET' && url.pathname === '/api/models') {
       return respond(res, 200, await connector.detect(url.searchParams.get('refresh') === '1'));
     }
@@ -1896,44 +1627,10 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       const updated = updateDevelopmentRequest(request, { evidence: [...evidence, prepared.item] });
       return respond(res, 201, { evidence: updated.evidence });
     }
-    if (url.pathname === '/api/policy-document') {
-      const sourceLimit = 512 * 1024 + 32; // Imported policy plus a Gherkin fence.
-      const { source } = await json(req, sourceLimit * 6 + 64);
-      if (typeof source !== 'string') reject('확인할 정책 내용을 선택해 주세요.', 400);
-      return respond(res, 200, { document: Buffer.byteLength(source) <= sourceLimit ? policyReadingView(source) : null });
-    }
-    if (url.pathname === '/api/policy-implementation' || url.pathname === '/api/policy-implementation/run') {
-      const { frameId, policyId, digest, scenario } = await json(req);
-      const frame = isReviewFrameId(frameId) ? screens.get(frameId) : undefined;
-      if (!frame || typeof policyId !== 'string') reject('구현을 확인할 정책 화면을 선택해 주세요.', 400);
-      const work = screenWork(frame.id);
-      let policy;
-      if (policyId === 'workspace:approved' || policyId === 'workspace:draft') {
-        const selected = policyId === 'workspace:draft' || currentApproval(work, frame.id) ? work.draft : work.active?.draft;
-        if (selected && selected.digest === digest) policy = { title: selected.title, source: selected.source };
-      } else if (frame.policyIds.includes(policyId) || work.links?.some(link => link.id === policyId)) {
-        const linked = policies.get(policyId);
-        if (linked) policy = { title: linked.title, source: linked.markdown };
-      }
-      if (!policy) reject('정책 버전이 바뀌었습니다. 정책 탭을 다시 열어 주세요.', 409);
-      const root = process.env.POLICY_CANVAS_IMPLEMENTATION_ROOT;
-      const enabled = process.env.POLICY_CANVAS_CUCUMBER === '1';
-      const developmentScreen = state.createdScreens?.[frame.id]?.developmentRequired ? frame.id : undefined;
-      if (url.pathname.endsWith('/run')) {
-        if (!enabled) reject('이 프로젝트에서 로컬 Cucumber 실행이 꺼져 있습니다.', 403);
-        if (!isCurrent()) reject('프로젝트 연결이 바뀌었습니다. 다시 열어 주세요.', 409);
-        try {
-          await runPolicyCucumber(root, id, policy.source, scenario, developmentScreen);
-        } catch (error) {
-          reject(error instanceof Error ? error.message : '테스트를 실행하지 못했습니다.', 409);
-        }
-      }
-      const previousSources = policyId === 'workspace:draft' || policyId === 'workspace:approved'
-        ? [work.previous, work.active?.draft?.source, ...(work.approvalHistory ?? []).map(record => record.draft?.source)]
-          .filter(item => typeof item === 'string' && item !== policy.source) : [];
-      return respond(res, 200, { title: policy.title, needsCompletion: Boolean(developmentScreen),
-        ...await policyImplementationResponse(root, id, policy.source, enabled, developmentScreen, previousSources) });
-    }
+    if (isPolicyRoute(url.pathname)) return handlePolicyRoute(req, res, url.pathname, {
+      projectId: id, screen: frameId => screens.get(frameId), policy: policyId => policies.get(policyId), screenWork,
+      currentApproval, developmentRequired: frameId => Boolean(state.createdScreens?.[frameId]?.developmentRequired), isCurrent,
+    });
     const acceptsUpload = ['/api/dialogue', '/api/attachment-preview', '/api/canvas-files'].includes(url.pathname);
     const body = await json(req, acceptsUpload ? attachmentRequestBytes : undefined);
     if (!isCurrent()) reject('화면 버전이 바뀌었습니다. 페이지를 새로 열어 주세요.', 409);
@@ -1948,34 +1645,18 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       body.reviewOnly = true;
     } else delete body.reviewOnly;
     if (url.pathname === '/api/attachment-preview') {
-      if (body.previewId !== undefined) return respond(res, 200, sentAttachmentPreview(body.frameId, body.previewId, body.conversationId));
+      const { frameId, previewId, conversationId } = body;
+      if (previewId !== undefined) {
+        if (!isConversationTarget(frameId)) reject('이 대화에서 첨부 파일을 찾지 못했습니다.', 404);
+        return respond(res, 200, sentAttachmentPreview(attachmentRoot, previewId,
+          () => (conversationFor(frameId, conversationId) ?? screenWork(frameId)).history));
+      }
       return await draftAttachmentPreview(res, body.attachment);
     }
-    if (url.pathname === '/api/canvas-files') {
-      if (!board || busy) reject('캔버스가 준비된 뒤 파일을 다시 놓아 주세요.', 409);
-      sameRevision(body);
-      let pending;
-      try { pending = parseCanvasFiles(body.files, body.x, body.y); }
-      catch (error) { reject(error instanceof Error ? error.message : '업로드할 파일을 확인해 주세요.'); }
-      const controller = new AbortController();
-      const abort = () => controller.abort();
-      res.once('close', abort);
-      busy = true;
-      try {
-        const files = await storeCanvasFiles(canvasFileRoot, pending, items => {
-          if (!isCurrent()) reject('화면 버전이 바뀌었습니다. 페이지를 새로 열어 주세요.', 409);
-          save({ ...state, revision: state.revision + 1,
-            canvasFiles: { ...state.canvasFiles, ...Object.fromEntries(items.map(item => [item.id,item])) } });
-        }, controller.signal);
-        return respond(res, 201, { state: workspaceView(), files });
-      } catch (error) {
-        if (!controller.signal.aborted) reject(error instanceof Error ? error.message : '파일을 캔버스에 저장하지 못했습니다.');
-        return;
-      } finally {
-        res.off('close', abort);
-        busy = false;
-      }
-    }
+    if (url.pathname === '/api/canvas-files') return await handleCanvasUpload(res, body, {
+      root: canvasFileRoot, ready: () => Boolean(board), busy: () => busy, setBusy: value => { busy = value; },
+      sameRevision, state: () => state, save, view: workspaceView,
+    });
     if (url.pathname === '/api/dialogue/cancel') {
       const conversation = isConversationTarget(body.frameId) ? conversationFor(body.frameId, body.conversationId) : undefined;
       const cancelled = isDialogueId(body.dialogueId) && activeDialogue?.id === body.dialogueId &&
@@ -2179,88 +1860,15 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     }
     sameRevision(body);
     const frameId = body.frameId ?? 'layout';
-    if (!['/api/dialogue', '/api/screen-edit', '/api/screen-edit/area', '/api/draft', '/api/link-policy', '/api/inspect-draft', '/api/approve',
-      '/api/export-request', '/api/run', '/api/review', '/api/handoff-review-start', '/api/handoff-review-finish',
-      '/api/handoff-preview', '/api/handoff-submit', '/api/operation-draft', '/api/operation-inspect',
-      '/api/operation-approve', '/api/operation-verify', '/api/operation-handoff-preview',
-      '/api/operation-handoff-submit'].includes(url.pathname)) reject('요청한 동작을 찾지 못했습니다.', 404);
-    if (url.pathname.startsWith('/api/operation-')) {
-      const operationEntry = (value: unknown): OperationEntry => {
-        if (typeof value !== 'string') reject('도구/API 등록을 확인해 주세요.');
-        const entry = operations.find(operation => operation.id === value);
-        if (!entry) reject('등록된 도구/API를 찾지 못했습니다.', 404);
-        return entry;
-      };
-      const entry = operationEntry(body.operationId);
-      const work = operationWork(entry.id);
+    const action = operationAction(url.pathname);
+    if (!action && !['/api/dialogue', '/api/screen-edit', '/api/screen-edit/area', '/api/draft', '/api/link-policy',
+      '/api/inspect-draft', '/api/approve', '/api/decline', '/api/export-request', '/api/run', '/api/review',
+      '/api/handoff-review-start', '/api/handoff-review-finish', '/api/handoff-preview', '/api/handoff-submit']
+      .includes(url.pathname)) reject('요청한 동작을 찾지 못했습니다.', 404);
+    if (action) {
       busy = true;
-      try {
-        if (url.pathname === '/api/operation-draft') {
-          const source = body.source === undefined ? entry.feature : body.source;
-          if (typeof source !== 'string' || !source.trim() || source.length > 20000) reject('정책 원문을 확인해 주세요.');
-          try { parseOperationFeature(source); }
-          catch { reject('정책을 읽을 수 없습니다. 시나리오 제목과 조건·만일·그러면을 확인해 주세요.'); }
-          if (leaksCredentials(source)) reject('정책 원문에서 로컬 경로 또는 인증정보를 제거해 주세요.');
-          const digest = hash(source);
-          if (work.draft?.digest !== digest) {
-            storeOperation(entry.id, { ...work, draft: { source, digest }, approved: null, review: null });
-          }
-        } else if (url.pathname === '/api/operation-inspect') {
-          if (!work.draft || body.digest !== work.draft.digest) {
-            reject('도구·API 정책을 다시 열어 주세요.', 409);
-          }
-          const until = String(Date.now() + 30 * 60_000);
-          const version = operationVersion(entry, work.draft.digest);
-          return respond(res, 200, { source: work.draft.source,
-            inspection: until + '.' + inspection('operation:' + entry.id + ':' + version, body.digest, until).toString('hex') });
-        } else if (url.pathname === '/api/operation-approve') {
-          const version = work.draft && operationVersion(entry, work.draft.digest);
-          if (!work.draft || !version || body.digest !== work.draft.digest ||
-              !inspected(body, 'operation:' + entry.id + ':' + version)) {
-            reject('이 버전의 정책과 기대 결과를 다시 열어 주세요.', 409);
-          }
-          if (work.approved?.version !== version) {
-            storeOperation(entry.id, { ...work, review: null,
-              approved: { digest: work.draft.digest, version, at: new Date().toISOString() } });
-          }
-        } else if (url.pathname === '/api/operation-verify') {
-          const version = work.draft && operationVersion(entry, work.draft.digest);
-          if (!work.draft || !version || work.approved?.version !== version) {
-            reject('도구·API 정책과 기대 결과를 먼저 승인해 주세요.', 409);
-          }
-          const probe = await observeOperation(entry, work);
-          if (probe.match && (work.review?.version !== version || work.review.revision !== probe.revision)) {
-            const { revision, observed } = probe;
-            storeOperation(entry.id, { ...work, review: { version, at: new Date().toISOString(),
-              revision, digest: work.draft.digest, observed } });
-          }
-          return respond(res, 200, probe);
-        } else if (url.pathname === '/api/operation-handoff-preview') {
-          const { input, preview, issue } = operationHandoffPackage(entry, work);
-          if (!issue) await handoffOperation(() => inspectHandoffRepository(input.repository));
-          return respond(res, 200, preview);
-        } else if (url.pathname === '/api/operation-handoff-submit') {
-          const { input, issue: previousIssue, version } = operationHandoffPackage(entry, work);
-          const verify = () => {
-            const target = listProjects().find(record => record.id === id)?.repository;
-            if (!isCurrent() || target !== input.repository || body.id !== input.id) {
-              reject('작업 내용 또는 대상 저장소가 바뀌었습니다. 개발 요청을 다시 확인해 주세요.', 409);
-            }
-          };
-          verify();
-          const latest = await observeOperation(entry, work);
-          if (!latest.match || latest.revision !== work.review?.revision) {
-            if (latest.match) storeOperation(entry.id, { ...work, review: null });
-            reject('검수 결과 또는 화면 버전이 바뀌었습니다. 검수를 다시 실행해 주세요.', 409);
-          }
-          if (previousIssue) return respond(res, 200, previousIssue);
-          const issue = await handoffOperation(() => publishHandoff(input, stateDirectory, verify));
-          storeOperation(entry.id, { ...work,
-            handoff: { version, repository: input.repository, issue } });
-          return respond(res, 200, issue);
-        }
-        return respond(res, 200, workspaceView());
-      } finally { busy = false; }
+      try { return await operationHttp.post(action, body, res); }
+      finally { busy = false; }
     }
     const projectDialogue = frameId === projectPolicyContext.id && url.pathname === '/api/dialogue' && body.intent === 'chat' &&
       Boolean(conversationFor(projectPolicyContext.id, body.conversationId));
@@ -2623,7 +2231,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         // Evidence file first, then the history that references it; a failed commit removes only the file it created.
         const createdShots = persistScreenshots(sources, scope);
         try {
-          storeDialogue(user, uploads, documents, () => {
+          storeDialogue(attachmentRoot, user, uploads, documents, () => {
             if (!conversation) return storeScreen(frameId, screen);
             save({ ...state, revision: state.revision + 1,
               screens: screen === work ? state.screens : { ...state.screens, [frameId]: screen },
@@ -2644,7 +2252,16 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         if (!canApprove(work, frameId) || body.digest !== work.draft.digest || !inspected(body, frameId)) {
           reject('이 버전의 정책을 다시 열어 확인해 주세요.', 409);
         }
+        if (currentDecline(work, frameId)) reject('거절된 정책입니다. 내용을 수정한 뒤 다시 검토해 주세요.', 409);
         if (!currentApproval(work, frameId)) storeScreen(frameId, { ...work, approved: { digest: work.draft.digest, at: new Date().toISOString() } });
+      } else if (url.pathname === '/api/decline') {
+        if (!canApprove(work, frameId) || body.digest !== work.draft.digest || !inspected(body, frameId) || currentApproval(work, frameId)) {
+          reject('결정할 정책 버전을 다시 확인해 주세요.', 409);
+        }
+        if (!currentDecline(work, frameId)) {
+          const { digest } = work.draft;
+          storeScreen(frameId, { ...work, declinedDrafts: { ...work.declinedDrafts, [digest]: { digest, at: new Date().toISOString() } } });
+        }
       } else if (url.pathname === '/api/handoff-review-start') {
         const snapshot = handoffPrototype(frameId, work, body.digest);
         const token = randomBytes(24).toString('hex');

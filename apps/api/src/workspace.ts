@@ -80,6 +80,7 @@ export interface Conversation extends ConversationContent {
 }
 
 export interface ScreenWork extends ApprovalRecord, ConversationContent {
+  declinedDrafts?: Record<string, Decision>;
   sourcePolicy?: SourcePolicyReference;
   handoffReview?: { version: string; at: string; observed: string };
   screenEdit?: ScreenEdit;

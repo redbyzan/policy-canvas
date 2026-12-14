@@ -1,5 +1,41 @@
 {
   "version": 1,
+  "cucumberInputGroups": {
+    "canvas-browser": [
+      "public/canvas-attachments.js",
+      "public/canvas-bridge.js",
+      "public/canvas-composer.js",
+      "public/canvas-context.js",
+      "public/canvas-conversation-flow.js",
+      "public/canvas-creation.js",
+      "public/canvas-development-outbox.js",
+      "public/canvas-development.js",
+      "public/canvas-file-actions.js",
+      "public/canvas-implementation-panel.js",
+      "public/canvas-navigation.js",
+      "public/canvas-policy-panel.js",
+      "public/canvas-policy-review.js",
+      "public/canvas-policy-workflow.js",
+      "public/canvas-preview.js",
+      "public/canvas-review-import.js",
+      "public/canvas-screen-authoring.js",
+      "public/canvas-screen-editing.js",
+      "public/canvas-startup.js",
+      "public/canvas-state.js",
+      "public/canvas-web-evidence.js",
+      "public/canvas-workspace-view.js",
+      "public/app.js",
+      "apps/api/src/canvas/assets.ts",
+      "apps/api/src/browser/attachment-encoding.ts",
+      "apps/api/src/browser/canvas-board-transport.ts",
+      "apps/api/src/browser/canvas-routes.ts",
+      "apps/api/src/browser/canvas-workspace.ts",
+      "public/development-inbox.js",
+      "apps/api/src/browser/canvas-files.ts",
+      "apps/api/src/browser/conversations.ts",
+      "apps/api/src/browser/policy-reader.ts"
+    ]
+  },
   "projects": {
     "policy-canvas-ai-development": [
       {
@@ -8,13 +44,13 @@
         "scenario": "정책이 필요한 기능 요청을 원래 화면의 정책에서 이어가기",
         "implementation": [
           {
-            "path": "public/app.js",
+            "path": "public/canvas-policy-panel.js",
             "anchor": "function openRequestedPolicy(request)",
             "lines": 21,
             "description": "원래 화면의 정책 탭으로 이동"
           },
           {
-            "path": "public/app.js",
+            "path": "public/canvas-policy-panel.js",
             "anchor": "ui['write-with-ai'].addEventListener",
             "lines": 12,
             "description": "초안이 없을 때 원래 요청을 AI 입력란에 채움"
@@ -46,7 +82,7 @@
             "description": "디자인 시스템으로 시안과 정책 초안 생성"
           },
           {
-            "path": "public/app.js",
+            "path": "public/canvas-screen-authoring.js",
             "anchor": "function renderScreenAuthoring(frameId)",
             "lines": 27,
             "description": "같은 AI 대화에 시안과 정책 원문 표시"
@@ -72,7 +108,7 @@
             "description": "화면과 정책 초안을 한 번에 저장"
           },
           {
-            "path": "public/app.js",
+            "path": "public/canvas-screen-authoring.js",
             "anchor": "ui['register-authored-screen'].addEventListener",
             "lines": 17,
             "description": "등록한 화면의 대화 맥락과 링크 표시"
@@ -98,7 +134,7 @@
             "description": "현재 서버에 프로젝트 추가와 빌드 연결"
           },
           {
-            "path": "public/app.js",
+            "path": "public/canvas-startup.js",
             "anchor": "ui['project-select'].addEventListener",
             "lines": 4,
             "description": "선택한 프로젝트의 캔버스 또는 대화 목록 열기"
@@ -143,7 +179,8 @@
           "inputs": [
             "test/cucumber/canvas-fixture.mjs",
             "lib/onboard-board.mjs"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       },
       {
@@ -165,7 +202,7 @@
             "description": "새 화면의 참고 정책 원문과 버전 저장"
           },
           {
-            "path": "public/app.js",
+            "path": "public/canvas-policy-panel.js",
             "anchor": "ui['origin-policy-card'].hidden",
             "lines": 4,
             "description": "새 화면 정책 탭에서 참고한 승인 정책 표시"
@@ -184,7 +221,8 @@
           ],
           "inputs": [
             "test/cucumber/canvas-fixture.mjs"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       },
       {
@@ -219,7 +257,8 @@
           ],
           "inputs": [
             "test/cucumber/canvas-fixture.mjs"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       },
       {
@@ -229,7 +268,7 @@
         "baseCommit": "bd0cf4c54b369befb137ed58d9f14efa6beceb80",
         "implementation": [
           {
-            "path": "public/app.js",
+            "path": "public/canvas-policy-panel.js",
             "anchor": "const decision = approvedPolicy &&",
             "lines": 6,
             "description": "승인본의 실제 버전과 승인 시각 표시"
@@ -254,7 +293,8 @@
           ],
           "inputs": [
             "test/cucumber/canvas-fixture.mjs"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       },
       {
@@ -276,14 +316,14 @@
             "description": "실제 파일 미리보기와 작성 버튼 표시"
           },
           {
-            "path": "public/app.js",
+            "path": "public/canvas-file-actions.js",
             "anchor": "function startCanvasFileDraft(id, purpose)",
             "lines": 8,
             "description": "파일을 연결한 새 화면 또는 정책 대화 열기"
           },
           {
-            "path": "apps/api/src/project.ts",
-            "anchor": "if (url.pathname === '/api/canvas-files')",
+            "path": "apps/api/src/canvas/upload.ts",
+            "anchor": "export async function handleCanvasUpload",
             "lines": 22,
             "description": "파일과 배치 좌표를 현재 프로젝트에 저장"
           },
@@ -309,7 +349,8 @@
             "test/cucumber/canvas-fixture.mjs",
             "lib/canvas-files.mjs",
             "lib/codex.mjs"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       }
     ],
@@ -347,7 +388,8 @@
           "inputs": [
             "test/cucumber/canvas-fixture.mjs",
             "lib/onboard-board.mjs"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       }
     ],
@@ -359,7 +401,7 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/app.js",
+            "path": "public/canvas-startup.js",
             "anchor": "async function showMissingBuild(projectId)",
             "lines": 21,
             "description": "연결 후보를 조회하고 첫 작업 표시"
@@ -385,7 +427,8 @@
             "apps/api/src/project.ts",
             "apps/api/src/project-settings.ts",
             "apps/api/src/project-registry.ts"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       },
       {
@@ -395,13 +438,13 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/app.js",
+            "path": "public/canvas-startup.js",
             "anchor": "function showEmptyStart(message",
             "lines": 13,
             "description": "빈 보드 상태에 맞는 시작 행동 표시"
           },
           {
-            "path": "public/app.js",
+            "path": "public/canvas-startup.js",
             "anchor": "} else showEmptyStart('보드가 비어 있습니다.'",
             "lines": 3,
             "description": "등록 화면이 없는 정상 보드 처리"
@@ -421,7 +464,8 @@
             "apps/api/src/project.ts",
             "apps/api/src/project-settings.ts",
             "apps/api/src/project-registry.ts"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       },
       {
@@ -431,7 +475,7 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/app.js",
+            "path": "public/canvas-policy-panel.js",
             "anchor": "ui['write-with-ai'].addEventListener",
             "lines": 23,
             "description": "선택 화면의 대화에서 정책 작성"
@@ -457,7 +501,8 @@
             "apps/api/src/project.ts",
             "apps/api/src/project-settings.ts",
             "apps/api/src/project-registry.ts"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       },
       {
@@ -467,7 +512,7 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/app.js",
+            "path": "public/canvas-creation.js",
             "anchor": "function startProjectPolicy(event)",
             "lines": 17,
             "description": "프로젝트 정책 작성 진입"
@@ -493,7 +538,8 @@
             "apps/api/src/project.ts",
             "apps/api/src/project-settings.ts",
             "apps/api/src/project-registry.ts"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       },
       {
@@ -503,13 +549,13 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/app.js",
-            "anchor": "function renderDocumentApproval(approval)",
-            "lines": 12,
+            "path": "apps/api/src/browser/policy-reader.ts",
+            "anchor": "function renderApproval(approval?: ReviewApproval)",
+            "lines": 10,
             "description": "열람 화면의 대상과 승인 대기 버전"
           },
           {
-            "path": "public/app.js",
+            "path": "public/canvas-policy-review.js",
             "anchor": "async function inspectDraft(frameId",
             "lines": 28,
             "description": "지정된 원문을 열고 동일 버전 확인"
@@ -529,7 +575,8 @@
             "apps/api/src/project.ts",
             "apps/api/src/project-settings.ts",
             "apps/api/src/project-registry.ts"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       },
       {
@@ -539,8 +586,8 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/app.js",
-            "anchor": "ui['approve-in-document'].addEventListener",
+            "path": "apps/api/src/browser/policy-reader.ts",
+            "anchor": "approveButton.addEventListener(",
             "lines": 28,
             "description": "읽은 버전에 대한 명시적 승인"
           },
@@ -565,7 +612,8 @@
             "apps/api/src/project.ts",
             "apps/api/src/project-settings.ts",
             "apps/api/src/project-registry.ts"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       },
       {
@@ -575,14 +623,14 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/app.js",
+            "path": "public/canvas-policy-panel.js",
             "anchor": "const decision = approvedPolicy &&",
             "lines": 6,
             "description": "승인된 이전 버전과 승인 시각"
           },
           {
-            "path": "public/app.js",
-            "anchor": "ui['policy-status'].textContent = tested",
+            "path": "public/canvas-workspace-view.js",
+            "anchor": "ui['policy-status'].textContent =",
             "lines": 3,
             "description": "검토 대기 중인 별도 초안 버전 표시"
           }
@@ -601,7 +649,8 @@
             "apps/api/src/project.ts",
             "apps/api/src/project-settings.ts",
             "apps/api/src/project-registry.ts"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       },
       {
@@ -611,21 +660,21 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/app.js",
+            "path": "public/canvas-policy-review.js",
             "anchor": "function changedReviewLink(id)",
             "lines": 4,
             "description": "정확한 링크 버전과 현재 버전 비교"
           },
           {
-            "path": "public/app.js",
+            "path": "public/canvas-workspace-view.js",
             "anchor": "ui['policy-link-change'].hidden = !staleLink",
             "lines": 7,
             "description": "현재 검토 링크 표시"
           },
           {
-            "path": "public/app.js",
-            "anchor": "function showReviewConflict()",
-            "lines": 8,
+            "path": "apps/api/src/browser/policy-reader.ts",
+            "anchor": "function showConflict()",
+            "lines": 7,
             "description": "동시 변경 이후 승인 차단 및 복구"
           }
         ],
@@ -643,7 +692,8 @@
             "apps/api/src/project.ts",
             "apps/api/src/project-settings.ts",
             "apps/api/src/project-registry.ts"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       }
     ],
@@ -661,7 +711,7 @@
             "description": "프로젝트 작업의 주요 진입점"
           },
           {
-            "path": "public/app.js",
+            "path": "public/canvas-startup.js",
             "anchor": "function openBoard(retry",
             "lines": 20,
             "description": "마지막 화면과 직접 진입 복원"
@@ -674,16 +724,15 @@
           ],
           "inputs": [
             "test/cucumber/canvas-fixture.mjs",
-            "public/app.js",
             "public/index.html",
             "public/styles.css",
             "public/work.js",
             "public/work.html",
             "public/work.css",
-            "public/canvas-bridge.js",
             "public/canvas-bridge.css",
             "apps/api/src/project.ts"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       },
       {
@@ -693,13 +742,13 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/app.js",
+            "path": "public/canvas-conversation-flow.js",
             "anchor": "function restoreConversation()",
             "lines": 7,
             "description": "직접 대화 링크의 작업 복원"
           },
           {
-            "path": "public/app.js",
+            "path": "public/canvas-policy-review.js",
             "anchor": "function openLinkedReview(frameId)",
             "lines": 7,
             "description": "지정 버전 검토 링크"
@@ -712,16 +761,15 @@
           ],
           "inputs": [
             "test/cucumber/canvas-fixture.mjs",
-            "public/app.js",
             "public/index.html",
             "public/styles.css",
             "public/work.js",
             "public/work.html",
             "public/work.css",
-            "public/canvas-bridge.js",
             "public/canvas-bridge.css",
             "apps/api/src/project.ts"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       },
       {
@@ -750,16 +798,15 @@
           ],
           "inputs": [
             "test/cucumber/canvas-fixture.mjs",
-            "public/app.js",
             "public/index.html",
             "public/styles.css",
             "public/work.js",
             "public/work.html",
             "public/work.css",
-            "public/canvas-bridge.js",
             "public/canvas-bridge.css",
             "apps/api/src/project.ts"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       },
       {
@@ -788,16 +835,15 @@
           ],
           "inputs": [
             "test/cucumber/canvas-fixture.mjs",
-            "public/app.js",
             "public/index.html",
             "public/styles.css",
             "public/work.js",
             "public/work.html",
             "public/work.css",
-            "public/canvas-bridge.js",
             "public/canvas-bridge.css",
             "apps/api/src/project.ts"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       },
       {
@@ -826,16 +872,15 @@
           ],
           "inputs": [
             "test/cucumber/canvas-fixture.mjs",
-            "public/app.js",
             "public/index.html",
             "public/styles.css",
             "public/work.js",
             "public/work.html",
             "public/work.css",
-            "public/canvas-bridge.js",
             "public/canvas-bridge.css",
             "apps/api/src/project.ts"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       },
       {
@@ -864,16 +909,15 @@
           ],
           "inputs": [
             "test/cucumber/canvas-fixture.mjs",
-            "public/app.js",
             "public/index.html",
             "public/styles.css",
             "public/work.js",
             "public/work.html",
             "public/work.css",
-            "public/canvas-bridge.js",
             "public/canvas-bridge.css",
             "apps/api/src/project.ts"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       },
       {
@@ -883,13 +927,13 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/app.js",
+            "path": "public/canvas-development.js",
             "anchor": "function renderDevelopmentChannel(session)",
             "lines": 36,
             "description": "전달 대상과 채널의 요건"
           },
           {
-            "path": "public/app.js",
+            "path": "public/canvas-development.js",
             "anchor": "async function handleDevelopmentError(session",
             "lines": 25,
             "description": "현재 정책 검토로 복구"
@@ -902,16 +946,15 @@
           ],
           "inputs": [
             "test/cucumber/canvas-fixture.mjs",
-            "public/app.js",
             "public/index.html",
             "public/styles.css",
             "public/work.js",
             "public/work.html",
             "public/work.css",
-            "public/canvas-bridge.js",
             "public/canvas-bridge.css",
             "apps/api/src/project.ts"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       },
       {
@@ -921,7 +964,7 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/app.js",
+            "path": "public/canvas-development.js",
             "anchor": "function showDevelopmentReceipt(session, receipt)",
             "lines": 11,
             "description": "접수한 동일 ID의 상세 링크"
@@ -940,16 +983,15 @@
           ],
           "inputs": [
             "test/cucumber/canvas-fixture.mjs",
-            "public/app.js",
             "public/index.html",
             "public/styles.css",
             "public/work.js",
             "public/work.html",
             "public/work.css",
-            "public/canvas-bridge.js",
             "public/canvas-bridge.css",
             "apps/api/src/project.ts"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       },
       {
@@ -978,16 +1020,15 @@
           ],
           "inputs": [
             "test/cucumber/canvas-fixture.mjs",
-            "public/app.js",
             "public/index.html",
             "public/styles.css",
             "public/work.js",
             "public/work.html",
             "public/work.css",
-            "public/canvas-bridge.js",
             "public/canvas-bridge.css",
             "apps/api/src/project.ts"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       },
       {
@@ -997,7 +1038,7 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "apps/api/src/project.ts",
+            "path": "apps/api/src/github-receipts.ts",
             "anchor": "function recordGitHubIssue(input:",
             "lines": 17,
             "description": "확인된 GitHub 전송의 독립 기록"
@@ -1009,7 +1050,7 @@
             "description": "기록된 GitHub 이슈 표시"
           },
           {
-            "path": "public/app.js",
+            "path": "public/canvas-development.js",
             "anchor": "ui['development-request-download'].addEventListener",
             "lines": 26,
             "description": "JSON 파일명과 외부 수신 확인 여부"
@@ -1022,16 +1063,15 @@
           ],
           "inputs": [
             "test/cucumber/canvas-fixture.mjs",
-            "public/app.js",
             "public/index.html",
             "public/styles.css",
             "public/work.js",
             "public/work.html",
             "public/work.css",
-            "public/canvas-bridge.js",
             "public/canvas-bridge.css",
             "apps/api/src/project.ts"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       },
       {
@@ -1060,16 +1100,17 @@
           ],
           "inputs": [
             "test/cucumber/canvas-fixture.mjs",
-            "public/app.js",
             "public/index.html",
             "public/styles.css",
             "public/work.js",
             "public/work.html",
             "public/work.css",
-            "public/canvas-bridge.js",
             "public/canvas-bridge.css",
-            "apps/api/src/project.ts"
-          ]
+            "apps/api/src/project.ts",
+            "public/canvas-arrange.js",
+            "apps/api/src/canvas/relations.ts"
+          ],
+          "inputGroup": "canvas-browser"
         }
       },
       {
@@ -1079,7 +1120,7 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/app.js",
+            "path": "public/canvas-navigation.js",
             "anchor": "ui['properties-toggle'].addEventListener",
             "lines": 11,
             "description": "검토 열기와 닫기에서 초점 복원"
@@ -1098,16 +1139,15 @@
           ],
           "inputs": [
             "test/cucumber/canvas-fixture.mjs",
-            "public/app.js",
             "public/index.html",
             "public/styles.css",
             "public/work.js",
             "public/work.html",
             "public/work.css",
-            "public/canvas-bridge.js",
             "public/canvas-bridge.css",
             "apps/api/src/project.ts"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       }
     ],
@@ -1119,13 +1159,13 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/app.js",
+            "path": "public/canvas-preview.js",
             "anchor": "function renderPrototype()",
             "lines": 48,
             "description": "실행 프로토타입과 편집 시안 표시"
           },
           {
-            "path": "public/app.js",
+            "path": "public/canvas-implementation-panel.js",
             "anchor": "function renderProductTestOverview()",
             "lines": 19,
             "description": "제품 테스트 요약"
@@ -1137,10 +1177,8 @@
             "test/cucumber/canvas-ux-p2.steps.mjs"
           ],
           "inputs": [
-            "public/app.js",
             "public/index.html",
             "public/styles.css",
-            "public/canvas-bridge.js",
             "public/canvas-bridge.css",
             "public/work.js",
             "public/work.html",
@@ -1153,7 +1191,8 @@
             "lib/frame.mjs",
             "lib/composer-edit.mjs",
             "test/cucumber/canvas-fixture.mjs"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       },
       {
@@ -1163,7 +1202,7 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/app.js",
+            "path": "public/canvas-screen-editing.js",
             "anchor": "function renderScreenEdit()",
             "lines": 21,
             "description": "편집 시안 비교와 적용 상태"
@@ -1175,10 +1214,8 @@
             "test/cucumber/canvas-ux-p2.steps.mjs"
           ],
           "inputs": [
-            "public/app.js",
             "public/index.html",
             "public/styles.css",
-            "public/canvas-bridge.js",
             "public/canvas-bridge.css",
             "public/work.js",
             "public/work.html",
@@ -1191,7 +1228,8 @@
             "lib/frame.mjs",
             "lib/composer-edit.mjs",
             "test/cucumber/canvas-fixture.mjs"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       },
       {
@@ -1201,13 +1239,13 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/app.js",
-            "anchor": "function workflowVerification(entry)",
-            "lines": 17,
+            "path": "apps/api/src/browser/conversations.ts",
+            "anchor": "function workflowVerification(entry?: CanvasConversation)",
+            "lines": 7,
             "description": "현재 버전의 프로토타입 관찰 기록"
           },
           {
-            "path": "public/app.js",
+            "path": "public/canvas-policy-workflow.js",
             "anchor": "function renderWorkflowDialog()",
             "lines": 24,
             "description": "실행 버전과 합성 동작 표시"
@@ -1219,10 +1257,8 @@
             "test/cucumber/canvas-ux-p2.steps.mjs"
           ],
           "inputs": [
-            "public/app.js",
             "public/index.html",
             "public/styles.css",
-            "public/canvas-bridge.js",
             "public/canvas-bridge.css",
             "public/work.js",
             "public/work.html",
@@ -1235,7 +1271,8 @@
             "lib/frame.mjs",
             "lib/composer-edit.mjs",
             "test/cucumber/canvas-fixture.mjs"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       },
       {
@@ -1245,7 +1282,7 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/app.js",
+            "path": "public/canvas-policy-workflow.js",
             "anchor": "function renderWorkflowReviewHistory(entry)",
             "lines": 25,
             "description": "이전 프로토타입 관찰 이력"
@@ -1257,10 +1294,8 @@
             "test/cucumber/canvas-ux-p2.steps.mjs"
           ],
           "inputs": [
-            "public/app.js",
             "public/index.html",
             "public/styles.css",
-            "public/canvas-bridge.js",
             "public/canvas-bridge.css",
             "public/work.js",
             "public/work.html",
@@ -1273,7 +1308,8 @@
             "lib/frame.mjs",
             "lib/composer-edit.mjs",
             "test/cucumber/canvas-fixture.mjs"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       },
       {
@@ -1283,13 +1319,13 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/app.js",
+            "path": "public/canvas-preview.js",
             "anchor": "function renderPm()",
             "lines": 23,
             "description": "합성 검토 시범"
           },
           {
-            "path": "public/app.js",
+            "path": "public/canvas-development.js",
             "anchor": "function renderDevelopmentChannel(session)",
             "lines": 32,
             "description": "전달 채널별 수동 확인 표시"
@@ -1301,10 +1337,8 @@
             "test/cucumber/canvas-ux-p2.steps.mjs"
           ],
           "inputs": [
-            "public/app.js",
             "public/index.html",
             "public/styles.css",
-            "public/canvas-bridge.js",
             "public/canvas-bridge.css",
             "public/work.js",
             "public/work.html",
@@ -1317,7 +1351,8 @@
             "lib/frame.mjs",
             "lib/composer-edit.mjs",
             "test/cucumber/canvas-fixture.mjs"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       },
       {
@@ -1327,14 +1362,14 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/app.js",
+            "path": "public/canvas-implementation-panel.js",
             "anchor": "function productTestSummary(reports)",
             "lines": 19,
             "description": "미연결, 미실행 및 실행 오류 요약"
           },
           {
             "path": "lib/policy-implementation.mjs",
-            "anchor": "export function policyImplementationResponse",
+            "anchor": "export async function policyImplementationResponse",
             "lines": 42,
             "description": "현재 정책 버전과 테스트 연결"
           }
@@ -1345,10 +1380,8 @@
             "test/cucumber/canvas-ux-p2.steps.mjs"
           ],
           "inputs": [
-            "public/app.js",
             "public/index.html",
             "public/styles.css",
-            "public/canvas-bridge.js",
             "public/canvas-bridge.css",
             "public/work.js",
             "public/work.html",
@@ -1361,7 +1394,8 @@
             "lib/frame.mjs",
             "lib/composer-edit.mjs",
             "test/cucumber/canvas-fixture.mjs"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       },
       {
@@ -1371,14 +1405,14 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/app.js",
+            "path": "public/canvas-implementation-panel.js",
             "anchor": "function renderProductTest(test, entry",
             "lines": 58,
             "description": "테스트별 결과 표시"
           },
           {
             "path": "lib/policy-implementation.mjs",
-            "anchor": "export function policyImplementationResponse",
+            "anchor": "export async function policyImplementationResponse",
             "lines": 42,
             "description": "Node.js와 Cucumber 검증 근거"
           }
@@ -1389,10 +1423,8 @@
             "test/cucumber/canvas-ux-p2.steps.mjs"
           ],
           "inputs": [
-            "public/app.js",
             "public/index.html",
             "public/styles.css",
-            "public/canvas-bridge.js",
             "public/canvas-bridge.css",
             "public/work.js",
             "public/work.html",
@@ -1405,7 +1437,8 @@
             "lib/frame.mjs",
             "lib/composer-edit.mjs",
             "test/cucumber/canvas-fixture.mjs"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       },
       {
@@ -1433,10 +1466,8 @@
             "test/cucumber/canvas-ux-p2.steps.mjs"
           ],
           "inputs": [
-            "public/app.js",
             "public/index.html",
             "public/styles.css",
-            "public/canvas-bridge.js",
             "public/canvas-bridge.css",
             "public/work.js",
             "public/work.html",
@@ -1449,7 +1480,8 @@
             "lib/frame.mjs",
             "lib/composer-edit.mjs",
             "test/cucumber/canvas-fixture.mjs"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       },
       {
@@ -1477,10 +1509,8 @@
             "test/cucumber/canvas-ux-p2.steps.mjs"
           ],
           "inputs": [
-            "public/app.js",
             "public/index.html",
             "public/styles.css",
-            "public/canvas-bridge.js",
             "public/canvas-bridge.css",
             "public/work.js",
             "public/work.html",
@@ -1493,7 +1523,8 @@
             "lib/frame.mjs",
             "lib/composer-edit.mjs",
             "test/cucumber/canvas-fixture.mjs"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       },
       {
@@ -1503,7 +1534,7 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/app.js",
+            "path": "public/canvas-policy-panel.js",
             "anchor": "function setPolicy(id)",
             "lines": 22,
             "description": "정책 승인 표시"
@@ -1521,10 +1552,8 @@
             "test/cucumber/canvas-ux-p2.steps.mjs"
           ],
           "inputs": [
-            "public/app.js",
             "public/index.html",
             "public/styles.css",
-            "public/canvas-bridge.js",
             "public/canvas-bridge.css",
             "public/work.js",
             "public/work.html",
@@ -1537,7 +1566,8 @@
             "lib/frame.mjs",
             "lib/composer-edit.mjs",
             "test/cucumber/canvas-fixture.mjs"
-          ]
+          ],
+          "inputGroup": "canvas-browser"
         }
       }
     ]

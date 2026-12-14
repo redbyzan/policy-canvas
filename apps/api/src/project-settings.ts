@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { HttpError } from './project.js';
+import { HttpError } from './http.js';
+import type { SnapshotStore } from './state/snapshots.js';
 import { idPattern, repositoryPattern, type ProjectEntry, type ProjectLocation } from './project-registry.js';
 
 interface Source {
@@ -61,13 +62,13 @@ function sourceList<T extends Source>(rows: T[], label: string) {
 
 const visible = (item: Source, id: string) => !item.projectId || item.projectId === id;
 
-export function openProjectSettings(seed: ProjectLocation[], stateDirectory: string, sourcePath: string) {
-  const path = resolve(stateDirectory, 'project-settings.json');
+export function openProjectSettings(seed: ProjectLocation[], stateDirectory: string, sourcePath: string, store: SnapshotStore) {
+  const key = 'project-settings.json';
   const sources = readOptional<{ builds?: Build[]; designSystems?: Design[] }>(
     sourcePath, {}, Boolean(process.env.POLICY_CANVAS_SOURCES));
   const buildList = sourceList(sources.builds ?? [], '화면 빌드');
   const designList = sourceList(sources.designSystems ?? [], '디자인 시스템');
-  const saved = readOptional<SavedSettings>(path, { revision: 0, projects: [] });
+  const saved = store.read<SavedSettings>(key) ?? { revision: 0, projects: [] };
   if (!Number.isSafeInteger(saved.revision) || saved.revision < 0 || !Array.isArray(saved.projects)) {
     throw new Error('저장된 프로젝트 설정을 읽을 수 없습니다.');
   }
@@ -173,10 +174,9 @@ export function openProjectSettings(seed: ProjectLocation[], stateDirectory: str
 
   function save(record: Settings) {
     const next = new Map(projects).set(record.id, record);
-    mkdirSync(stateDirectory, { mode: 0o700, recursive: true });
-    const temporary = path + '.next';
-    writeFileSync(temporary, JSON.stringify({ revision: revision + 1, projects: [...next.values()] }, null, 2), { mode: 0o600 });
-    renameSync(temporary, path);
+    if (!store.save(key, revision, { revision: revision + 1, projects: [...next.values()] })) {
+      throw new HttpError(409, '프로젝트 설정이 바뀌었습니다. 화면을 새로 열어 주세요.');
+    }
     projects.set(record.id, record);
     revision++;
   }

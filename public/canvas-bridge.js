@@ -106,6 +106,26 @@
     placeFiles(Array.from(event.dataTransfer.files), event.clientX, event.clientY);
   });
 
+  function fileDraftButton(fileId, label, purpose) {
+    const inside = (box, event) => event.clientX >= box.left && event.clientX <= box.right &&
+      event.clientY >= box.top && event.clientY <= box.bottom;
+    let pressedBounds;
+    const button = makeButton(label, event => {
+      const start = pressedBounds;
+      pressedBounds = undefined;
+      if (event.detail && start && !inside(start, event) && !inside(button.getBoundingClientRect(), event)) return;
+      notify('board:draft-from-file', { id: fileId, purpose });
+    });
+    button.addEventListener('pointerdown', event => {
+      if (!event.isPrimary || event.button !== 0) return;
+      pressedBounds = button.getBoundingClientRect();
+      // The canvas camera may move the card before the pointer is released.
+      button.setPointerCapture(event.pointerId);
+    });
+    button.addEventListener('pointercancel', () => { pressedBounds = undefined; });
+    return button;
+  }
+
   const relations = JSON.parse(byId('policy-canvas-relations')?.textContent ?? '{}');
   const layoutKey = 'policy-canvas.layout.v1.' + projectPath;
   const validPoint = point => Number.isFinite(point?.x) && Number.isFinite(point?.y);
@@ -236,8 +256,7 @@
         actions.append(pagination);
         goTo(1);
       } else view.src = base;
-      const make = (label, purpose) => makeButton(label, () => notify('board:draft-from-file', { id: file.id, purpose }));
-      actions.append(open, make('새 화면 만들기', 'screen'), make('새 정책 만들기', 'policy'));
+      actions.append(open, fileDraftButton(file.id, '새 화면 만들기', 'screen'), fileDraftButton(file.id, '새 정책 만들기', 'policy'));
       card.append(heading, view, actions);
       world.append(card);
       fileNodes.set(file.id, card);

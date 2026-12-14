@@ -87,7 +87,31 @@ Then('파일을 현재 프로젝트에 저장하고 놓은 위치에 실제 내�
     await this.page.goto(canvas);
     await this.page.locator('#canvas-file-upload:not(:disabled)').waitFor();
     const board = this.page.frameLocator('#board-frame');
-    await board.getByRole('button', { name: openButton }).press('Enter');
+    const openDraft = board.getByRole('button', { name: openButton });
+    if (purpose === 'screen') {
+      // A pending canvas fit can move the card under a held pointer.
+      await board.frameLocator('iframe.inline-frame').getByRole('heading', { name: '대화 상세' }).waitFor();
+      await openDraft.click({ trial: true });
+      await openDraft.evaluate(button => {
+        button.addEventListener('pointerdown', () => { button.dataset.testPointerDown = 'true'; }, { once: true });
+      });
+      const before = await openDraft.boundingBox();
+      assert.ok(before);
+      await this.page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+      await this.page.mouse.down();
+      try {
+        assert.equal(await openDraft.getAttribute('data-test-pointer-down'), 'true');
+        await board.locator('#policy-canvas-viewport').evaluate(viewport => {
+          viewport.dispatchEvent(new WheelEvent('wheel', { deltaX: 640, cancelable: true }));
+        });
+        const moved = await openDraft.boundingBox();
+        assert.ok(moved && Math.abs(moved.x - before.x) > before.width, '카메라 이동으로 버튼이 포인터 아래에서 벗어났다');
+      } finally {
+        await this.page.mouse.up();
+      }
+    } else {
+      await openDraft.press('Enter');
+    }
     await this.page.getByText('참고 파일 · 재고.md', { exact: true }).waitFor();
     const draft = this.page.getByRole('button', { name: draftButton });
     await this.page.locator('#message').fill('대화 입력');

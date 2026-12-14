@@ -377,6 +377,28 @@ if (args[0] === 'skills') {
   try { commandSkills(args.slice(1)); } catch (error) { if (error instanceof OnboardError) fail(error.message); throw error; }
   process.exit(0);
 }
+if (args[0] === 'storage') {
+  const { command, options } = parseArgs(args.slice(1));
+  if ((command !== 'migrate' && command !== 'export') ||
+      Object.keys(options).some(key => command !== 'export' || key !== 'output') ||
+      (command === 'export' && !options.output?.trim())) {
+    fail('사용법: policy-canvas storage migrate | storage export --output <새 폴더>');
+  }
+  const stateDirectory = resolve(safeRepoRelative(configDirectory + '/state', '상태'));
+  try {
+    const { migrateSnapshots, exportSnapshots } = await import('../apps/api/dist/state/sqlite.js');
+    if (command === 'migrate') {
+      const changed = migrateSnapshots(stateDirectory);
+      process.stdout.write(changed ? 'SQLite 상태로 전환했습니다.\n' : '이미 SQLite 상태를 사용합니다.\n');
+    } else {
+      exportSnapshots(stateDirectory, resolve(options.output));
+      process.stdout.write('현재 상태를 JSON 형식으로 내보냈습니다.\n');
+    }
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error));
+  }
+  process.exit(0);
+}
 const { command, options } = parseArgs(args);
 if (command === 'onboard') {
   try { commandOnboard(options); } catch (error) { if (error instanceof OnboardError) fail(error.message); throw error; }
@@ -440,4 +462,4 @@ else if (command === 'mcp') {
     fail(error.message);
   }
 }
-else fail('사용법: policy-canvas <init|dev|check|review|approve|review-status|verify-implementation|complete-implementation|development-requests|attach-evidence|complete-request|onboard|skills install|mcp> [옵션]');
+else fail('사용법: policy-canvas <init|dev|check|review|approve|review-status|verify-implementation|complete-implementation|development-requests|attach-evidence|complete-request|onboard|skills install|mcp|storage> [옵션]');

@@ -3,9 +3,13 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { userInfo } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createProjectHandler, HttpError, json, respond } from './project.js';
+import { createProjectHandler } from './project.js';
+import { HttpError, json, respond } from './http.js';
 import { defaultProjectId, loadProjects, type ProjectLocation } from './project-registry.js';
 import { openProjectSettings } from './project-settings.js';
+import { lockStateDirectory } from './state/lock.js';
+import { snapshotKey } from './state/snapshots.js';
+import { openSnapshots } from './state/sqlite.js';
 import { codexHandoffQueue } from '../../../lib/codex.mjs';
 import { readCliProof } from '../../../lib/policy-review-client.mjs';
 
@@ -13,13 +17,15 @@ const port = Number(process.env.POLICY_CANVAS_PORT || 18473);
 const origin = 'http://127.0.0.1:' + port;
 const localRoot = fileURLToPath(new URL('../../../.local/', import.meta.url));
 const stateDirectory = resolve(process.env.POLICY_CANVAS_STATE || resolve(localRoot, 'state'));
+const unlockState = lockStateDirectory(stateDirectory);
+const { store, close: closeState } = openSnapshots(stateDirectory);
 const projects = loadProjects(
   resolve(process.env.POLICY_CANVAS_PROJECTS || resolve(localRoot, 'projects.json')),
   resolve(process.env.POLICY_CANVAS_PROJECT || resolve(localRoot, 'project')),
   stateDirectory,
 );
 const settings = openProjectSettings(projects, stateDirectory,
-  resolve(process.env.POLICY_CANVAS_SOURCES || resolve(localRoot, 'project-sources.json')));
+  resolve(process.env.POLICY_CANVAS_SOURCES || resolve(localRoot, 'project-sources.json')), store);
 const settingsKey = randomBytes(24).toString('hex');
 const codexTarget = process.env.POLICY_CANVAS_CODEX_THREAD;
 const handoffProjectId = projects[0]?.id;
@@ -39,7 +45,8 @@ const handlers = new Map<string, ReturnType<typeof instantiate>>();
 function instantiate(location: ProjectLocation, strictBuild = false) {
   const generation: symbol = Symbol();
   const runtime = createProjectHandler(location, settings.list, origin,
-    (): boolean => handlers.get(location.id)?.generation === generation, strictBuild,
+    (): boolean => handlers.get(location.id)?.generation === generation,
+    store, snapshotKey(stateDirectory, resolve(location.stateDirectory, 'workspace.json')), strictBuild,
     developmentKey, cliAuthority, location.id === handoffProjectId ? codexTarget : undefined);
   return { generation, ...runtime };
 }
@@ -128,6 +135,8 @@ app.listen(port, '127.0.0.1', error => {
   console.error(('code' in error && error.code === 'EADDRINUSE')
     ? '포트 ' + port + '이 사용 중입니다. policy-canvas dev --port <사용 가능한 포트>로 다시 실행해 주세요.'
     : error.message);
+  closeState();
+  unlockState();
   process.exitCode = 1;
 });
 

@@ -11,7 +11,7 @@
 Node.js 22.13 이상을 사용합니다. 기존 프로젝트를 처음 가져올 때는 프로젝트 루트에서 패키지와 통합 스킬을 설치합니다.
 
 ```sh
-npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.15.0
+npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.16.0
 ```
 
 1. Codex에서 `$policy-canvas`, Claude Code에서 `/policy-canvas`를 실행합니다. 에이전트에게 현재 프로젝트의 화면, 디자인 시스템, 토큰, 컴포넌트와 기존 Gherkin 정책을 조사해 `policy-canvas.manifest.json`을 작성하도록 요청합니다.
@@ -112,7 +112,7 @@ CI는 비교 기준 브랜치를 가져온 뒤 `npm exec -- policy-canvas check 
 
 제품 저장소에서 `npm exec -- policy-canvas verify-implementation --project <프로젝트-ID>`를 실행하면 연결한 Node.js 테스트를 실행하고 결과를 기록합니다. 제품 테스트 상세는 Node.js와 Cucumber의 현재 판정 및 실행 오류를 각각 표시합니다. 정책이나 파일이 바뀌면 연결을 확인할 수 있는 이전 판정은 버전과 시각을 포함해 이력에 표시됩니다.
 
-개발 시작 전의 전체 커밋 SHA를 구현 연결의 `baseCommit`에 기록하면 **구현 코드**에서 연결 파일의 추가·변경분을 볼 수 있습니다. Cucumber 테스트는 정확한 정책 `.feature`와 시나리오에 `cucumber.support`로 단계 정의 파일을, `cucumber.inputs`로 함께 버전을 확인할 테스트 의존 파일을 연결합니다. `npm exec -- policy-canvas dev --cucumber local`로 시작하면 캔버스에서 등록된 Cucumber 시나리오를 실행할 수 있습니다. 포트가 겹치면 `--port <포트>`를 지정합니다.
+개발 시작 전의 전체 커밋 SHA를 구현 연결의 `baseCommit`에 기록하면 **구현 코드**에서 연결 파일의 추가·변경분을 볼 수 있습니다. Cucumber 테스트는 정확한 정책 `.feature`와 시나리오에 `cucumber.support`로 단계 정의 파일을, `cucumber.inputs`로 함께 버전을 확인할 테스트 의존 파일을 연결합니다. 여러 시나리오에서 같은 파일을 확인할 때는 등록부의 `cucumberInputGroups`에 경로 목록을 정의하고 각 시나리오의 `cucumber.inputGroup`에서 그 이름을 지정합니다. `npm exec -- policy-canvas dev --cucumber local`로 시작하면 캔버스에서 등록된 Cucumber 시나리오를 실행할 수 있습니다. 포트가 겹치면 `--port <포트>`를 지정합니다.
 
 새로 등록한 화면은 개발 완료 대기에서 시작합니다. 개발자가 실제 제품 코드와 Cucumber 단계를 연결한 뒤 `npm exec -- policy-canvas complete-implementation --project <프로젝트-ID> --screen <화면-ID> --policy <정책파일>`을 실행하면 해당 화면과 버전의 테스트가 열립니다. 화면 ID는 개발 요청 또는 화면의 검토 링크에 있는 `screen` 값입니다. 연결된 정책·코드·테스트가 바뀌면 개발 완료와 검증 결과를 다시 기록합니다.
 
@@ -123,7 +123,7 @@ CI는 비교 기준 브랜치를 가져온 뒤 `npm exec -- policy-canvas check 
 Policy Canvas lets a product team review screens, approve Gherkin policies and hand them off for implementation. Use Node.js 22.13 or later and run these commands from your product repository:
 
 ```sh
-npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.15.0
+npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.16.0
 ```
 
 In a terminal, use `npm install --foreground-scripts` and answer `y` to install the shared project skill and register the Policy Canvas MCP server in `.codex/config.toml`. Use `POLICY_CANVAS_SETUP=1` to opt in to both from automation, or `POLICY_CANVAS_INSTALL_SKILL=1` to install only the skill. If you skip setup, run `npm rebuild --foreground-scripts @redbyzan/policy-canvas`. Existing Policy Canvas MCP entries and locally edited skill files are preserved.
@@ -176,7 +176,7 @@ Node.js 22.13 이상, ChatGPT 구독으로 로그인한 Codex CLI 또는 데스�
 ]
 ```
 
-정책 캔버스 자체를 화면으로 등록할 때는 `npm run import:canvas -- <기존 canvas.html> <새 폴더> <캡처한 제품 커밋> <캔버스 PNG> <검수 패널 PNG>`로 화면 빌드를 만듭니다. 등록부는 출력 폴더를 가리킵니다. 가져온 화면의 정책은 [승인 원문](policies/projects/connection.feature)에 연결합니다. 각 추가 프로젝트의 작업 상태는 상태 루트의 `projects/<id>/workspace.json`에 저장합니다.
+정책 캔버스 자체를 화면으로 등록할 때는 `npm run import:canvas -- <기존 canvas.html> <새 폴더> <캡처한 제품 커밋> <캔버스 PNG> <검수 패널 PNG>`로 화면 빌드를 만듭니다. 등록부는 출력 폴더를 가리킵니다. 가져온 화면의 정책은 [승인 원문](policies/projects/connection.feature)에 연결합니다. JSON 저장을 사용하는 경우 추가 프로젝트의 작업 상태는 상태 루트의 `projects/<id>/workspace.json`에 저장합니다.
 
 ### 선택할 화면 빌드와 디자인 시스템 등록
 
@@ -338,7 +338,7 @@ AI 정책 대화를 처음 열면 작업 화면 이름이 담긴 시작 문장�
 
 `npm ci && npm run typecheck && npm run build`를 실행한 뒤 기존 `npm start`로 기동합니다. [모바일 AI FDE 검토 시범](http://127.0.0.1:18473/review-pilot?screen=agent-phone-thread-fde)에서 선택 화면의 승인 정보와 Gherkin 원문을 읽습니다. 수정 초안을 검토하는 동안에는 앞서 승인한 원문을 계속 표시합니다.
 
-시범은 API와 같은 출처의 `GET /api/review-pilot?screen=<frame-id>`를 사용합니다. 응답은 선택한 화면과 승인 원문 필드를 포함합니다. **기존 작업 화면으로 돌아가기**에서 같은 화면의 캔버스로 돌아가 편집·승인합니다. 기존 진입 주소 `/`만 사용할 때는 `npm run build --workspace @policy-canvas/api`로 API만 빌드합니다.
+시범은 API와 같은 출처의 `GET /api/review-pilot?screen=<frame-id>`를 사용합니다. 응답은 선택한 화면과 승인 원문 필드를 포함합니다. **기존 작업 화면으로 돌아가기**에서 같은 화면의 캔버스로 돌아가 편집·승인합니다. 기존 진입 주소 `/`만 사용할 때는 `npm run build -- --filter=@policy-canvas/api`로 API와 공유 계약을 빌드합니다.
 
 `apps/web`은 React 화면, `apps/api`는 Express·TypeScript 서버, `packages/contracts`는 서버와 브라우저의 읽기 응답 검증을 담당합니다. npm 워크스페이스와 루트 잠금 파일을 사용합니다. `npm start`와 `node server.mjs`는 빌드한 API를 실행합니다. API는 기존 포트에서 HTML과 API를 함께 제공하고 기기 게이트웨이는 기존 진입점으로 실행합니다.
 
@@ -348,11 +348,28 @@ Canvas AI는 작업 화면에 연결된 정책과 시나리오를 **답변 근�
 
 AI 대화에 웹 주소를 넣으면, Canvas AI가 해당 주소를 격리된 브라우저에서 열어 **렌더링된 텍스트**만 먼저 읽습니다(JavaScript로 그려진 문구 포함). 모양이나 배치가 중요하거나 텍스트만으로 부족할 때에만 AI가 `policy_context_screenshot`으로 같은 페이지의 스크린샷을 한 번 요청할 수 있습니다. 답변 아래 **웹 화면** 근거에는 실제로 읽은 최종 주소(쿼리·조각 제외)와 접힌 **근거 텍스트 보기**가 있고, 스크린샷을 성공적으로 만든 경우에만 **근거 스크린샷 보기**가 추가됩니다. 근거 텍스트는 AI에게 전달한 문자열 그대로이며 최대 6,000바이트로 잘릴 수 있습니다. 공개 HTTP·HTTPS 주소와 직접 지정한 로컬 개발 주소를 지원하고, 로그인이 필요한 화면은 로그인 페이지까지만 보일 수 있습니다. 화면 확인에는 Canvas를 실행하는 기기의 Chrome, Edge 또는 `npm exec -- playwright-core install chromium`으로 설치한 Chromium이 필요합니다.
 
-## 반복 빌드 캐시
+## Turborepo 빌드와 검증
 
-개발 중 API와 검토 화면을 반복해서 빌드할 때 `npm run build:cached`를 사용합니다. Turborepo가 두 워크스페이스의 `dist`만 로컬 캐시에서 복원합니다. 공유 검토 계약이 바뀌면 두 빌드가 다시 실행되고, API 타입 선언과 웹의 Vite 환경 변경은 사용하는 빌드를 무효화합니다.
+`npm run build`와 `npm run typecheck`는 Turborepo를 통해 공유 TypeScript 계약을 먼저 빌드합니다. `npm run build:cached`도 같은 로컬 캐시를 사용합니다. `npm test`는 필요한 API 산출물을 준비한 뒤 통합 테스트를 매번 실행합니다. `npm pack`은 기존 산출물을 비우고 전체 빌드를 실행합니다.
 
-배포용 빌드는 `npm run build`를 사용합니다. `npm test`는 API를 새로 컴파일한 뒤 인증, 저장, 승인 회귀 검증을 매번 실행합니다.
+## 로컬 상태를 SQLite로 옮기기
+
+설치한 프로젝트에서 Policy Canvas를 종료하고 프로젝트 루트에서 실행합니다.
+
+```bash
+npm exec -- policy-canvas storage migrate
+npm exec -- policy-canvas dev
+```
+
+이관 명령은 `.policy-canvas/state`의 프로젝트 설정과 프로젝트별 워크스페이스를 검증한 뒤 `sqlite-storage/canvas.sqlite`로 전환합니다. 기존 JSON은 이관 시점의 원본으로 남습니다. 첨부, 등록 화면 산출물, Gherkin 원문, GitHub 전달 기록은 파일 경로를 유지합니다. 상태 폴더 하나에는 서버 한 개를 실행할 수 있습니다.
+
+복구용 JSON이 필요하면 서버를 중지한 뒤 새 디렉터리로 내보냅니다. 내보낸 워크스페이스에는 이관 이후에 저장한 변경도 포함됩니다.
+
+```bash
+npm exec -- policy-canvas storage export --output ../policy-canvas-state-export
+```
+
+구버전으로 돌아갈 때는 내보낸 복사본을 별도 설치의 상태 폴더로 사용합니다. 이관한 설치에서 기존 JSON이 바뀌었거나 활성 SQLite 파일이 누락되면 서버가 시작을 중지합니다.
 
 ## 로컬 시범의 범위
 

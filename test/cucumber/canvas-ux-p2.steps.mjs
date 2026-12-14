@@ -202,6 +202,7 @@ Given('선택한 화면에 적용 전 편집 시안이 있다', async function (
   const snapshot = await json(this.stateFile);
   snapshot.screens.layout.screenEdit = { artifact: frameEditor.artifact, designRevision: frameEditor.designRevision,
     history: [], preview: '--space-2' };
+  await this.server.stop();
   await writeJson(this.stateFile, snapshot);
   await launch(this);
   await canvas(this);
