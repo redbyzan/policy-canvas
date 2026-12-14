@@ -155,6 +155,10 @@ test('CLI commands migrate legacy snapshots, persist changes and export complete
 
 test('interrupted processes release the state lock and an invalid legacy file leaves JSON active', { timeout: 10000 }, async t => {
   const { root, state } = fixture(t);
+  write(join(root, 'build/project.json'), {});
+  const initialized = run(root, 'init', '--project-build', 'build');
+  assert.equal(initialized.status, 0, initialized.stderr);
+
   const server = await start(root, await port());
   try {
     const blocked = run(root, 'storage', 'migrate');
