@@ -2,27 +2,40 @@ import express, { type ErrorRequestHandler } from 'express';
 import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createProjectHandler, HttpError, json, respond } from './project.js';
+import { createProjectHandler } from './project.js';
+import { HttpError, json, respond } from './http.js';
 import { defaultProjectId, loadProjects, type ProjectLocation } from './project-registry.js';
 import { openProjectSettings } from './project-settings.js';
+import { lockStateDirectory } from './state/lock.js';
+import { snapshotKey } from './state/snapshots.js';
+import { openSnapshots } from './state/sqlite.js';
+import { codexHandoffQueue } from '../../../lib/codex.mjs';
 
 const port = Number(process.env.POLICY_CANVAS_PORT || 18473);
 const origin = 'http://127.0.0.1:' + port;
 const localRoot = fileURLToPath(new URL('../../../.local/', import.meta.url));
 const stateDirectory = resolve(process.env.POLICY_CANVAS_STATE || resolve(localRoot, 'state'));
+const unlockState = lockStateDirectory(stateDirectory);
+const { store, close: closeState } = openSnapshots(stateDirectory);
 const projects = loadProjects(
   resolve(process.env.POLICY_CANVAS_PROJECTS || resolve(localRoot, 'projects.json')),
   resolve(process.env.POLICY_CANVAS_PROJECT || resolve(localRoot, 'project')),
   stateDirectory,
 );
 const settings = openProjectSettings(projects, stateDirectory,
-  resolve(process.env.POLICY_CANVAS_SOURCES || resolve(localRoot, 'project-sources.json')));
+  resolve(process.env.POLICY_CANVAS_SOURCES || resolve(localRoot, 'project-sources.json')), store);
 const settingsKey = randomBytes(24).toString('hex');
+const codexTarget = process.env.POLICY_CANVAS_CODEX_THREAD;
+const handoffProjectId = projects[0]?.id;
+const configuredDevelopmentKey = process.env.POLICY_CANVAS_CODEX_DEVELOPMENT_KEY ?? '';
+const developmentKey = codexTarget && /^[a-f0-9]{64}$/.test(configuredDevelopmentKey) ? configuredDevelopmentKey : undefined;
 const handlers = new Map<string, ReturnType<typeof instantiate>>();
 function instantiate(location: ProjectLocation, strictBuild = false) {
   const generation: symbol = Symbol();
   const runtime = createProjectHandler(location, settings.list, origin,
-    (): boolean => handlers.get(location.id)?.generation === generation, strictBuild);
+    (): boolean => handlers.get(location.id)?.generation === generation,
+    store, snapshotKey(stateDirectory, resolve(location.stateDirectory, 'workspace.json')), strictBuild,
+    location.id === handoffProjectId ? developmentKey : undefined);
   return { generation, ...runtime };
 }
 for (const { id } of settings.list()) handlers.set(id, instantiate(settings.location(settings.settings(id))));
@@ -102,4 +115,34 @@ const handleError: ErrorRequestHandler = (error: unknown, _req, res, _next) => {
   });
 };
 app.use(handleError);
-app.listen(port, '127.0.0.1', () => console.log('정책 캔버스 ' + origin));
+app.listen(port, '127.0.0.1', error => {
+  if (!error) {
+    console.log('정책 캔버스 ' + origin);
+    return;
+  }
+  console.error(('code' in error && error.code === 'EADDRINUSE')
+    ? '포트 ' + port + '이 사용 중입니다. policy-canvas dev --port <사용 가능한 포트>로 다시 실행해 주세요.'
+    : error.message);
+  closeState();
+  unlockState();
+  process.exitCode = 1;
+});
+
+if (codexTarget && developmentKey && handoffProjectId) {
+  let queue: Awaited<ReturnType<typeof codexHandoffQueue>> | undefined;
+  let delivering = false;
+  let warned = false;
+  const timer = setInterval(async () => {
+    if (delivering) return;
+    delivering = true;
+    try {
+      queue ??= await codexHandoffQueue({ cwd: process.cwd(), threadId: codexTarget, remote: process.env.POLICY_CANVAS_CODEX_REMOTE });
+      await handlers.get(handoffProjectId)?.notifyDevelopmentRequests(queue);
+      warned = false;
+    } catch (error) {
+      if (!warned) console.error(error instanceof HttpError ? error.message : 'Codex 세션에 알리지 못했습니다. 연결을 다시 시도합니다.');
+      warned = true;
+    } finally { delivering = false; }
+  }, 3000);
+  timer.unref();
+}

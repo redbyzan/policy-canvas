@@ -1,3 +1,4 @@
+import { HttpError, reject } from './http.js';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, stat, unlink, writeFile } from 'node:fs/promises';
@@ -241,5 +242,16 @@ export async function publishHandoff(input: HandoffInput, stateDirectory: string
       await unlink(journal);
     }
     throw error;
+  }
+}
+
+export async function handoffOperation<T>(action: () => Promise<T>): Promise<T> {
+  try { return await action(); }
+  catch (error) {
+    if (error instanceof HttpError) throw error;
+    if (error instanceof Error && 'status' in error && typeof error.status === 'number') {
+      reject(error.message, error.status);
+    }
+    reject('GitHub와 통신하지 못했습니다. 로컬 gh 로그인과 저장소 권한을 확인한 뒤 다시 시도해 주세요.', 502);
   }
 }

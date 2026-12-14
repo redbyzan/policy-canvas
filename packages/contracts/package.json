@@ -6,5 +6,12 @@
   "exports": {
     "types": "./review.d.mts",
     "default": "./review.mjs"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.3"
   }
 }

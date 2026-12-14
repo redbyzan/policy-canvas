@@ -14,9 +14,30 @@
     #project { font-size: 12px; overflow-wrap: anywhere; }
     #status { margin: 6px 0 12px; }
     summary { cursor: pointer; }
-    pre { max-height: 18rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px; background: color-mix(in srgb, CanvasText 7%, transparent); border-radius: 6px; }
-    a { display: inline-block; color: LinkText; margin-top: 12px; text-underline-offset: 3px; }
-    #link-fallback { display: block; margin-top: 6px; overflow-wrap: anywhere; }
+    #screen-preview { margin: 0 0 14px; }
+    #preview-image { display: block; width: auto; max-width: 100%; max-height: 360px; margin-top: 8px; border-radius: 6px; }
+    #preview-status { margin-top: 8px; }
+    .policy-document-content { max-height: 20rem; overflow: auto; overflow-wrap: anywhere; padding-top: 8px; }
+    .policy-document-content p, .policy-document-content blockquote { white-space: pre-wrap; }
+    .policy-document-content :is(h2,h3,h4) { margin: 0 0 6px; font-size: 1.05em; }
+    .policy-document-section + .policy-document-section { border-top: 1px solid color-mix(in srgb, CanvasText 20%, transparent); padding-top: 9px; margin-top: 9px; }
+    .policy-document-steps { display: grid; gap: 5px; margin: 0 0 8px; }
+    .policy-document-steps > div { display: grid; grid-template-columns: 3em minmax(0, 1fr); gap: 6px; }
+    .policy-document-steps dt { font-weight: 650; }
+    .policy-document-steps dd { margin: 0; }
+    .policy-document-table { overflow: auto; }
+    .policy-document-table :is(th,td) { padding: 3px 6px; text-align: start; }
+    #approval-version { margin: 10px 0; overflow-wrap: anywhere; }
+    #approval-source pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 16rem; overflow: auto; }
+    .decision-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .decision-actions button { cursor: pointer; font: inherit; padding: 6px 14px; border: 1px solid ButtonBorder; border-radius: 6px; }
+    .decision-actions button:disabled { cursor: default; opacity: .6; }
+    #approve-policy { background: AccentColor; color: AccentColorText; }
+    .canvas-actions { display: flex; align-items: baseline; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+    a { color: LinkText; text-underline-offset: 3px; }
+    #copy-canvas-link { padding: 2px 8px; font: inherit; cursor: pointer; }
+    #canvas-link-status { margin-top: 6px; }
+    #link-fallback { box-sizing: border-box; width: 100%; margin-top: 6px; font: inherit; }
   </style>
 </head>
 <body>
@@ -24,12 +45,32 @@
     <p id="project"></p>
     <h1 id="screen">정책 검수</h1>
     <p id="status" role="status">검수 정보를 불러오는 중</p>
-    <details id="source" open hidden>
-      <summary>Gherkin 원문</summary>
-      <pre id="gherkin"></pre>
+    <details id="screen-preview" open hidden>
+      <summary>화면 미리보기</summary>
+      <p id="preview-status" role="status">화면을 불러오는 중입니다.</p>
+      <img id="preview-image" alt="" hidden>
     </details>
-    <a id="canvas-link" hidden>캔버스에서 열기</a>
-    <code id="link-fallback" hidden></code>
+    <details id="source" open hidden>
+      <summary>정책 내용</summary>
+      <div id="policy-contents" class="policy-document-content" tabindex="0" aria-label="시나리오별 정책 내용"></div>
+    </details>
+    <section id="policy-approval" aria-label="정책 검토 결정" hidden>
+      <p id="approval-version"></p>
+      <details id="approval-source">
+        <summary>Gherkin 원문</summary>
+        <pre id="approval-gherkin" tabindex="0"></pre>
+      </details>
+      <div class="decision-actions">
+        <button type="button" id="approve-policy">승인</button>
+        <button type="button" id="decline-policy">거절</button>
+      </div>
+    </section>
+    <div class="canvas-actions" id="canvas-actions" hidden>
+      <a id="canvas-link" target="_blank" rel="noopener noreferrer">캔버스에서 열기</a>
+      <button type="button" id="copy-canvas-link">주소 복사</button>
+    </div>
+    <p id="canvas-link-status" role="status" hidden></p>
+    <input id="link-fallback" aria-label="검토 주소" readonly hidden>
   </main>
   <!-- MCP card script -->
 </body>

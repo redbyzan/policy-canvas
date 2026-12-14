@@ -20,11 +20,8 @@ body:has(.review-shell) { display: block; min-height: 100dvh; height: auto; over
 .review-policy { margin-top: 20px; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
 .review-policy-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 18px; }
 .review-policy-heading h2 { font-size: 20px; line-height: 1.45; overflow-wrap: anywhere; }
-.review-digest { display: flex; align-items: baseline; flex-wrap: wrap; gap: 9px; padding: 12px 18px; border-block: 1px solid var(--line); color: var(--muted); font-size: 12px; }
-.review-digest code { color: var(--ink); font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
-.review-source { padding: 18px; }
-.review-source h3 { margin: 0 0 9px; font-size: 13px; }
-.review-source pre { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; word-break: keep-all; }
+.review-source { padding: 18px; border-top: 1px solid var(--line); }
+.review-source > h3 { margin: 0 0 9px; font-size: 13px; }
 .review-state { display: grid; justify-items: start; gap: 10px; margin-top: 24px; padding: 22px; border: 1px solid var(--line); border-radius: 7px; line-height: 1.6; }
 .review-state h2 { font-size: 16px; }
 .review-state p { color: var(--muted); }

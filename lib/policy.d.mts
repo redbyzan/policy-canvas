@@ -1,3 +1,5 @@
+import type { ScreenSelection } from './screen-selection.mjs';
+
 export interface Frame {
   id: string;
   title: string;
@@ -10,8 +12,10 @@ export interface Frame {
   commit?: string;
   artifact?: string;
   capture?: boolean;
+  html?: boolean;
   component?: string;
   policyIds: string[];
+  sources?: { path: string; sha256: string }[];
 }
 
 export interface Policy {
@@ -45,6 +49,7 @@ export interface Project {
   designEdit?: unknown;
   /** Optional, unvalidated registration list; the server exposes only validated entries separately. */
   reviewPrototypes?: unknown;
+  htmlScreens?: { frameId: string; sha256: string; regions?: unknown; spacing?: unknown }[];
 }
 
 export interface PolicySource {
@@ -89,6 +94,7 @@ export interface Message {
   recommendedPolicyId?: string | null;
   draftReady?: boolean;
   followUp?: string;
+  policyRequest?: { id: string; frameId: string; text: string; area?: ScreenSelection };
   attachments?: Attachment[];
 }
 
@@ -98,6 +104,7 @@ export const documentInteraction: string;
 export const expectedAnswer: string;
 export function hash(value: string | Buffer): string;
 export function draftFrom(proposal: unknown, project: Project | null, frame?: Frame): Draft;
+export function policyTextFrom(proposal: unknown): { title: string; source: string; input: Record<string, string> };
 export function documentDraftFrom(proposal: unknown, project: Project | null, frame: Frame, base?: PolicySource): Draft;
 export function buildPrompt(history: Message[], intent: 'chat' | 'propose', draft: Draft | undefined, frame: Frame, documentOnly?: boolean, context?: object): string;
 export function normalizeFollowUp(value: unknown): string | undefined;

@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { HttpError } from './project.js';
+import { HttpError } from './http.js';
+import type { SnapshotStore } from './state/snapshots.js';
 import { idPattern, repositoryPattern, type ProjectEntry, type ProjectLocation } from './project-registry.js';
 
 interface Source {
@@ -20,6 +21,7 @@ interface Design extends Source {
   version: string;
   file: string;
   editContract?: string;
+  screenCatalog?: string;
 }
 
 interface Settings extends ProjectEntry {
@@ -60,13 +62,13 @@ function sourceList<T extends Source>(rows: T[], label: string) {
 
 const visible = (item: Source, id: string) => !item.projectId || item.projectId === id;
 
-export function openProjectSettings(seed: ProjectLocation[], stateDirectory: string, sourcePath: string) {
-  const path = resolve(stateDirectory, 'project-settings.json');
+export function openProjectSettings(seed: ProjectLocation[], stateDirectory: string, sourcePath: string, store: SnapshotStore) {
+  const key = 'project-settings.json';
   const sources = readOptional<{ builds?: Build[]; designSystems?: Design[] }>(
     sourcePath, {}, Boolean(process.env.POLICY_CANVAS_SOURCES));
   const buildList = sourceList(sources.builds ?? [], '화면 빌드');
   const designList = sourceList(sources.designSystems ?? [], '디자인 시스템');
-  const saved = readOptional<SavedSettings>(path, { revision: 0, projects: [] });
+  const saved = store.read<SavedSettings>(key) ?? { revision: 0, projects: [] };
   if (!Number.isSafeInteger(saved.revision) || saved.revision < 0 || !Array.isArray(saved.projects)) {
     throw new Error('저장된 프로젝트 설정을 읽을 수 없습니다.');
   }
@@ -101,10 +103,11 @@ export function openProjectSettings(seed: ProjectLocation[], stateDirectory: str
     const projectRoot = record.build ? (build ? resolve(dirname(sourcePath), build.directory) : null)
       : originalDirectories.get(record.id) ?? null;
     const design = designList.find(item => item.id === record.design && visible(item, record.id));
-    return { id: record.id, name: record.name, repository: record.repository, projectRoot,
+    return { id: record.id, name: record.name, repository: record.repository, projectRoot, buildConfigured: Boolean(record.build),
       ...(record.design ? { design: { id: record.design, label: design?.label ?? '등록 디자인 시스템',
         source: design?.source ?? '', version: design?.version ?? '', file: design ? resolve(dirname(sourcePath), design.file) : '',
-        editContract: design?.editContract ? resolve(dirname(sourcePath), design.editContract) : undefined } } : {}),
+        editContract: design?.editContract ? resolve(dirname(sourcePath), design.editContract) : undefined,
+        screenCatalog: design?.screenCatalog ? resolve(dirname(sourcePath), design.screenCatalog) : undefined } } : {}),
       stateDirectory: originalStates.get(record.id) ?? resolve(stateDirectory, 'projects', record.id) };
   }
 
@@ -115,8 +118,8 @@ export function openProjectSettings(seed: ProjectLocation[], stateDirectory: str
     const design = designList.find(item => item.id === record.design && visible(item, id));
     return {
       id, name: record.name, repository: record.repository,
-      build: commit ? { id: build?.id ?? null, label: build?.label ?? '기존 화면 빌드',
-        source: build?.source ?? '기존 로컬 화면 빌드', commit } : null,
+      build: commit ? { id: build?.id ?? null, label: build?.label ?? '기존 화면 버전',
+        source: build?.source ?? '이 기기에 저장된 화면', commit } : null,
       design: design ? { id: design.id, label: design.label, source: design.source, version: design.version } : null,
     };
   };
@@ -137,7 +140,7 @@ export function openProjectSettings(seed: ProjectLocation[], stateDirectory: str
     switch (field) {
       case 'build': {
         if (!boundedText(value, 64) || !buildOf({ ...record, build: value })) {
-          throw new HttpError(422, '이 프로젝트에 등록한 화면 빌드를 선택해 주세요.');
+          throw new HttpError(422, '이 프로젝트에 연결할 화면 버전을 선택해 주세요.');
         }
         return { ...record, build: value };
       }
@@ -150,8 +153,8 @@ export function openProjectSettings(seed: ProjectLocation[], stateDirectory: str
           const file = resolve(dirname(sourcePath), design.file);
           const stat = statSync(file);
           if (!stat.isFile() || stat.size > 256_000 || !readFileSync(file, 'utf8').trim()) throw new Error();
-          if (design.editContract) {
-            const rule = statSync(resolve(dirname(sourcePath), design.editContract));
+          for (const path of [design.editContract, design.screenCatalog].filter(Boolean) as string[]) {
+            const rule = statSync(resolve(dirname(sourcePath), path));
             if (!rule.isFile() || rule.size > 256_000) throw new Error();
           }
         } catch {
@@ -171,10 +174,9 @@ export function openProjectSettings(seed: ProjectLocation[], stateDirectory: str
 
   function save(record: Settings) {
     const next = new Map(projects).set(record.id, record);
-    mkdirSync(stateDirectory, { mode: 0o700, recursive: true });
-    const temporary = path + '.next';
-    writeFileSync(temporary, JSON.stringify({ revision: revision + 1, projects: [...next.values()] }, null, 2), { mode: 0o600 });
-    renameSync(temporary, path);
+    if (!store.save(key, revision, { revision: revision + 1, projects: [...next.values()] })) {
+      throw new HttpError(409, '프로젝트 설정이 바뀌었습니다. 화면을 새로 열어 주세요.');
+    }
     projects.set(record.id, record);
     revision++;
   }

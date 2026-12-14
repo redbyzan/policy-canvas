@@ -29,9 +29,15 @@ npm exec -- policy-canvas dev
 
 ### 정책 캔버스 통합 스킬
 
-`postinstall`을 포함한 패키지는 터미널에서 `npm install --foreground-scripts`로 설치할 때 스킬 등록 여부를 묻습니다. `y`를 누르면 프로젝트의 `.agents/skills/`와 `.claude/skills/`에 등록합니다. 스킬 설치를 미리 선택한 자동화에서는 `POLICY_CANVAS_INSTALL_SKILL=1`을 설정합니다. 설치를 건너뛰었거나 훅을 비활성화했다면 `npm exec -- policy-canvas skills install`로 등록합니다. Codex에서는 `$policy-canvas`, Claude Code에서는 `/policy-canvas`로 불러옵니다. 기존 배포본 그대로인 파일은 갱신하며, 사용자가 편집한 파일이 있으면 충돌을 알립니다.
+터미널에서 `npm install --foreground-scripts`로 설치하고 설정 질문에 `y`를 누르면, 스킬과 Codex MCP를 프로젝트에 함께 등록합니다. 스킬은 `.agents/skills/`와 `.claude/skills/`에 설치되고, MCP는 프로젝트의 `.codex/config.toml`에 추가됩니다. 기존 `policy_canvas` MCP 항목과 사용자가 편집한 스킬 파일은 보존합니다. 자동화에서 두 설정을 미리 선택하려면 `POLICY_CANVAS_SETUP=1`을 사용합니다. 스킬만 설치하는 기존 옵션은 `POLICY_CANVAS_INSTALL_SKILL=1`입니다. 설치 때 설정을 건너뛰었다면 `npm rebuild --foreground-scripts @redbyzan/policy-canvas`로 설정을 다시 실행할 수 있습니다. Codex에서는 `$policy-canvas`, Claude Code에서는 `/policy-canvas`로 스킬을 불러옵니다.
 
 기존 프로젝트의 첫 설정에는 [온보딩 절차](skills/policy-canvas/references/onboarding.md)를 사용합니다. 에이전트가 정리한 근거와 화면 캡처를 `npm exec -- policy-canvas onboard --manifest policy-canvas.manifest.json`으로 검증·등록합니다. 제품 화면, 디자인 시스템, 토큰과 컴포넌트 미리보기를 캔버스에 열고 화면에서 연결된 디자인 프레임으로 이동합니다. 기존 정책 원문과 검토 초안은 각각 표시합니다. 사람이 초안을 편집기로 가져와 저장하고 Gherkin을 확인한 뒤 승인합니다.
+
+제품 화면을 편집하려면 온보딩 매니페스트의 `frames[].html`에 프로젝트 디자인 시스템을 적용한 실행 HTML, SHA-256, 간격 토큰을 등록합니다. 선택한 영역은 해당 토큰으로 기본 여백을 편집할 수 있습니다. 특정 속성이나 값이 필요한 영역은 선택적으로 섹션 규칙을 지정합니다. [HTML 등록 형식과 확인 절차](skills/policy-canvas/references/onboarding.md#register-editable-html)
+
+HTML 화면의 영역을 클릭하면 **시안 만들기** 또는 **질문 보내기**를 선택할 수 있습니다. **섹션 수정** 모드에서는 버튼이나 입력창이 있는 영역도 선택할 수 있습니다.
+
+AI 대화의 **새 화면**은 프로젝트 디자인 설정에 `screenCatalog`를 연결하면 사용할 수 있습니다. AI가 카탈로그의 레이아웃, 컴포넌트, 간격 토큰을 조합해 만든 시안을 확인한 뒤 **캔버스에 등록**을 누릅니다. 등록한 HTML은 같은 프로젝트의 화면 목록과 섹션 수정에 바로 나타납니다. 요청한 Gherkin은 해당 화면에 승인 대기 초안으로 저장됩니다. [AI 화면 구성 카탈로그와 작업 흐름](skills/policy-canvas/references/onboarding.md#compose-a-screen-in-ai-chat)
 
 빌드는 `.policy-canvas/onboarded/` 아래에 저장합니다. 같은 프로젝트 ID로 다시 가져오면 이전 승인 기록을 유지합니다. 화면 캡처나 출처 리비전이 달라진 화면은 현재 버전의 승인 요건을 다시 확인합니다. 이미 별도 빌드를 설정한 프로젝트에서는 CLI가 제시하는 `dev --project-build` 경로로 온보딩 결과를 미리 봅니다. 검수와 전달 절차는 [정책 작업 흐름](skills/policy-canvas/references/policy-workflow.md)을 참조하세요.
 
@@ -39,11 +45,31 @@ npm exec -- policy-canvas dev
 
 정책 캔버스 소스 저장소에는 Codex용 `.codex/config.toml`, Claude Code용 `.mcp.json`과 양쪽의 프로젝트 스킬이 포함됩니다. `npm ci`와 `npm run build`를 실행하고, 화면이 등록된 로컬 캔버스를 시작한 뒤 새 에이전트 대화에서 프로젝트 설정을 승인하세요. 사용 중인 캔버스가 `http://127.0.0.1:18473`에서 실행되면 Claude Desktop의 Browser 미리보기에도 연결합니다. 포트가 다르면 `.claude/launch.json`의 주소를 맞춥니다.
 
-npm 패키지를 설치한 제품 저장소에서는 두 클라이언트의 프로젝트 MCP에 `policy_canvas` 서버를 등록합니다. 명령은 `node`, 인수는 `["node_modules/@redbyzan/policy-canvas/scripts/policy-canvas.mjs", "mcp"]`로 지정합니다. MCP는 프로젝트 설정의 포트를 사용합니다. 필요하면 끝에 `--url http://127.0.0.1:<port>`를 추가합니다.
+npm 설치에서 설정을 선택하면 Codex 프로젝트 MCP에 `policy_canvas`가 등록됩니다. 설치 전에 Codex 대화가 열려 있었다면 앱의 MCP 설정에서 **Restart**를 선택해 새 설정을 적용합니다. Claude Code에 수동으로 추가할 때는 명령을 `node`, 인수를 `["node_modules/@redbyzan/policy-canvas/scripts/policy-canvas.mjs", "mcp"]`로 지정합니다. MCP는 프로젝트 설정의 포트를 사용합니다. 필요하면 끝에 `--url http://127.0.0.1:<port>`를 추가합니다.
 
-에이전트가 검수 링크나 카드를 보여주면 사용자가 캔버스에서 원문과 프로토타입을 확인하고 승인합니다. 에이전트는 같은 Gherkin 지문의 승인 여부를 조회하고 구현을 이어갑니다. [검수 절차](skills/policy-canvas/references/agent-review.md)
+사용자가 채팅에서 검토한 버전을 명시적으로 승인하면 에이전트는 프로젝트 ID, 화면 ID, Gherkin 지문과 `authorization: "explicit-user-approval"`을 전달해 `policy_canvas_approve`로 기록합니다. 에이전트는 같은 지문의 승인 여부를 조회한 뒤 구현을 이어갑니다. [검수 절차](skills/policy-canvas/references/agent-review.md)
 
 실행 중인 로컬 시안은 제품 빌드의 `project.json`에 `reviewPrototypes`로 등록합니다. 화면 ID, MCP 검수 응답의 `review.digest`, 시안 이름과 브라우저가 접속할 로컬 URL을 지정합니다. 등록한 지문이 현재 버전과 일치하면 검수 링크의 **프로토타입** 탭에서 시안을 엽니다.
+
+### 코딩 에이전트에 개발지시서 보내기
+
+1. 화면의 정책을 승인하고 **코딩 에이전트에 보내기**를 누릅니다. 대상 프로젝트, 저장소, 화면 버전과 Gherkin 원문을 확인한 뒤 **수신함에 보내기**를 선택합니다.
+2. 전송 결과에서 **에이전트에 붙여넣을 문구 복사**를 눌러 제품 저장소에서 실행 중인 Codex 또는 Claude Code 세션에 붙여넣습니다. 개발자는 `policy_canvas_development_requests`로 프로젝트 수신함을 조회하고, `requestId`를 지정해 승인 원문과 화면 버전을 엽니다.
+3. 에이전트가 지시서를 불러오면 프로젝트와 기준 커밋을 확인한 뒤 구현을 요청합니다. 정책을 수정했다면 새 버전을 승인하고 다시 보냅니다.
+
+보낸 지시서는 캔버스의 프로젝트 상태에 저장됩니다. 개발자의 MCP도 같은 캔버스 인스턴스에 연결합니다. 다른 컴퓨터에서 권한이 있는 캔버스에 접속할 때는 프라이빗 포트 포워딩을 사용하고 MCP 명령에 `mcp --url http://127.0.0.1:<로컬포트>`를 지정합니다. 같은 지시서를 다시 보내면 기존 ID가 표시됩니다.
+
+#### 기존 Codex 세션에 자동으로 알리기 (PoC)
+
+Policy Canvas MCP를 연결한 Codex 세션에서 제품 저장소를 열고 다음 명령으로 캔버스를 실행합니다.
+
+```sh
+npm exec -- policy-canvas dev --codex-thread current
+```
+
+`current`는 명령을 실행한 세션의 `CODEX_THREAD_ID`를 사용합니다. 일반 터미널에서는 `current` 자리에 연결 대상의 세션 UUID를 지정합니다. 이미 대화가 기록된 대상 세션을 열어 둡니다. PM이 지시서를 보내면 로컬 캔버스가 해당 세션에 요청 ID를 알리고, Codex는 MCP에서 승인 대화상자를 엽니다. 승인창에서 확인한 프로젝트, 기준 커밋과 Gherkin의 버전에 한해 구현을 진행합니다. PM은 캔버스의 **전송함**에서 전송, 알림, 개발 승인 대기, 승인 또는 반려 상태를 확인합니다. 개발 승인은 정책 승인과 별도로 기록됩니다.
+
+Codex가 기본 확인창을 표시하지 않거나 창에서 응답을 제출하지 않은 경우, MCP Apps를 지원하는 대화에는 **개발 승인 카드**가 표시됩니다. 개발자는 카드에서 Gherkin 원문과 대상 저장소를 확인하고 **개발 승인** 또는 **반려**를 선택합니다. 창이 자동으로 거절되거나 닫히면 전송함에는 **개발 승인 대기**가 표시됩니다.
 
 ### 정책 검증 연결
 
@@ -60,6 +86,14 @@ npm 패키지를 설치한 제품 저장소에서는 두 클라이언트의 프�
 
 CI는 비교 기준 브랜치를 가져온 뒤 `npm exec -- policy-canvas check --base origin/main`을 실행합니다. 검사는 변경된 정책을 구문 분석하고 연결한 npm 스크립트에 정책 파일 경로와 시나리오 이름을 전달합니다. 삭제한 정책은 `removalBindings`에 경로와 제거 확인 스크립트를 등록합니다. CI 실행에는 모델 연결이 필요하지 않습니다. Gherkin 단계의 실제 동작 확인은 프로젝트 테스트가 담당합니다.
 
+화면 요약에서 **편집 시안**, **실행 프로토타입**, **제품 테스트**를 열 수 있습니다. 편집 시안은 화면 변경과 적용 여부를, 실행 프로토타입은 동작과 수동 관찰 결과를 보여줍니다. **제품 테스트**는 `policies/implementations.json`에 등록한 제품 코드와 테스트 결과를 보여줍니다. 구현과 테스트 연결 방법은 이 저장소의 동일한 파일에서 확인할 수 있습니다.
+
+제품 저장소에서 `npm exec -- policy-canvas verify-implementation --project <프로젝트-ID>`를 실행하면 연결한 Node.js 테스트를 실행하고 결과를 기록합니다. 제품 테스트 상세는 Node.js와 Cucumber의 현재 판정 및 실행 오류를 각각 표시합니다. 정책이나 파일이 바뀌면 연결을 확인할 수 있는 이전 판정은 버전과 시각을 포함해 이력에 표시됩니다.
+
+개발 시작 전의 전체 커밋 SHA를 구현 연결의 `baseCommit`에 기록하면 **구현 코드**에서 연결 파일의 추가·변경분을 볼 수 있습니다. Cucumber 테스트는 정확한 정책 `.feature`와 시나리오에 `cucumber.support`로 단계 정의 파일을, `cucumber.inputs`로 함께 버전을 확인할 테스트 의존 파일을 연결합니다. `npm exec -- policy-canvas dev --cucumber local`로 시작하면 캔버스에서 등록된 Cucumber 시나리오를 실행할 수 있습니다. 포트가 겹치면 `--port <포트>`를 지정합니다.
+
+새로 등록한 화면은 개발 완료 대기에서 시작합니다. 개발자가 실제 제품 코드와 Cucumber 단계를 연결한 뒤 `npm exec -- policy-canvas complete-implementation --project <ID> --policy <정책파일>`을 실행하면 해당 버전의 테스트가 열립니다. 연결된 정책·코드·테스트가 바뀌면 현재 버전의 개발 완료와 검증 결과를 다시 기록해야 합니다.
+
 제품 빌드 파일과 로컬 작업 상태는 프로젝트에서 관리합니다. HTML Review Bridge 연동에는 사용 권한을 확보한 별도 번들이 필요합니다.
 
 ## Quick start in English
@@ -70,7 +104,7 @@ Policy Canvas lets a product team review screens, approve Gherkin policies and h
 npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.3.0
 ```
 
-For versions that ship the install hook, use `npm install --foreground-scripts` in a terminal and answer `y` to install the shared project skill. Set `POLICY_CANVAS_INSTALL_SKILL=1` to opt in from automation. If you skip the prompt or disable install scripts, run `npm exec -- policy-canvas skills install` from the project root. Locally edited skill files are preserved.
+In a terminal, use `npm install --foreground-scripts` and answer `y` to install the shared project skill and register the Policy Canvas MCP server in `.codex/config.toml`. Use `POLICY_CANVAS_SETUP=1` to opt in to both from automation, or `POLICY_CANVAS_INSTALL_SKILL=1` to install only the skill. If you skip setup, run `npm rebuild --foreground-scripts @redbyzan/policy-canvas`. Existing Policy Canvas MCP entries and locally edited skill files are preserved.
 
 1. Invoke `$policy-canvas` in Codex or `/policy-canvas` in Claude Code. Ask the agent to inventory the product screens, design system, tokens, components and existing Gherkin in `policy-canvas.manifest.json`. Review that inventory and the policy links.
 2. Import the manifest and start the app:
@@ -85,7 +119,9 @@ npm exec -- policy-canvas dev
 
 If you already have a screen build, run `npm exec -- policy-canvas init --project-build .policy-canvas/build --port 18479` with its path, then run `dev`. See the [onboarding manifest reference](https://github.com/redbyzan/policy-canvas/blob/main/skills/policy-canvas/references/onboarding.md) and the [policy workflow](https://github.com/redbyzan/policy-canvas/blob/main/skills/policy-canvas/references/policy-workflow.md).
 
-To review a draft from Codex or Claude Code, configure a project MCP server named `policy_canvas` with command `node` and arguments `["node_modules/@redbyzan/policy-canvas/scripts/policy-canvas.mjs", "mcp"]`. Use the review link or card to open the running Canvas. Approve the exact draft in Canvas, then have the agent check that digest before implementing. The Policy Canvas source checkout already includes both client configurations.
+To review a draft from Codex, open the project with the MCP entry registered by the npm setup. For a Codex chat already open during installation, select **Restart** in the app's MCP settings. To configure Claude Code, add a project MCP server named `policy_canvas` with command `node` and arguments `["node_modules/@redbyzan/policy-canvas/scripts/policy-canvas.mjs", "mcp"]`. Use the review link or card to open the running Canvas. When you explicitly approve the displayed Gherkin in chat, the agent calls `policy_canvas_approve` with the reviewed digest and `authorization: "explicit-user-approval"`. The agent checks the recorded digest before implementing. The Policy Canvas source checkout already includes both client configurations.
+
+To hand off an approved screen policy, select **코딩 에이전트에 보내기**, review the brief, and send it to the project inbox. Copy the handoff prompt into Codex or Claude Code connected to that Canvas instance. The agent uses `policy_canvas_development_requests` with the project and request IDs to retrieve the approved Gherkin and its build metadata. Review the brief in the agent session before asking it to implement the change.
 
 ## Mac 시범 실행
 
@@ -102,7 +138,7 @@ Node.js 22.13 이상, ChatGPT 구독으로 로그인한 Codex CLI 또는 데스�
 
 상단 **프로젝트**에서 정책 캔버스와 U NAD Agent를 전환합니다. 캔버스는 이 브라우저에서 프로젝트마다 마지막으로 선택한 화면을 복원합니다. **저장소**에서 현재 프로젝트의 개발 요청 대상을 엽니다. 승인, 초안, 대화, 실행 검수는 해당 프로젝트에 저장합니다.
 
-**프로젝트 목록 → 새 프로젝트**에서 이름을 등록합니다. 프로젝트별 **설정**에서 화면 빌드의 출처와 기준 커밋, 디자인 시스템의 출처와 버전, GitHub 대상 저장소를 확인하고 항목별로 저장합니다. 화면 빌드 변경 후에도 이전 승인 원문과 커밋을 **승인 기록**에서 확인합니다. UI 설정은 상태 폴더의 `project-settings.json`에 저장합니다.
+**프로젝트 목록 → 새 프로젝트**에서 이름을 등록합니다. 프로젝트별 **설정**에서 화면 빌드의 출처와 기준 커밋, 디자인 시스템의 출처와 버전, GitHub 대상 저장소를 확인하고 항목별로 저장합니다. 화면 빌드 변경 후에도 이전 승인 원문과 커밋을 **승인 기록**에서 확인합니다. JSON 저장을 사용하는 경우 UI 설정은 상태 폴더의 `project-settings.json`에 저장합니다.
 
 기존 U NAD Agent는 `POLICY_CANVAS_PROJECT`와 `POLICY_CANVAS_STATE`를 사용합니다. 기존 설치에서 사용하던 Mac의 `.local/projects.json`도 지원합니다. 별도 검수용 등록부는 `POLICY_CANVAS_PROJECTS`로 지정합니다. 아래처럼 프로젝트마다 고유 ID, 이름, GitHub 저장소와 검증된 화면 빌드 폴더를 지정합니다. 폴더의 상대 경로는 등록부 파일을 기준으로 해석합니다.
 
@@ -117,7 +153,7 @@ Node.js 22.13 이상, ChatGPT 구독으로 로그인한 Codex CLI 또는 데스�
 ]
 ```
 
-정책 캔버스 자체를 화면으로 등록할 때는 `npm run import:canvas -- <기존 canvas.html> <새 폴더> <캡처한 제품 커밋> <캔버스 PNG> <검수 패널 PNG>`로 화면 빌드를 만듭니다. 등록부는 출력 폴더를 가리킵니다. 가져온 화면의 정책은 [승인 원문](policies/projects/connection.feature)에 연결합니다. 각 추가 프로젝트의 작업 상태는 상태 루트의 `projects/<id>/workspace.json`에 저장합니다.
+정책 캔버스 자체를 화면으로 등록할 때는 `npm run import:canvas -- <기존 canvas.html> <새 폴더> <캡처한 제품 커밋> <캔버스 PNG> <검수 패널 PNG>`로 화면 빌드를 만듭니다. 등록부는 출력 폴더를 가리킵니다. 가져온 화면의 정책은 [승인 원문](policies/projects/connection.feature)에 연결합니다. JSON 저장을 사용하는 경우 추가 프로젝트의 작업 상태는 상태 루트의 `projects/<id>/workspace.json`에 저장합니다.
 
 ### 선택할 화면 빌드와 디자인 시스템 등록
 
@@ -203,6 +239,8 @@ Contents 쓰기와 Issues 쓰기 권한이 필요하다. 캔버스는 로컬 `gh
 
 ## 화면 중심 시범 흐름
 
+캔버스 위에서 Mac은 **⌘ + 스크롤**, Windows는 **Ctrl + 스크롤**로 커서 아래 위치를 기준으로 확대·축소합니다. 캔버스에 열린 HTML 화면에서도 같은 조합을 사용합니다.
+
 1. 캔버스나 상단 **화면 목록**에서 화면을 선택하면 오른쪽에 연결된 정책과 실행 시나리오가 표시됩니다. 태블릿에서 검토 패널을 열려면 상단의 **화면 검토**를 누릅니다.
 2. **정책 보기**에서 선택한 화면의 Gherkin 원문을 읽고, **프로토타입 보기**에서 확인할 시나리오를 실행합니다. 실행 시나리오의 정책은 **이 시나리오의 정책 보기**에서 엽니다. 정책이 없는 화면에서는 **정책 만들기**를 누르고, **기존 정책 찾아 연결하기**에서 원문을 고르거나 초안을 작성합니다. 연결에는 원문의 버전이 저장됩니다.
 3. **이 정책 수정안 작성**은 연결한 원문을 Codex에 전달합니다. 조건·동작·결과를 합의하고 **Gherkin 초안 작성**을 선택합니다. **초안 검토**를 누르면 같은 작업 패널에 **변경점**, **Gherkin 원문**, **화면 미리보기**가 열립니다. **대화로 돌아가기** 또는 **수정 요청**을 누르면 기존 대화와 미전송 입력을 이어서 사용합니다.
@@ -244,7 +282,17 @@ POLICY_CANVAS_REVIEW_BRIDGE_BUNDLE="$bundle_file" npm start
 
 만들어 둔 시안은 **프로토타입 → AI 수정 시안 → 시안 실행**에서 확인합니다. 한 화면에 시안이 여러 개면 열어 볼 영역을 선택합니다.
 
+### 캔버스에 참고 파일 올리기
+
+HTML, 이미지(PNG, JPG, WebP), PDF, Markdown, PowerPoint(PPT/PPTX), Excel(XLS/XLSX), Word(DOC/DOCX) 파일을 캔버스에 놓으면 그 위치에 미리보기 카드가 생깁니다. **파일 올리기**로도 선택할 수 있습니다. 한 번에 최대 4개, 합계 8MB까지 올릴 수 있습니다.
+
+카드에서 문서 페이지를 넘기거나 미리보기를 크게 볼 수 있습니다. **새 화면 만들기**와 **새 정책 만들기**는 파일이 참고 자료로 연결된 AI 대화를 엽니다. 프로젝트 디자인 시스템이 연결돼 있으면 화면 시안에 적용하며, 연결 전에는 캔버스 기본 디자인을 사용합니다.
+
+HTML 미리보기는 스크립트 실행 없이 표시합니다. 로컬 캔버스 서버에서 PDF와 Office 문서를 미리 보려면 Poppler(`pdfinfo`, `pdftoppm`, `pdftotext`)가 필요합니다. Office 파일 변환에는 LibreOffice(`soffice` 또는 macOS의 `/Applications/LibreOffice.app`)도 필요합니다.
+
 ### AI 대화 전송과 응답
+
+AI 대화 패널의 **대화 목록**에서는 현재 프로젝트의 이전 대화를 최근 활동 순으로 엽니다. **새 대화**를 누르면 캔버스에서 선택한 화면을 작업 대상으로 새 기록을 시작합니다. 목록에서 대화를 다시 열면 해당 작업 화면, 메시지, 첨부 파일과 대화에서 만든 화면 시안을 이어 볼 수 있습니다. 화면에 저장돼 있던 기존 대화도 목록에 표시됩니다.
 
 PC에서는 답변에 마우스를 올리거나 복사 버튼에 키보드로 초점을 두면 왼쪽 아래에 복사 버튼과 응답 시간이 표시됩니다. 터치 화면에서는 답변 아래에 바로 표시합니다. 보낸 메시지의 복사 버튼과 전송 시간은 말풍선 오른쪽 아래에 표시합니다. 시간이 기록되기 전에 저장된 메시지에는 복사 버튼만 표시합니다.
 
@@ -262,15 +310,32 @@ AI 정책 대화를 처음 열면 작업 화면 이름이 담긴 시작 문장�
 
 `npm ci && npm run typecheck && npm run build`를 실행한 뒤 기존 `npm start`로 기동합니다. [모바일 AI FDE 검토 시범](http://127.0.0.1:18473/review-pilot?screen=agent-phone-thread-fde)에서 선택 화면의 승인 정보와 Gherkin 원문을 읽습니다. 수정 초안을 검토하는 동안에는 앞서 승인한 원문을 계속 표시합니다.
 
-시범은 API와 같은 출처의 `GET /api/review-pilot?screen=<frame-id>`를 사용합니다. 응답은 선택한 화면과 승인 원문 필드를 포함합니다. **기존 작업 화면으로 돌아가기**에서 같은 화면의 캔버스로 돌아가 편집·승인합니다. 기존 진입 주소 `/`만 사용할 때는 `npm run build --workspace @policy-canvas/api`로 API만 빌드합니다.
+시범은 API와 같은 출처의 `GET /api/review-pilot?screen=<frame-id>`를 사용합니다. 응답은 선택한 화면과 승인 원문 필드를 포함합니다. **기존 작업 화면으로 돌아가기**에서 같은 화면의 캔버스로 돌아가 편집·승인합니다. 기존 진입 주소 `/`만 사용할 때는 `npm run build -- --filter=@policy-canvas/api`로 API와 공유 계약을 빌드합니다.
 
 `apps/web`은 React 화면, `apps/api`는 Express·TypeScript 서버, `packages/contracts`는 서버와 브라우저의 읽기 응답 검증을 담당합니다. npm 워크스페이스와 루트 잠금 파일을 사용합니다. `npm start`와 `node server.mjs`는 빌드한 API를 실행합니다. API는 기존 포트에서 HTML과 API를 함께 제공하고 기기 게이트웨이는 기존 진입점으로 실행합니다.
 
-## 반복 빌드 캐시
+## Turborepo 빌드와 검증
 
-개발 중 API와 검토 화면을 반복해서 빌드할 때 `npm run build:cached`를 사용합니다. Turborepo가 두 워크스페이스의 `dist`만 로컬 캐시에서 복원합니다. 공유 검토 계약이 바뀌면 두 빌드가 다시 실행되고, API 타입 선언과 웹의 Vite 환경 변경은 사용하는 빌드를 무효화합니다.
+`npm run build`와 `npm run typecheck`는 Turborepo를 통해 공유 TypeScript 계약을 먼저 빌드합니다. `npm run build:cached`도 같은 로컬 캐시를 사용합니다. `npm test`는 필요한 API 산출물을 준비한 뒤 통합 테스트를 매번 실행합니다. `npm pack`은 기존 산출물을 비우고 전체 빌드를 실행합니다.
 
-배포용 빌드는 `npm run build`를 사용합니다. `npm test`는 API를 새로 컴파일한 뒤 인증, 저장, 승인 회귀 검증을 매번 실행합니다.
+## 로컬 상태를 SQLite로 옮기기
+
+설치한 프로젝트에서 Policy Canvas를 종료하고 프로젝트 루트에서 실행합니다.
+
+```bash
+npm exec -- policy-canvas storage migrate
+npm exec -- policy-canvas dev
+```
+
+이관 명령은 `.policy-canvas/state`의 프로젝트 설정과 프로젝트별 워크스페이스를 검증한 뒤 `sqlite-storage/canvas.sqlite`로 전환합니다. 기존 JSON은 이관 시점의 원본으로 남습니다. 첨부, 등록 화면 산출물, Gherkin 원문, GitHub 전달 기록은 파일 경로를 유지합니다. 상태 폴더 하나에는 서버 한 개를 실행할 수 있습니다.
+
+복구용 JSON이 필요하면 서버를 중지한 뒤 새 디렉터리로 내보냅니다. 내보낸 워크스페이스에는 이관 이후에 저장한 변경도 포함됩니다.
+
+```bash
+npm exec -- policy-canvas storage export --output ../policy-canvas-state-export
+```
+
+구버전으로 돌아갈 때는 내보낸 복사본을 별도 설치의 상태 폴더로 사용합니다. 이관한 설치에서 기존 JSON이 바뀌었거나 활성 SQLite 파일이 누락되면 서버가 시작을 중지합니다.
 
 ## 로컬 시범의 범위
 
@@ -280,11 +345,11 @@ AI 정책 대화를 처음 열면 작업 화면 이름이 담긴 시작 문장�
 - 연결된 채팅 제품의 스타일, 폰트, A2UI 렌더러는 해당 프로젝트 빌드에서 가져옵니다. 이 웹 제품의 로컬 검수 결과는 네이티브 배포판의 사용자 인수 검수와 구분합니다.
 - 이음오피스 공개 소스의 [실행 파일 탐색](https://github.com/pblsketch/ieumoffice/blob/be72c3a344ab4f870dd7955a51890d77b517fbc7/packages/ai-provider/src/subscription/locate.ts#L725-L822)과 [Codex 연결](https://github.com/pblsketch/ieumoffice/blob/be72c3a344ab4f870dd7955a51890d77b517fbc7/packages/ai-provider/src/codex-app-server.ts)을 참고했습니다. 프로토콜은 [Codex App Server 문서](https://learn.chatgpt.com/docs/app-server)를 따릅니다.
 
-## 기기 연결
+## 로컬 접속과 터널링
 
-- HTTPS 주소는 `https://canvas.reord.kr`입니다. Cloudflare Tunnel은 이 Mac의 루프백 게이트웨이로 연결합니다.
-- 등록된 갤럭시 탭에서 Tailscale을 켜고 연결 주소를 엽니다. 일회용 연결 코드가 HTTPS 브라우저 세션으로 교환되면 해당 브라우저에서 위 주소를 다시 열어 접근합니다. 새 브라우저에서는 안내 화면의 **기기 연결하기**를 누릅니다.
-- `scripts/device-gateway.mjs`의 연결 주소는 지정한 Tailnet IP에 바인딩합니다. 접속이 승인된 기기에서 캔버스가 렌더링되면 기기 종류와 브라우저 종류만 검증 기록에 남깁니다. 상태 파일과 서명 키는 Mac 로컬에 둡니다.
+각 개발자는 자신의 PC에서 프로젝트 디렉터리로 이동해 `npm exec -- policy-canvas dev`를 실행하고, 터미널에 표시된 로컬 주소를 브라우저에서 엽니다.
+
+다른 기기에서 접속해야 할 경우, 개발 환경에 맞는 게이트웨이를 구성하고 `cloudflared` 같은 터널링 도구로 연결할 수 있습니다.
 
 `npm test`로 Gherkin·카탈로그 연결과 API 승인 순서 회귀를 확인합니다.
 
@@ -301,7 +366,7 @@ npm run import:agent -- /path/to/main/unad-agent /path/to/chat-policy/unad-agent
 
 가져오기 결과를 `.local/project/agent-screens/`에 설치한 뒤 캔버스 서버를 다시 시작합니다. 화면별로 제품 커밋과 캡처 크기를 확인할 수 있습니다. 이전 채팅 프레임의 승인과 검수는 기존 채팅 빌드에 계속 연결합니다.
 
-캔버스는 선택된 화면을 먼저 표시하고 캔버스에서 보이는 이미지부터 불러옵니다. 화면 로딩을 복구하려면 **다시 불러오기** 또는 [이미지 화면 목록](https://canvas.reord.kr/screens)을 엽니다.
+캔버스는 선택된 화면을 먼저 표시하고 캔버스에서 보이는 이미지부터 불러옵니다. 화면 로딩을 복구하려면 **다시 불러오기**를 누르거나, 실행 중인 캔버스 주소에 `/screens`를 붙여 이미지 화면 목록을 엽니다.
 
 화면 목록에서 분류와 **정책 미연결**을 선택합니다. 연결한 규칙에는 승인된 채팅 UI 원문과 에이전트 정책 브랜치의 활성 등록 원문을 표시합니다. 저장소 원문을 열면 적용 시나리오와 근거를 확인할 수 있습니다. OS 네이티브 창, 외부 사이트 본문, 고객별 임베드 화면은 에이전트의 공용 화면 프레임 범위에서 제외합니다.
 

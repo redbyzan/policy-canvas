@@ -12,7 +12,7 @@ export interface DocumentPreview {
 }
 
 export const attachmentRequestBytes: number;
-export function readUploads(value: unknown): Upload[];
+export function readUploads(value: unknown, formatFor?: (name: string) => Pick<Upload, 'format' | 'kind'> | undefined): Upload[];
 export function attachmentInputs(uploads: Upload[], directory: string, signal?: AbortSignal): Promise<{
   images: { type: 'localImage'; path: string }[];
   documents: DocumentPreview[];

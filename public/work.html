@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>프로젝트 작업 | 정책 캔버스</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/projects.css">
+  <link rel="stylesheet" href="/work.css">
+  <script src="/work.js" type="module"></script>
+</head>
+<body class="project-page work-page">
+  <header class="top">
+    <a class="identity" href="/"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>정책 캔버스</a>
+    <nav class="tools-nav" aria-label="프로젝트 탐색">
+      <a class="project-link" href="/projects">프로젝트 목록</a>
+      <a class="project-link" href="./" id="canvas-link">캔버스 열기</a>
+      <a class="project-link" href="work" aria-current="page">프로젝트 작업</a>
+    </nav>
+  </header>
+  <main class="project-content work-content" id="work-main" tabindex="-1">
+    <div class="project-heading"><div><p class="tools-context" id="work-project"></p><h1>프로젝트 작업</h1></div></div>
+    <nav class="work-nav" aria-label="프로젝트 작업 탐색">
+      <a href="#continue">이어하기</a>
+      <a href="#review">검토 대기</a>
+      <a href="#requests">개발 요청</a>
+    </nav>
+    <p class="work-status" id="work-status" role="status" aria-live="polite"></p>
+    <section class="work-section" id="request-detail" aria-labelledby="detail-heading" hidden>
+      <h2 id="detail-heading" tabindex="-1">개발 요청 상세</h2><div id="detail-body"></div>
+    </section>
+    <section class="work-section" id="conversation-detail" aria-labelledby="history-heading" hidden>
+      <h2 id="history-heading" tabindex="-1">저장된 대화 기록</h2><div id="history-body"></div>
+    </section>
+    <section class="work-section" id="continue" aria-labelledby="continue-heading">
+      <div class="work-section-heading"><h2 id="continue-heading" tabindex="-1">이어하기</h2><a href="conversations">모든 대화 보기</a></div>
+      <div class="work-list-host" data-list="continue"></div>
+    </section>
+    <section class="work-section" id="review" aria-labelledby="review-heading">
+      <h2 id="review-heading" tabindex="-1">검토 대기</h2><div class="work-list-host" data-list="review"></div>
+    </section>
+    <section class="work-section" id="requests" aria-labelledby="requests-heading">
+      <h2 id="requests-heading" tabindex="-1">개발 요청</h2><div class="work-list-host" data-list="requests"></div>
+    </section>
+  </main>
+</body>
+</html>

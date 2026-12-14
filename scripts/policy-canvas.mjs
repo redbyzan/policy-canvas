@@ -1,16 +1,19 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { OnboardError, buildOnboarding, isOwnedBuild, writeOnboarding } from '../lib/onboard.mjs';
 import { installSkills } from '../lib/skills-install.mjs';
+import { completePolicyImplementation, verifyPolicyImplementation } from '../lib/policy-implementation.mjs';
 import { AstBuilder, GherkinClassicTokenMatcher, Parser } from '@cucumber/gherkin';
 import { IdGenerator } from '@cucumber/messages';
 
 const packageRoot = fileURLToPath(new URL('..', import.meta.url));
 const configDirectory = '.policy-canvas';
 const configPath = resolve(configDirectory, 'config.json');
+const codexDevelopmentKeyFile = configDirectory + '/state/codex-handoff.key';
 const DEFAULT_DEV_PORT = 18479;
 const FEATURE_ENV = 'POLICY_CANVAS_FEATURE';
 const SCENARIO_ENV = 'POLICY_CANVAS_SCENARIO';
@@ -116,6 +119,7 @@ function commandOnboard(options) {
   const { report } = built;
   process.stdout.write((created ? '생성: ' : '변경 없음: ') + directory + '\n');
   process.stdout.write('화면 ' + report.frames + '개 (캡처 ' + report.captured + ', 공백 ' + report.gaps.length + '), 등록 정책 ' + report.policies + '개, 검토 초안 ' + report.proposals + '개\n');
+  if (report.html) process.stdout.write('편집 가능한 HTML 화면 ' + report.html + '개\n');
   for (const gap of report.gaps) process.stdout.write('공백: ' + gap.id + ' — ' + gap.reason + '\n');
   for (const item of report.unobserved) process.stdout.write('미관찰: ' + item.item + ' — ' + item.reason + '\n');
   if (report.standardsWithEvidence.length) process.stdout.write('근거 파일이 연결된 표준: ' + report.standardsWithEvidence.join(', ') + '\n');
@@ -146,7 +150,7 @@ function commandOnboard(options) {
 
 function commandDev(options = {}) {
   const config = readConfig();
-  const port = parsePort(config.port);
+  const port = parsePort(options.port ?? config.port);
   const stateDirectory = resolve(safeRepoRelative(configDirectory + '/state', '상태'));
   const projectBuild = readProjectPath(options['project-build'] ?? config.projectBuild);
   const projects = resolve(stateDirectory, 'projects.json');
@@ -166,9 +170,28 @@ function commandDev(options = {}) {
     POLICY_CANVAS_STATE: stateDirectory,
     POLICY_CANVAS_PROJECTS: projects,
     POLICY_CANVAS_PROJECT: resolve(projectBuild),
+    POLICY_CANVAS_IMPLEMENTATION_ROOT: process.cwd(),
+    ...(options.cucumber === 'local' && { POLICY_CANVAS_CUCUMBER: '1' }),
     POLICY_CANVAS_SOURCES: sources,
     ...(operationRegistry && { POLICY_CANVAS_OPERATION_REGISTRY: operationRegistry }),
   });
+  if (options['codex-thread']) {
+    const target = options['codex-thread'] === 'current' ? process.env.CODEX_THREAD_ID : options['codex-thread'];
+    const remote = options['codex-remote'];
+    if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(target ?? '')) {
+      fail('--codex-thread에 Codex 세션 ID를 지정해 주세요. Codex 앱 세션에서 current를 사용할 수 있습니다.');
+    }
+    if (remote && !/^ws:\/\/127\.0\.0\.1:\d{1,5}$/.test(remote)) fail('--codex-remote에는 로컬 App Server의 WebSocket 주소를 지정해 주세요.');
+    const keyFile = safeRepoRelative(codexDevelopmentKeyFile, '개발 승인 키');
+    try { writeFileSync(keyFile, randomBytes(32).toString('hex'), { mode: 0o600, flag: 'wx' }); }
+    catch (error) { if (error.code !== 'EEXIST') throw error; }
+    const key = readFileSync(keyFile, 'utf8');
+    if (!/^[a-f0-9]{64}$/.test(key)) fail('로컬 개발 승인 키를 확인해 주세요.');
+    env.POLICY_CANVAS_CODEX_THREAD = target;
+    env.POLICY_CANVAS_CODEX_DEVELOPMENT_KEY = key;
+    if (remote) env.POLICY_CANVAS_CODEX_REMOTE = remote;
+    process.stdout.write('Codex 개발 요청 알림을 이 세션에 연결했습니다.\n');
+  }
   const child = spawn(process.execPath, [resolve(packageRoot, 'server.mjs')], { stdio: 'inherit', env });
   const stop = () => child.kill('SIGTERM');
   process.on('SIGINT', stop);
@@ -309,6 +332,28 @@ if (args[0] === 'skills') {
   try { commandSkills(args.slice(1)); } catch (error) { if (error instanceof OnboardError) fail(error.message); throw error; }
   process.exit(0);
 }
+if (args[0] === 'storage') {
+  const { command, options } = parseArgs(args.slice(1));
+  if ((command !== 'migrate' && command !== 'export') ||
+      Object.keys(options).some(key => command !== 'export' || key !== 'output') ||
+      (command === 'export' && !options.output?.trim())) {
+    fail('사용법: policy-canvas storage migrate | storage export --output <새 폴더>');
+  }
+  const stateDirectory = resolve(safeRepoRelative(configDirectory + '/state', '상태'));
+  try {
+    const { migrateSnapshots, exportSnapshots } = await import('../apps/api/dist/state/sqlite.js');
+    if (command === 'migrate') {
+      const changed = migrateSnapshots(stateDirectory);
+      process.stdout.write(changed ? 'SQLite 상태로 전환했습니다.\n' : '이미 SQLite 상태를 사용합니다.\n');
+    } else {
+      exportSnapshots(stateDirectory, resolve(options.output));
+      process.stdout.write('현재 상태를 JSON 형식으로 내보냈습니다.\n');
+    }
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error));
+  }
+  process.exit(0);
+}
 const { command, options } = parseArgs(args);
 if (command === 'onboard') {
   try { commandOnboard(options); } catch (error) { if (error instanceof OnboardError) fail(error.message); throw error; }
@@ -316,6 +361,21 @@ if (command === 'onboard') {
 else if (command === 'init') commandInit(options);
 else if (command === 'dev') commandDev(options);
 else if (command === 'check') commandCheck(options);
+else if (command === 'verify-implementation') {
+  if (!/^[a-z0-9-]{1,64}$/.test(options.project ?? '')) fail('--project에 프로젝트 ID를 지정해 주세요.');
+  try {
+    if (!verifyPolicyImplementation(process.cwd(), options.project)) fail('연결된 구현 검사가 실패했습니다.');
+  } catch (error) { fail(error.message); }
+}
+else if (command === 'complete-implementation') {
+  if (!/^[a-z0-9-]{1,64}$/.test(options.project ?? '') || !options.policy) {
+    fail('--project <프로젝트 ID>와 --policy <정책 파일 경로>를 지정해 주세요.');
+  }
+  try {
+    const count = completePolicyImplementation(process.cwd(), options.project, options.policy);
+    process.stdout.write('개발 완료를 기록했습니다. ' + count + '개 시나리오를 캔버스에서 테스트할 수 있습니다.\n');
+  } catch (error) { fail(error.message); }
+}
 else if (command === 'mcp') {
   const explicitUrl = options.url ?? process.env.POLICY_CANVAS_MCP_URL;
   const port = explicitUrl ? undefined : parsePort(existsSync(configPath) ? readConfig().port : undefined, 18473);
@@ -323,9 +383,9 @@ else if (command === 'mcp') {
   try {
     const { runAgentReviewMcp } = await import('../lib/agent-review-mcp.mjs');
     const { version } = JSON.parse(readFileSync(resolve(packageRoot, 'package.json'), 'utf8'));
-    await runAgentReviewMcp({ origin, version });
+    await runAgentReviewMcp({ origin, version, developmentKeyFile: resolve(codexDevelopmentKeyFile) });
   } catch (error) {
     fail(error.message);
   }
 }
-else fail('사용법: policy-canvas <init|dev|check|onboard|skills install|mcp> [옵션]');
+else fail('사용법: policy-canvas <init|dev|check|verify-implementation|complete-implementation|onboard|skills install|mcp|storage> [옵션]');

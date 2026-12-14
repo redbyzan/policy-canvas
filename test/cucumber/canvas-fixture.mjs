@@ -1,0 +1,171 @@
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { renderBoard } from '../../lib/onboard-board.mjs';
+import { hash } from '../../lib/policy.mjs';
+
+const root = fileURLToPath(new URL('../../', import.meta.url));
+export const sample = {
+  title: '시각 기록 정책', scenario: '시각 기록이 없다', given: '대화에 시각이 없다',
+  when: '상세 화면을 연다', then: '시각 기록 없음 상태를 표시한다',
+};
+
+export async function unusedPort() {
+  const listener = createServer();
+  listener.listen(0, '127.0.0.1');
+  await once(listener, 'listening');
+  const { port } = listener.address();
+  await new Promise((resolve, reject) => listener.close(error => error ? reject(error) : resolve()));
+  return port;
+}
+
+function start(script, args, { cwd = root, env = process.env } = {}) {
+  const child = spawn(process.execPath, [join(root, script), ...args], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  let output = '';
+  child.stdout.on('data', data => { output += data; });
+  child.stderr.on('data', data => { output += data; });
+  return { child, output: () => output, exited: once(child, 'exit') };
+}
+
+async function stop(server) {
+  if (server.child.exitCode === null && server.child.signalCode === null) server.child.kill('SIGTERM');
+  await server.exited;
+}
+
+export async function waitForServer(server, origin) {
+  for (let i = 0; i < 100; i++) {
+    if (server.child.exitCode !== null) throw new Error(server.output());
+    try {
+      const response = await fetch(origin + '/api/projects');
+      if (response.ok) return;
+    } catch { /* server has not bound its port */ }
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  throw new Error('캔버스 시작 시간 초과 ' + server.output());
+}
+
+export async function fixture(name = '검증 프로젝트', id = 'cucumber-product', configuredPort = 18479, extraFrames = 0) {
+  const directory = await mkdtemp(join(tmpdir(), 'canvas-cucumber-'));
+  const project = join(directory, 'build');
+  const local = join(directory, '.policy-canvas');
+  const state = join(local, 'state');
+  await mkdir(project);
+  await mkdir(state, { recursive: true });
+  const commit = 'a'.repeat(40);
+  const html = '<!doctype html><html><head><style>:root{--space-3:12px;--space-4:16px}</style></head><body><main><h1>대화 상세</h1></main></body></html>';
+  const frame = { id: 'target', title: '대화 상세', surface: '제품 화면', device: '웹', notes: '대화 기록을 확인합니다.',
+    commit, artifact: hash(html), html: true, gap: '등록된 HTML 화면', width: 1000, height: 650,
+    sources: [{ path: 'fixture.html' }], policyIds: [] };
+  const frames = [frame];
+  for (let index = 1; index <= extraFrames; index++) {
+    const id = 'frame-' + index;
+    frames.push({ ...frame, id, title: '제품 화면 ' + index, artifact: hash(id), html: false });
+  }
+  const board = renderBoard(name, commit, { frames, policies: [], specimens: [] });
+  const colors = { canvas: '--canvas', surface: '--surface', border: '--border', ink: '--ink', muted: '--muted', accent: '--accent' };
+  const json = (path, value) => writeFile(path, JSON.stringify(value));
+  await Promise.all([
+    json(join(project, 'project.json'), { name, commit, artifact: hash(board), onboarding: { id }, canvas: { board: hash(board) },
+      htmlScreens: [{ frameId: 'target', sha256: hash(html), spacing: { '--space-3': 12, '--space-4': 16 } }] }),
+    writeFile(join(project, 'canvas.html'), board),
+    writeFile(join(project, 'screen-target.html'), html),
+    json(join(local, 'config.json'), { version: 1, port: configuredPort, projectBuild: 'build', scenarioBindings: {}, removalBindings: {} }),
+    json(join(state, 'projects.json'), []),
+    json(join(state, 'project-sources.json'), { designSystems: [
+      { id: 'fixture', label: '테마', source: '합성', version: '1', file: 'theme.css', screenCatalog: 'catalog.json', defaultFor: id },
+    ] }),
+    writeFile(join(state, 'theme.css'), ':root{' + Object.values(colors).map(token => token + ':#123').join(';') + '}'),
+    json(join(state, 'catalog.json'), { version: 1, layouts: ['stack'], colors, spacing: { '--space-3': 12, '--space-4': 16 },
+      components: [{ id: 'properties', label: '속성 목록', kind: 'properties' }] }),
+  ]);
+
+  const fake = join(directory, 'codex');
+  await writeFile(fake, '#!' + process.execPath + '\n' + `
+const readline = require('node:readline');
+if (process.argv.includes('--version')) {
+  console.log('codex-cli 9999.0.0');
+} else {
+  readline.createInterface({ input: process.stdin }).on('line', line => {
+    const { id, method, params } = JSON.parse(line);
+    if (id === undefined) return;
+    const results = { 'account/read': { account: { type: 'chatgpt' } }, 'model/list': { data: [{ model: 'fixture-model' }] },
+      'config/read': { config: {} },
+      'thread/start': { thread: { id: 'fixture-thread' }, activePermissionProfile: { id: 'policy-canvas' } }, 'mcpServerStatus/list': { data: [] } };
+    console.log(JSON.stringify({ id, result: results[method] ?? {} }));
+    if (method === 'turn/start') {
+      const prompt = JSON.stringify(params?.input ?? []);
+      const stockFile = prompt.includes('정책 파일 근거: 재고 주문');
+      let fileReply;
+      if (prompt.includes('P0 화면 대상 확인')) {
+        fileReply = { reply: '화면의 동작 조건을 정리했습니다.', readyToDraft: true,
+          proposal: { title: '화면 대상 확인 정책', scenario: '기록이 비어 있다', given: '대화에 시각 기록이 없다',
+            when: '사용자가 대화 상세를 연다', then: '시각 기록 없음 상태를 표시한다' } };
+      } else if (prompt.includes('승인 대상 정책과 등록한 화면의 문구를 그대로 이어서 실행 프로토타입')) {
+        fileReply = { reply: '이름 입력 동작을 준비했습니다.', form: { title: '신청 확인', summary: '이름을 입력합니다.', label: '이름', placeholder: '이름 입력',
+          submit: '신청', error: '이름을 입력하세요.', success: '신청이 끝났습니다.' } };
+      } else if (stockFile && prompt.includes('새 화면 시안을 만드세요')) {
+        fileReply = {
+          reply: '파일을 바탕으로 화면을 만들었습니다.',
+          screen: { title: '재고 주문', summary: '품목과 수량을 보여 줍니다.', layout: 'stack', policy: null,
+            sections: [{ componentId: 'properties', title: '품목', text: null, items: [{ label: '상품', value: '연필' }],
+              spacing: prompt.includes('--pc-space-16') ? '--pc-space-16' : '--space-4' }] },
+        };
+      } else if (stockFile && prompt.includes('최대 37개') && prompt.includes('품목이 점검 중이면') &&
+          prompt.includes('참고 파일에 적힌 그대로 유지하세요') && prompt.includes('결과가 유지되는 상황은 필수 전제로 바꾸지 말고') &&
+          !prompt.includes('합성 데이터만 사용하세요')) {
+        fileReply = { reply: '파일을 바탕으로 정책을 작성했습니다.', title: '재고 주문 정책', scenarios: [
+          { name: '수량을 입력한다', given: '품목이 선택됐다', when: '37개 이하의 수량으로 제출한다', then: '주문을 저장한다' },
+          { name: '수량이 비어 있다', given: '품목이 선택됐다', when: '수량 없이 제출한다', then: '수량을 요청한다' },
+          { name: '품목 점검으로 주문 보류', given: '품목이 점검 중이다', when: '주문을 제출한다', then: '수량이 정상 범위여도 주문을 보류한다' },
+        ] };
+      }
+      console.log(JSON.stringify({ method: 'turn/completed', params: { threadId: 'fixture-thread', turn: {
+      status: 'completed', items: [{ type: 'agentMessage', text: JSON.stringify(fileReply ?? { reply: '시각 기록 없음 상태를 시안으로 만들었습니다.',
+        screen: { title: '시각 기록 없음', summary: '시각 기록이 없는 대화의 상세 상태입니다.', layout: 'stack', policy: null,
+          sections: [{ componentId: 'properties', title: '기록 상태', text: null, items: [{ label: '시각', value: '기록 없음' }], spacing: '--space-4' }] },
+      }) }] } } }));
+    }
+  });
+}
+`);
+  await chmod(fake, 0o700);
+  const env = { ...process.env, PATH: directory + delimiter + process.env.PATH };
+  const children = [];
+  return {
+    id, name, directory,
+    launch(port = configuredPort, cucumber = false, { handoff = false } = {}) {
+      const args = ['dev', '--port', String(port), ...(cucumber ? ['--cucumber', 'local'] : [])];
+      const server = start('scripts/policy-canvas.mjs', args, {
+        cwd: directory, env: handoff ? { ...env, POLICY_CANVAS_LOCAL_HANDOFF: '1' } : env,
+      });
+      children.push(server);
+      return { ...server, origin: 'http://127.0.0.1:' + port, project: '/p/' + id, stop: () => stop(server) };
+    },
+    async close() {
+      await Promise.all(children.map(stop));
+      await rm(directory, { recursive: true, force: true });
+    },
+  };
+}
+
+export async function api(server, route = '/api/workspace', body) {
+  const auth = body && await api(server);
+  const response = await fetch(server.origin + server.project + route, body && {
+    method: 'POST', headers: { Origin: server.origin, 'Content-Type': 'application/json', 'X-Policy-Session': auth.requestKey },
+    body: JSON.stringify({ revision: auth.state.revision, frameId: 'target', ...body }),
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(route + ' ' + response.status + ' ' + JSON.stringify(data));
+  return data;
+}
+
+export async function approve(server) {
+  const drafted = await api(server, '/api/draft', { input: sample });
+  const { digest } = drafted.screens.target.draft;
+  const { inspection } = await api(server, '/api/inspect-draft', { digest });
+  return (await api(server, '/api/approve', { digest, inspection })).screens.target.approved;
+}

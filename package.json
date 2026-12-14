@@ -34,33 +34,44 @@
     "apps/api/dist/",
     "apps/web/dist/",
     "packages/contracts/review.mjs",
+    "packages/contracts/review.d.mts",
+    "packages/contracts/dist/",
     "pilot/pm-review.feature",
     "third-party/",
     "NOTICE",
     "README.md"
   ],
   "scripts": {
-    "build": "npm run build --workspaces --if-present",
-    "build:cached": "turbo run build --cache=local:rw --no-update-notifier",
-    "typecheck": "npm run typecheck --workspaces --if-present",
+    "build": "turbo run build --cache=local:rw --no-update-notifier",
+    "build:cached": "npm run build",
+    "typecheck": "turbo run typecheck --cache=local:rw --no-update-notifier",
     "start": "node server.mjs",
     "import:chat": "node scripts/import-chat.mjs",
-    "pretest": "npm run build --workspace @policy-canvas/api",
-    "test": "node --test test/*.test.mjs",
+    "test": "turbo run test:node --cache=local:rw --no-update-notifier",
+    "test:node": "node --test test/*.test.mjs",
+    "test:canvas-minimap": "npm run build -- --filter=@policy-canvas/api && cucumber-js --import test/cucumber/canvas-product.steps.mjs policies/projects/canvas-minimap.feature",
+    "test:canvas-files": "npm run build -- --filter=@policy-canvas/api && cucumber-js --import test/cucumber/canvas-product.steps.mjs policies/projects/canvas-file-upload.feature",
+    "test:canvas-ux-p0": "npm run build -- --filter=@policy-canvas/api && cucumber-js --import test/cucumber/canvas-ux-p0.steps.mjs policies/projects/canvas-ux-p0.feature",
+    "test:canvas-ux-p1": "npm run build -- --filter=@policy-canvas/api && cucumber-js --import test/cucumber/canvas-ux-p1.steps.mjs policies/projects/canvas-ux-p1.feature",
+    "test:canvas-ux-p2": "npm run build -- --filter=@policy-canvas/api && cucumber-js --import test/cucumber/canvas-ux-p2.steps.mjs policies/projects/canvas-ux-p2.feature",
     "import:agent": "node scripts/import-agent-screens.mjs",
     "import:canvas": "node scripts/import-policy-canvas.mjs",
-    "prepack": "npm run build",
+    "prepack": "node --input-type=module -e \"import { rmSync } from 'node:fs'; for (const directory of ['apps/api/dist', 'apps/web/dist', 'packages/contracts/dist']) rmSync(directory, { recursive: true, force: true })\" && turbo run build --cache=local:w --no-update-notifier",
     "postinstall": "node scripts/install-project-skill.mjs"
   },
   "dependencies": {
+    "@cucumber/cucumber": "12.9.0",
     "@cucumber/gherkin": "42.0.1",
     "@cucumber/messages": "34.2.1",
     "@modelcontextprotocol/ext-apps": "1.7.5",
     "@modelcontextprotocol/sdk": "1.32.2",
     "express": "^5.1.0",
+    "markdown-it": "15.0.3",
+    "smol-toml": "1.9.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "playwright": "1.61.1",
     "turbo": "2.11.13"
   }
 }

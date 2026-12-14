@@ -17,6 +17,19 @@ Apply this workflow in the Policy Canvas source repository. The distribution pac
 ## Publish after main merges
 
 1. Fetch `origin/main` and verify it contains the approved merge. Use a clean checkout of the merged release commit. Confirm that the version matches the lockfile and both release note entries. If the registry already has that version, verify its release evidence and continue with the outstanding website or installation checks.
-2. Run `npm pack --pack-destination <temporary-directory>` and validate the resulting archive if it differs from the tested candidate. Publish the same archive with `npm publish <archive> --access public --registry=https://registry.npmjs.org/`. Use the npm maintainer account and relay any npm passkey request to the authorized operator. Keep any authentication values out of release logs and artifacts.
-3. Verify the exact version and `latest` tag in the public registry. Compare the archive's SHA-512 integrity to the public metadata and install the package by name and version in a clean project. A successful CLI upload and a visible version record can precede a working tarball download. If the registry returns 404 immediately after upload, check again before retrying any publish.
+2. Use the [npm publishing workflow](https://github.com/redbyzan/policy-canvas/blob/main/.github/workflows/publish-npm.yml). From the CLI run `gh workflow run publish-npm.yml --repo redbyzan/policy-canvas --ref main -f publish=true`, then watch the returned run with `gh run watch <run-id> --repo redbyzan/policy-canvas --exit-status`. GitHub Actions authenticates to npm using OIDC and publishes the tarball it tested in a clean installation. Omitting `publish=true` runs the build and tests only. For a maintainer-led release, run `npm pack --pack-destination <temporary-directory>`, validate the archive, then publish it with `npm publish <archive> --access public --registry=https://registry.npmjs.org/`. Relay any npm passkey prompt to the authorized operator and keep authentication values out of logs and artifacts.
+3. Verify the exact version and `latest` tag in the public registry. For a workflow release, download the tested archive with `gh run download <run-id> --repo redbyzan/policy-canvas --name npm-package --dir <temporary-directory>`. Compare the archive's SHA-512 integrity to the public metadata and install the package by name and version in a clean project. A successful upload and a visible version record can precede a working tarball download. If the registry returns 404 immediately after upload, check again before retrying any publish.
 4. Deploy the checked-in `site/public` to Cloudflare Pages with `wrangler pages deploy site/public --project-name policy-canvas --branch main`. Verify the version links and language switch on both public release note pages and the homepage's pinned install command. Report the source commit, npm version, and public notes.
+
+## Register or verify the trusted publisher
+
+- Register `redbyzan/policy-canvas`, `publish-npm.yml`, and the `npm-release` environment on the npm package. The GitHub environment allows deployments from `main` only. Use an npm CLI that supports `npm trust github --allow-publish` and complete the maintainer's one-time 2FA prompt.
+
+  ```sh
+  npx --yes npm@11.21.3 trust github @redbyzan/policy-canvas \
+    --repository redbyzan/policy-canvas --file publish-npm.yml \
+    --environment npm-release --allow-publish --registry=https://registry.npmjs.org/
+  ```
+
+- To verify the connection without uploading a package, run the workflow with `publish=true` while the version on `main` already exists on npm. Check the publish job for `npm accepted the GitHub Actions OIDC identity.` and the notice that the version is already published.
+- Time a new registration for the next release. npm validates it on the first successful publish of a new version and expires it after two days without one. If it expires, remove the expired registration and recreate it before the next release. See [npm's Trusted Publisher expiry policy](https://docs.npmjs.com/trusted-publishers/#trusted-publisher-configuration-expiry).

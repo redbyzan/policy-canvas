@@ -10,6 +10,8 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { buildOnboarding } from '../lib/onboard.mjs';
 
 const cli = resolve(fileURLToPath(new URL('..', import.meta.url)), 'scripts/policy-canvas.mjs');
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -113,6 +115,96 @@ test('onboard builds a deterministic board, preserves exact bytes, and rejects i
   }
 });
 
+test('onboard registers isolated HTML-only screens with explicit and automatic section editing', { timeout: 15_000 }, async t => {
+  const { root, manifest } = fixture();
+  t.after(clean(root));
+  manifest.frames = ['login', 'preferences'].map((id, index) => {
+    const html = '<!doctype html><html><head><style>:root{--space-3:12px;--space-4:16px}' +
+      '#content{padding-block:var(--space-4)}</style></head><body><main id="content">Screen ' + index + '</main></body></html>';
+    const file = 'src/' + id + '.html';
+    writeFileSync(join(root, file), html);
+    const spacing = { '--space-3': 12, '--space-4': 16 };
+    const edit = index ? { spacing } : { regions: [{ component: 'content', selector: '#content', label: 'Content',
+      property: 'padding-block', baseline: '--space-4', spacing }] };
+    return { id, title: id, kind: 'product', notes: id, sources: [file], policies: index ? [] : ['login-policy'],
+      html: { file, sha256: sha(html), ...edit } };
+  });
+  for (const mutate of [
+    row => { row.sha256 = '0'.repeat(64); },
+    row => { row.regions[0].spacing['--space-4'] = 18; },
+    row => { row.regions.push({ ...row.regions[0], component: 'duplicate' }); },
+  ]) {
+    const bad = structuredClone(manifest);
+    mutate(bad.frames[0].html);
+    write(root, bad);
+    assert.throws(() => buildOnboarding(root, 'manifest.json'));
+  }
+  write(root, manifest);
+  const onboarded = run(root, ['onboard', '--manifest', 'manifest.json']);
+  assert.equal(onboarded.status, 0, onboarded.stderr);
+  assert.match(onboarded.stdout, /편집 가능한 HTML 화면 2개/);
+  const configFile = join(root, '.policy-canvas/config.json');
+  const config = JSON.parse(readFileSync(configFile, 'utf8'));
+  for (const frame of manifest.frames) {
+    const installed = readFileSync(join(root, config.projectBuild, 'screen-' + frame.id + '.html'));
+    assert.equal(sha(installed), frame.html.sha256);
+  }
+  const probe = createServer();
+  await once(probe.listen(0, '127.0.0.1'), 'listening');
+  config.port = probe.address().port;
+  await new Promise(resolveClose => probe.close(resolveClose));
+  writeFileSync(configFile, JSON.stringify(config));
+  const dev = spawn(process.execPath, [cli, 'dev'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
+  const exit = once(dev, 'exit');
+  try {
+    await Promise.race([once(dev.stdout, 'data'), exit.then(() => { throw new Error('dev exited'); })]);
+    const origin = 'http://127.0.0.1:' + config.port;
+    const { frameEditors, requestKey, state } = await (await fetch(origin + '/api/workspace')).json();
+    assert.equal(frameEditors.length, 1);
+    assert.equal(frameEditors[0].artifact, manifest.frames[0].html.sha256);
+    const frame = await fetch(origin + '/frame?html=preferences&inspect=1');
+    const previewPath = origin + '/api/agent-screen-preview?screen=preferences&artifact=';
+    const htmlPreview = await (await fetch(previewPath + manifest.frames[1].html.sha256)).json();
+    assert.equal(htmlPreview.kind, 'html');
+    assert.match(htmlPreview.html, /<main id="content">Screen 1<\/main>/);
+    assert.deepEqual([htmlPreview.width, htmlPreview.height], [1200, 800]);
+    assert.equal((await fetch(previewPath + '0'.repeat(64))).status, 409);
+    assert.equal(frame.status, 200);
+    assert.match(frame.headers.get('content-security-policy'), /default-src 'none'.*sandbox allow-scripts allow-forms/);
+    const source = await frame.text();
+    assert.match(source, /data-policy-canvas-pick/);
+    assert.match(source, /const inspect = true/);
+    assert.match(source, /Screen 1/);
+    assert.doesNotMatch(source, /Screen 0/);
+    const ordinary = await (await fetch(origin + '/frame?html=preferences')).text();
+    assert.match(ordinary, /const inspect = false/);
+    assert.match(ordinary, /event\.target\.closest\(sections\)/);
+    assert.equal((await fetch(origin + '/frame?html=missing')).status, 404);
+    const screenSelection = { artifact: manifest.frames[1].html.sha256, label: '본문',
+      anchor: { cssPath: '#content', stableId: 'content', tagName: 'main' }, section: { kind: 'section', title: '본문' } };
+    const bindArea = (property, selection = screenSelection) => fetch(origin + '/api/screen-edit/area', {
+      method: 'POST', headers: { Origin: origin, 'X-Policy-Session': requestKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ frameId: 'preferences', revision: state.revision,
+        screenSelection: selection, automaticEdit: { property, baselinePx: 16 } }),
+    });
+    assert.equal((await bindArea('padding-block', { ...screenSelection, artifact: manifest.frames[0].html.sha256 })).status, 409);
+    assert.equal((await bindArea('color')).status, 422);
+    const binding = await bindArea('padding-block');
+    assert.equal(binding.status, 201);
+    const { editor } = await binding.json();
+    assert.equal(editor.automatic, true);
+    assert.equal(editor.selector, '#content');
+    assert.equal(editor.baselinePx, 16);
+    assert.deepEqual(editor.spacing, { '--space-3': 12, '--space-4': 16 });
+    assert.notEqual(frameEditors[0].designRevision, editor.designRevision);
+    assert.equal((await fetch(origin + '/frame?edit=preferences&design=' + frameEditors[0].designRevision)).status, 409);
+    assert.equal((await fetch(origin + '/frame?edit=preferences&design=' + editor.designRevision)).status, 200);
+  } finally {
+    dev.kill();
+    await exit;
+  }
+});
+
 test('onboard preserves a foreign config and the real server shows labelled frames and separate 검토 초안', { timeout: 20_000 }, async t => {
   const { root } = fixture();
   t.after(clean(root));
@@ -142,14 +234,17 @@ test('onboard preserves a foreign config and the real server shows labelled fram
     assert.deepEqual(workspace.state.screens, {});
     const canvas = await (await fetch(base + '/canvas-board')).text();
     for (const label of ['제품 화면', '디자인 토큰', '컴포넌트 미리보기', '리비전 aaaaaaaa', '출처 src/login.tsx', '캡처 공백']) assert.ok(canvas.includes(label), label);
-    await t.test('MCP checks the exact digest through approval and revision changes', async () => {
-      const transport = new StdioClientTransport({
+    await t.test('MCP approves only an exact draft confirmed by the client', async () => {
+      const transport = () => new StdioClientTransport({
         command: process.execPath, args: [cli, 'mcp'], cwd: root,
       });
       const client = new Client({ name: 'policy-canvas-test', version: '1.0.0' });
-      await client.connect(transport);
+      const approvingClient = new Client({ name: 'policy-canvas-confirmation-test', version: '1.0.0' },
+        { capabilities: { elicitation: { form: {} } } });
+      await client.connect(transport());
       const args = { projectId: 'acme-web', screenId: 'login' };
       const call = (name, parameters) => client.callTool({ name: 'policy_canvas_' + name, arguments: parameters });
+      const approve = parameters => approvingClient.callTool({ name: 'policy_canvas_approve', arguments: parameters });
       const scope = base + '/p/acme-web/api/';
       async function post(endpoint, fields) {
         const snapshot = await (await fetch(scope + 'workspace')).json();
@@ -163,8 +258,32 @@ test('onboard preserves a foreign config and the real server shows labelled fram
       }
       try {
         const tools = (await client.listTools()).tools;
-        assert.equal(tools.length, 3);
-        assert.ok(tools.every(tool => tool.annotations.readOnlyHint));
+        const modelTools = tools.filter(tool => !tool._meta?.ui?.visibility?.includes('app') ||
+          tool._meta.ui.visibility.includes('model'));
+        assert.equal(modelTools.length, 6);
+        assert.deepEqual(modelTools.filter(tool => !tool.annotations.readOnlyHint).map(tool => tool.name).sort(),
+          ['policy_canvas_approve', 'policy_canvas_confirm_development_request']);
+        const policyApprovalUri = tools.find(tool => tool.name === 'policy_canvas_approve')._meta?.ui?.resourceUri;
+        const savePolicyApproval = (token, decision) => call('save_policy_approval', { token, decision });
+        if (policyApprovalUri) {
+          const saveApproval = tools.find(tool => tool.name === 'policy_canvas_save_policy_approval');
+          assert.deepEqual(saveApproval._meta.ui.visibility, ['app']);
+          assert.equal(saveApproval._meta.ui.resourceUri, policyApprovalUri);
+          assert.equal((await savePolicyApproval('0'.repeat(64))).isError, true);
+          const openReview = tools.find(tool => tool.name === 'policy_canvas_open_review');
+          assert.deepEqual(openReview._meta.ui.visibility, ['app']);
+          assert.equal(openReview._meta.ui.resourceUri, policyApprovalUri);
+          assert.equal((await call('open_review', { ...args, screenId: 'missing' })).isError, true);
+          assert.equal((await call('open_review', { ...args, digest: 'https://example.invalid/' })).isError, true);
+        }
+        const approvalCard = tools.find(tool => tool.name === 'policy_canvas_confirm_development_request')._meta?.ui?.resourceUri;
+        if (approvalCard) {
+          const saveDecision = tools.find(tool => tool.name === 'policy_canvas_save_development_decision');
+          assert.deepEqual(saveDecision._meta.ui.visibility, ['app']);
+          assert.equal(saveDecision._meta.ui.resourceUri, approvalCard);
+          const invalid = await call('save_development_decision', { token: '0'.repeat(64), decision: 'approved' });
+          assert.equal(invalid.isError, true);
+        }
         assert.deepEqual((await call('find_screens', { projectId: args.projectId })).structuredContent.screens.map(item => item.id),
           ['login', 'home', 'tokens']);
         assert.equal((await call('review', { ...args, screenId: 'unknown' })).isError, true);
@@ -172,22 +291,186 @@ test('onboard preserves a foreign config and the real server shows labelled fram
         const input = { title: '검수 시범', scenario: '검수 화면을 연다', given: '기존 프로젝트가 있다',
           when: '검수 링크를 연다', then: '프로젝트 설정 화면을 표시한다' };
         assert.equal((await post('draft', { input })).status, 200);
-        const pending = (await call('review', args)).structuredContent;
+        const reviewCard = await call('review', args);
+        const pending = reviewCard.structuredContent;
         assert.equal(pending.review.status, 'pending');
+        if (policyApprovalUri) {
+          assert.equal(reviewCard._meta.policyApproval.digest, pending.review.digest);
+          const previewTool = tools.find(tool => tool.name === 'policy_canvas_screen_preview');
+          assert.deepEqual(previewTool._meta.ui.visibility, ['app']);
+          const preview = await call('screen_preview', { ...args, artifact: pending.screen.artifact });
+          assert.equal(preview._meta.screenPreview.kind, 'image');
+          assert.equal(preview._meta.screenPreview.src, 'data:image/png;base64,' + png.toString('base64'));
+        }
         const { source, digest } = pending.review;
+        assert.equal((await post('development-request-preview', { digest })).status, 409);
+        assert.equal((await post('development-request-send', { digest, version: digest })).status, 409);
         assert.equal(new URL(pending.reviewUrl).searchParams.get('draft'), digest);
         const approvalArgs = { ...args, digest };
         assert.equal((await call('review_status', approvalArgs)).structuredContent.approved, false);
+        const unavailable = await call('approve', approvalArgs);
+        const unsupported = unavailable.structuredContent;
+        assert.equal(unsupported.approved, false);
+        assert.equal(unsupported.reviewUrl, pending.reviewUrl);
+        assert.match(unsupported.confirmation, /캔버스에서 정책을 열어 승인해 주세요/);
+        if (policyApprovalUri) {
+          assert.equal(unsupported.review.source, source);
+          assert.equal(unavailable._meta.policyApproval.digest, digest);
+          assert.equal(unsupported.token, undefined);
+        }
         assert.equal((await post('approve', { digest })).status, 409);
+
+        let confirmationCount = 0;
+        let decision = { action: 'decline' };
+        let expectedReview = pending.review;
+        let reviseDuringConfirmation = false;
+        approvingClient.setRequestHandler(ElicitRequestSchema, async ({ params }) => {
+          confirmationCount++;
+          assert.equal(params.mode, 'form');
+          assert.ok(params.message.includes(expectedReview.source));
+          assert.ok(params.message.includes(expectedReview.digest));
+          if (reviseDuringConfirmation) {
+            assert.equal((await post('draft', { input: { ...input, then: '새 초안에서 프로젝트 권한을 표시한다' } })).status, 200);
+          }
+          return decision;
+        });
+        await approvingClient.connect(transport());
+        const cardRequest = await approve(approvalArgs);
+        assert.equal(cardRequest.structuredContent.status, 'pending');
+        assert.match(cardRequest.structuredContent.confirmation, /never/);
+        if (policyApprovalUri) {
+          assert.match(cardRequest._meta.policyApproval.token, /^[a-f0-9]{64}$/);
+          assert.equal(cardRequest._meta.policyApproval.digest, digest);
+        }
+        for (const [answer, message] of [
+          [{ action: 'cancel' }, /취소/],
+          [{ action: 'accept', content: { approve: false } }, /선택되지/],
+        ]) {
+          decision = answer;
+          const result = await approve(approvalArgs);
+          assert.equal(result.structuredContent.status, 'pending');
+          assert.match(result.structuredContent.confirmation, message);
+          assert.equal(result._meta?.policyApproval, undefined);
+        }
+        assert.equal(confirmationCount, 3);
+        assert.equal((await call('review_status', approvalArgs)).structuredContent.approved, false);
         const inspection = await post('inspect-draft', { digest });
         assert.equal(inspection.data.source, source);
-        assert.equal((await post('approve', { digest, inspection: inspection.data.inspection })).status, 200);
+        decision = { action: 'accept', content: { approve: true } };
+        const recorded = (await approve(approvalArgs)).structuredContent;
+        assert.equal(recorded.approved, true);
+        assert.ok(recorded.approvedAt);
+        assert.equal((await approve(approvalArgs)).structuredContent.approvedAt, recorded.approvedAt);
+        assert.equal(confirmationCount, 4);
         assert.equal((await call('review_status', approvalArgs)).structuredContent.approved, true);
+        const inbox = { projectId: args.projectId };
+        assert.deepEqual((await call('development_requests', inbox)).structuredContent.requests, []);
+        const preview = await post('development-request-preview', { digest });
+        assert.equal(preview.status, 200);
+        assert.equal(preview.data.brief.gherkin, source);
+        assert.equal(preview.data.brief.build.commit, COMMIT);
+        assert.equal(preview.data.request, null);
+        assert.deepEqual((await call('development_requests', inbox)).structuredContent.requests, []);
+        const fields = { digest, version: preview.data.version };
+        assert.equal((await post('development-request-send', { ...fields, version: digest })).status, 409);
+        const deliveries = await Promise.all([post('development-request-send', fields), post('development-request-send', fields)]);
+        assert.deepEqual(deliveries.map(item => item.status).sort(), [200, 201]);
+        const { request: delivered } = deliveries[0].data;
+        assert.deepEqual(deliveries[1].data.request, delivered);
+        assert.deepEqual((await post('development-request-preview', { digest })).data.request, delivered);
+        const outbox = async () => (await (await fetch(scope + 'development-outbox')).json()).requests;
+        assert.deepEqual((await outbox()).map(({ id, status }) => [id, status]), [[delivered.id, 'sent']]);
+        assert.equal((await post('development-request-decision', { requestId: delivered.id, action: 'approved' })).status, 403);
+        assert.deepEqual((await call('development_requests', inbox)).structuredContent.requests, [delivered]);
+        const openBrief = () => call('development_requests', { ...inbox, requestId: delivered.id });
+        const received = await openBrief();
+        assert.deepEqual(received.structuredContent, { request: delivered, brief: preview.data.brief });
+        assert.ok(received.content[0].text.includes(source));
+        assert.equal((await call('development_requests', { projectId: 'missing', requestId: delivered.id })).isError, true);
+        assert.equal((await call('development_requests', { ...inbox, requestId: 'dev-' + '0'.repeat(32) })).isError, true);
+
         assert.equal((await post('draft', { input: { ...input, then: '설정과 현재 언어를 표시한다' } })).status, 200);
+        assert.deepEqual((await outbox()).map(({ id, status }) => [id, status]), [[delivered.id, 'stale']]);
+        assert.deepEqual((await call('development_requests', inbox)).structuredContent.requests, []);
+        assert.equal((await openBrief()).isError, true);
+        assert.equal((await post('development-request-send', fields)).status, 409);
         assert.equal((await call('review_status', approvalArgs)).structuredContent.status, 'changed');
+        const authorized = { authorization: 'explicit-user-approval' };
+        const obsolete = (await approve({ ...approvalArgs, ...authorized })).structuredContent;
+        assert.equal(obsolete.status, 'changed');
+        assert.equal(obsolete.approved, false);
+        if (policyApprovalUri) {
+          const staleToken = unavailable._meta.policyApproval.token;
+          const stale = await savePolicyApproval(staleToken);
+          assert.equal(stale.structuredContent.status, 'changed');
+          assert.equal((await savePolicyApproval(staleToken)).isError, true);
+        }
+        assert.equal((await approve(approvalArgs)).structuredContent.status, 'changed');
+        assert.equal(confirmationCount, 4);
         assert.equal((await call('review', args)).structuredContent.previousApproval.digest, digest);
         assert.equal((await post('approve', { digest, inspection: inspection.data.inspection })).status, 409);
+
+        expectedReview = (await call('review', args)).structuredContent.review;
+        reviseDuringConfirmation = true;
+        const changed = (await approve({ ...args, digest: expectedReview.digest })).structuredContent;
+        assert.equal(changed.status, 'changed');
+        assert.equal(changed.approved, false);
+        assert.notEqual(changed.currentDigest, expectedReview.digest);
+        assert.equal(confirmationCount, 5);
+        assert.equal((await call('review_status', { ...args, digest: changed.currentDigest })).structuredContent.status, 'pending');
+        if (policyApprovalUri) {
+          const pendingCard = await call('approve', { ...args, digest: changed.currentDigest });
+          assert.equal(pendingCard.structuredContent.status, 'pending');
+          const { token, digest: cardDigest } = pendingCard._meta.policyApproval;
+          assert.equal(cardDigest, changed.currentDigest);
+          assert.equal((await savePolicyApproval(token)).structuredContent.status, 'approved');
+          assert.equal((await savePolicyApproval(token)).isError, true);
+        } else {
+          const revisedInspection = await post('inspect-draft', { digest: changed.currentDigest });
+          assert.equal((await post('approve', { digest: changed.currentDigest, inspection: revisedInspection.data.inspection })).status, 200);
+        }
+        assert.equal((await call('review_status', { ...args, digest: changed.currentDigest })).structuredContent.approved, true);
+
+        const home = { ...args, screenId: 'home' };
+        assert.equal((await post('draft', { frameId: home.screenId, input })).status, 200);
+        const onScreen = (await call('review', home)).structuredContent.review;
+        const chatApproval = { ...home, digest: onScreen.digest };
+        assert.equal((await call('approve', { ...chatApproval, authorization: 'inferred' })).isError, true);
+        assert.equal((await call('review_status', chatApproval)).structuredContent.status, 'pending');
+        const fromChat = (await approve({ ...chatApproval, ...authorized })).structuredContent;
+        assert.equal(fromChat.status, 'approved');
+        assert.equal(fromChat.currentDigest, onScreen.digest);
+        assert.equal(confirmationCount, 5);
+        assert.equal((await call('review_status', chatApproval)).structuredContent.approved, true);
+        assert.equal((await approve({ ...chatApproval, ...authorized })).structuredContent.approvedAt, fromChat.approvedAt);
+
+        if (policyApprovalUri) {
+          assert.equal((await post('draft', { input: { ...input, then: '새 문구를 거절하는 경우를 검토한다' } })).status, 200);
+          const decisionCard = await call('review', args);
+          const rejectVersion = { ...args, digest: decisionCard.structuredContent.review.digest };
+          const declineToken = decisionCard._meta.policyApproval.token;
+          const secondCard = await call('review', args);
+          assert.equal((await post('decline', { digest: rejectVersion.digest })).status, 409);
+          const declined = (await savePolicyApproval(declineToken, 'declined')).structuredContent;
+          assert.equal(declined.status, 'declined');
+          assert.equal(declined.approved, false);
+          assert.ok(declined.declinedAt);
+          assert.equal((await savePolicyApproval(declineToken, 'approved')).isError, true);
+          assert.equal((await savePolicyApproval(secondCard._meta.policyApproval.token, 'approved')).structuredContent.status, 'declined');
+          assert.equal((await approve({ ...rejectVersion, ...authorized })).structuredContent.status, 'declined');
+          assert.equal((await call('review_status', rejectVersion)).structuredContent.declinedAt, declined.declinedAt);
+          const reviewed = await call('review', args);
+          assert.equal(reviewed.structuredContent.review.status, 'declined');
+          assert.equal(reviewed._meta?.policyApproval, undefined);
+          const inspection = (await post('inspect-draft', { digest: rejectVersion.digest })).data.inspection;
+          assert.equal((await post('approve', { digest: rejectVersion.digest, inspection })).status, 409);
+          assert.equal((await post('draft', { input: { ...input, then: '거절된 문구를 수정한다' } })).status, 200);
+          const revised = await call('review', args);
+          assert.equal(revised.structuredContent.review.status, 'pending');
+          assert.ok(revised._meta.policyApproval.token);
+        }
       } finally {
+        await approvingClient.close();
         await client.close();
       }
     });

@@ -77,7 +77,7 @@ test('same-origin device gateway denies anonymous API and exchanges a real local
     assert.equal((await post('https://example.test')).status, 403);
     const result = await post('https://canvas.reord.kr');
     assert.equal(result.status, 409);
-    assert.deepEqual(JSON.parse(result.body), { error: '선택한 화면의 Gherkin 원문을 먼저 승인해 주세요.' });
+    assert.deepEqual(JSON.parse(result.body), { error: '선택한 화면의 정책을 먼저 승인해 주세요.' });
     assert.equal((await get('/api/workspace')).status, 401);
   } finally {
     await Promise.all([stop(gateway), stop(upstream)]);

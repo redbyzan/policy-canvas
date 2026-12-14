@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>개발 승인 요청</title>
+  <style>
+    :root { color-scheme: light dark; font: 14px/1.5 system-ui, sans-serif; }
+    [hidden] { display: none !important; }
+    body { margin: 0; color: CanvasText; }
+    main { border: 1px solid color-mix(in srgb, CanvasText 22%, transparent); border-radius: 10px; padding: 16px; }
+    h1 { margin: 0; font-size: 17px; }
+    p { margin: 6px 0 12px; overflow-wrap: anywhere; }
+    dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0 0 12px; }
+    dd { margin: 0; overflow-wrap: anywhere; }
+    pre { max-height: 18rem; margin: 8px 0 14px; padding: 10px; overflow: auto; white-space: pre-wrap;
+      overflow-wrap: anywhere; background: color-mix(in srgb, CanvasText 7%, Canvas); border-radius: 6px; }
+    .actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+    button { min-height: 36px; border: 1px solid ButtonBorder; border-radius: 6px; padding: 6px 12px; font: inherit; cursor: pointer; }
+    #approve { background: ButtonText; color: ButtonFace; }
+    button:disabled { opacity: .55; cursor: default; }
+  </style>
+</head>
+<body>
+  <main id="development-approval" aria-labelledby="title">
+    <h1 id="title">개발 승인 요청</h1>
+    <p id="approval-status" role="status">지시서를 불러오는 중</p>
+    <section id="brief" hidden>
+      <dl>
+        <dt>프로젝트</dt><dd id="project"></dd>
+        <dt>대상 저장소</dt><dd id="repository"></dd>
+        <dt>기준 커밋</dt><dd id="commit"></dd>
+      </dl>
+      <details open>
+        <summary id="scope-title">개발 작업 범위</summary>
+        <pre id="gherkin" tabindex="0"></pre>
+      </details>
+      <div class="actions" id="actions">
+        <button type="button" id="decline">반려</button>
+        <button type="button" id="approve">개발 승인</button>
+      </div>
+    </section>
+  </main>
+  <!-- MCP card script -->
+</body>
+</html>
