@@ -85,8 +85,9 @@ Then('파일을 현재 프로젝트에 저장하고 놓은 위치에 실제 내�
     { purpose: 'policy', openButton: '새 정책 만들기', draftButton: 'AI로 정책 초안 만들기' },
   ]) {
     await this.page.goto(canvas);
+    await this.page.locator('#canvas-file-upload:not(:disabled)').waitFor();
     const board = this.page.frameLocator('#board-frame');
-    await board.getByRole('button', { name: openButton }).click();
+    await board.getByRole('button', { name: openButton }).press('Enter');
     await this.page.getByText('참고 파일 · 재고.md', { exact: true }).waitFor();
     const draft = this.page.getByRole('button', { name: draftButton });
     await this.page.locator('#message').fill('대화 입력');

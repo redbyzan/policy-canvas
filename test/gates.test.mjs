@@ -1203,6 +1203,19 @@ test('등록한 시안은 현재 초안의 정확한 지문과 화면이 같을 
   }, { reviewPrototypes: 'not-a-list' });
 });
 
+async function configurePolicyFormFixture(state, env, options = {}) {
+  await configureCodexFixture(state, env, null);
+  await writeFile(join(state, 'codex-started'), 'ready');
+  const colors = { canvas: '--canvas', surface: '--surface', border: '--border', ink: '--ink', muted: '--muted', accent: '--accent' };
+  await writeFile(join(state, 'theme.css'), ':root{' + Object.values(colors).map(token => token + ':#123').join(';') + '}');
+  await writeFile(join(state, 'catalog.json'), JSON.stringify({ version: 1, ...options, layouts: ['stack'], colors,
+    spacing: { '--space-3': 12, '--space-4': 16 }, components: [{ id: 'properties', label: '속성 목록', kind: 'properties' }] }));
+  env.POLICY_CANVAS_SOURCES = join(state, 'sources.json');
+  await writeFile(env.POLICY_CANVAS_SOURCES, JSON.stringify({ designSystems: [
+    { id: 'theme', label: '테마', version: '1', source: '로컬', file: 'theme.css', screenCatalog: 'catalog.json', defaultFor: 'unad-agent' },
+  ] }));
+}
+
 test('project policy conversations can start without a screen and bind the screen, prototype and verification to exact versions', { timeout: 20000 }, async () => {
   await withServer(async ({ send, origin, getWorkspace, state: directory }) => {
     const post = async (path, body, status = 200) => {
@@ -1345,18 +1358,45 @@ test('project policy conversations can start without a screen and bind the scree
     assert.equal(conversation(restoredAfterEditing).screenReceipt, undefined);
     assert.equal((await fetch(origin + '/frame?html=' + screenId)).status, 200);
     assert.equal((await fetch(url)).status, 404);
-  }, { async configure(state, env) {
-    await configureCodexFixture(state, env, null);
-    await writeFile(join(state, 'codex-started'), 'ready');
-    const colors = { canvas: '--canvas', surface: '--surface', border: '--border', ink: '--ink', muted: '--muted', accent: '--accent' };
-    await writeFile(join(state, 'theme.css'), ':root{' + Object.values(colors).map(token => token + ':#123').join(';') + '}');
-    await writeFile(join(state, 'catalog.json'), JSON.stringify({ version: 1, layouts: ['stack'], colors,
-      spacing: { '--space-3': 12, '--space-4': 16 }, components: [{ id: 'properties', label: '속성 목록', kind: 'properties' }] }));
-    env.POLICY_CANVAS_SOURCES = join(state, 'sources.json');
-    await writeFile(env.POLICY_CANVAS_SOURCES, JSON.stringify({ designSystems: [
-      { id: 'theme', label: '테마', version: '1', source: '로컬', file: 'theme.css', screenCatalog: 'catalog.json', defaultFor: 'unad-agent' },
-    ] }));
-  } });
+  }, { configure: configurePolicyFormFixture });
+});
+
+test('an A2UI catalog keeps manual registration and the policy form workflow available', { timeout: 15000 }, async () => {
+  await withServer(async ({ send, origin, getWorkspace }) => {
+    const post = async (path, body, status = 200) => {
+      const response = await send(path, { revision: (await getWorkspace()).state.revision, ...body });
+      assert.equal(response.status, status, await response.clone().text());
+      return response.json();
+    };
+    const manual = await confirmScreenChange(send, 'create-screen', {
+      revision: (await getWorkspace()).state.revision, screenId: 'manual-' + 'e'.repeat(32),
+      input: { title: '직접 작성', summary: '수동 등록한 화면', sections: [{ title: '설정', content: '저장한다' }] },
+    });
+    assert.equal(manual.status, 201);
+    const { receipt: manualReceipt } = await manual.json();
+    const manualHtml = await fetch(origin + '/frame?html=' + manualReceipt.id);
+    assert.equal(manualHtml.status, 200);
+    assert.match(await manualHtml.text(), /<section id="section-1"/);
+
+    const frameId = (await getWorkspace()).projectPolicyContext.id;
+    const { conversationId } = await post('conversations', { start: 'project-policy' }, 201);
+    const context = { frameId, conversationId, model: 'fixture-model' };
+    await post('conversation-workflow', { ...context, action: 'draft-policy', text: '이름 필수 규칙으로 정책을 작성해 주세요.' });
+    const draft = await post('conversation-workflow', { ...context, action: 'prepare-screen' });
+    const proposal = draft.state.conversations[conversationId].screenProposal;
+    const preview = await fetch(origin + '/frame?' + new URLSearchParams({ screen: frameId, proposal: proposal.id, conversation: conversationId }));
+    assert.equal(preview.status, 200);
+    assert.match(await preview.text(), /<input id="applicant-name"/);
+    const registration = await confirmScreenChange(send, 'register-screen', {
+      revision: (await getWorkspace()).state.revision, ...context, proposalId: proposal.id, policyDigest: proposal.policyDigest,
+    });
+    assert.equal(registration.status, 201);
+    const { receipt, state } = await registration.json();
+    assert.equal(state.screens[receipt.id].draft.source, proposal.policySource);
+    const reopened = await fetch(origin + '/frame?html=' + receipt.id);
+    assert.equal(reopened.status, 200);
+    assert.match(await reopened.text(), /<input id="applicant-name"/);
+  }, { configure: (state, env) => configurePolicyFormFixture(state, env, { authoringProtocol: 'a2ui-1.0' }) });
 });
 
 test('workflow machine: legacy artifact, live contract and explicit bindings only', async () => {
