@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { createProjectHandler } from '../apps/api/dist/project.js';
+import { lockStateDirectory } from '../apps/api/dist/state/lock.js';
 import { migrateSnapshots, openSnapshots } from '../apps/api/dist/state/sqlite.js';
 
 const cli = fileURLToPath(new URL('../scripts/policy-canvas.mjs', import.meta.url));
@@ -155,17 +156,20 @@ test('CLI commands migrate legacy snapshots, persist changes and export complete
 
 test('interrupted processes release the state lock and an invalid legacy file leaves JSON active', { timeout: 10000 }, async t => {
   const { root, state } = fixture(t);
-  write(join(root, 'build/project.json'), {});
-  const initialized = run(root, 'init', '--project-build', 'build');
-  assert.equal(initialized.status, 0, initialized.stderr);
-
-  const server = await start(root, await port());
+  const url = new URL('../apps/api/dist/state/lock.js', import.meta.url).href;
+  // Keep the SQLite connection reachable until the holder process exits.
+  const holder = spawn(process.execPath, ['--input-type=module', '-e',
+    'import { lockStateDirectory } from ' + JSON.stringify(url) +
+    '; const unlock = lockStateDirectory(process.argv[1]); process.once("exit", unlock);' +
+    ' console.log("locked"); setInterval(() => {}, 1000);', state],
+  { stdio: ['ignore', 'pipe', 'pipe'] });
+  const exit = once(holder, 'exit');
   try {
-    const blocked = run(root, 'storage', 'migrate');
-    assert.equal(blocked.status, 1, blocked.stderr);
-    assert.match(blocked.stderr, /같은 상태 폴더/);
+    await Promise.race([once(holder.stdout, 'data'), exit.then(() => { throw new Error('Lock holder failed to start'); })]);
+    assert.throws(() => lockStateDirectory(state), /같은 상태 폴더/);
   } finally {
-    await server.stop('SIGKILL');
+    holder.kill('SIGKILL');
+    await exit;
   }
 
   write(join(state, 'workspace.json'), { revision: -1, screens: {} });
