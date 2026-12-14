@@ -25,6 +25,25 @@
   <main class="wrap releases" id="content">
     <h1>Release notes</h1>
 
+    <article class="release" id="v0.15.0" aria-labelledby="version-0150">
+      <div>
+        <h2 id="version-0150">0.15.0</h2>
+        <time datetime="2026-12-14">December 14, 2026</time>
+      </div>
+      <div>
+        <h3>SQLite migration and more reliable Canvas actions</h3>
+        <ul>
+          <li>Project settings and workspaces can be migrated to SQLite. Stop the server and run <code>npm exec -- policy-canvas storage migrate</code>. Export recovery JSON, including changes saved after migration, with <code>npm exec -- policy-canvas storage export --output &lt;new-directory&gt;</code>.</li>
+          <li>Start a screen or policy from a reference file even when the Canvas moves while you press its button.</li>
+          <li>Cucumber verification versions track changes to shared browser code. The review card can approve or decline the exact policy revision shown.</li>
+        </ul>
+        <p class="release-links">
+          <a class="text-link" href="https://www.npmjs.com/package/@redbyzan/policy-canvas/v/0.15.0">npm package</a>
+          <a class="text-link" href="https://github.com/redbyzan/policy-canvas/pull/41">Changes</a>
+        </p>
+      </div>
+    </article>
+
     <article class="release" id="v0.14.0" aria-labelledby="version-0140">
       <div>
         <h2 id="version-0140">0.14.0</h2>
