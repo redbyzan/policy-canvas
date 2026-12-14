@@ -1,3 +1,4 @@
+import { developmentBriefText } from './development-request-message.mjs';
 import { attachmentBytes } from './attachment-rules.mjs';
 
 function fileData(file) {
@@ -60,7 +61,7 @@ export function mountDevelopmentInbox({ ui, request, projectUrl, statuses }) {
       const source = ui['development-inbox-source'];
       source.open = false;
       source.hidden = !brief.gherkin && !brief.change?.description;
-      ui['development-inbox-description'].textContent = brief.gherkin || brief.change?.description || '';
+      ui['development-inbox-description'].textContent = brief.batch ? developmentBriefText(brief) : brief.gherkin || brief.change?.description || '';
       form.reset();
       feedback.textContent = '';
       renderFiles(entry.id, entry.evidence ?? []);

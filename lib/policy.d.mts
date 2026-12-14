@@ -99,6 +99,7 @@ export interface Message {
       truncation: 'none' | 'per_source' | 'batch_total'; excerpt?: string }; preview?: {
     url: string; capturedAt: string; viewport: { width: number; height: number }; sha256: string; bytes: number;
     status?: 'saved' | 'unavailable'; reason?: 'capacity' | 'storage' } }[];
+  previewResult?: 'changed' | 'unchanged';
   policyRequest?: { id: string; frameId: string; text: string; area?: ScreenSelection };
   attachments?: Attachment[];
 }

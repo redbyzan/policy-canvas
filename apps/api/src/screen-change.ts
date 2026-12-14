@@ -18,6 +18,7 @@ export interface ScreenChange {
   action: ScreenChangeAction;
   description: string;
   instruction?: string;
+  policy?: Pick<ChangePolicy, 'id' | 'title' | 'digest'>;
   elementEdit?: {
     operation: 'apply' | 'reset';
     component: string;

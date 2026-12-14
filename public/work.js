@@ -97,7 +97,7 @@ function renderRequests() {
   const parts = [el('p', {}, el('a', { href: base + '/?outbox=1', text: '전송함 고급 작업 열기 (Codex 알림 · 직접 승인 · 완료 내용)' }))];
   if (data.requests.length) parts.push(items(data.requests, entry => [
     link(entry.title, entry.link),
-    el('span', { class: 'work-meta' }, badge(statusLabels[entry.status] ?? entry.status), kindLabels[entry.kind] + ' · ' + entry.screen.title),
+    el('span', { class: 'work-meta' }, badge(statusLabels[entry.status] ?? entry.status), kindLabels[entry.kind] + ' · ' + (entry.screens?.length ? entry.screens.length + '개 화면' : entry.screen.title)),
     el('span', { class: 'work-meta', text: '마지막 처리 ' + time(entry.updatedAt) }),
   ]));
   if (data.github.length) parts.push(el('h3', { text: 'GitHub 등록 결과' }), items(data.github, issue => [
@@ -121,18 +121,25 @@ function renderDetail() {
   row(list, '종류', kindLabels[detail.kind]);
   row(list, '현재 상태', statusLabels[detail.status] ?? detail.status);
   row(list, '기록된 결정', detail.decision ? (detail.decision.value === 'approved' ? '개발 승인' : '개발 거절') + ' · ' + time(detail.decision.at) : '아직 없음');
-  row(list, '보낸 화면', detail.screen.title + ' (' + detail.screen.id + ')');
+  row(list, '보낸 화면', (detail.screens ?? [detail.screen]).map(screen => screen.title + ' (' + screen.id + ')').join(', '));
   row(list, detail.kind === 'policy' ? '정책 승인 버전' : '화면 변경 버전', detail.digest ?? detail.version);
   if (detail.action) row(list, '변경', changeLabels[detail.action]);
+  if (detail.change?.policy) row(list, '시안 연결 정책', detail.change.policy.title + ' · ' + detail.change.policy.digest.slice(0, 12));
   row(list, '전송 대상', data.project.name + ' 수신함');
   row(list, '대상 저장소', detail.destination ?? '저장소 미지정');
   row(list, '전송 채널', detail.channel === 'codex-inbox' ? 'Codex 에이전트 수신함' : '에이전트 수신함');
   row(list, '화면 기준', detail.build.commit || detail.build.artifact);
-  row(list, '포함 내용', detail.change ? '화면 변경 검토 범위' : '연결 정책 ' + detail.linkedPolicies + '개 · 전달용 수동 확인 미포함');
+  row(list, '포함 내용', detail.batch ? '공통 정책 한 건과 화면별 검증 기준'
+    : detail.change ? '화면 변경 검토 범위' : '연결 정책 ' + detail.linkedPolicies + '개 · 전달용 수동 확인 미포함');
   if (detail.completion) row(list, '구현 커밋', detail.completion.commit);
   row(list, '전송 시각', detail.sentAt ? time(detail.sentAt) : '전송 전');
   row(list, '마지막 처리', time(detail.updatedAt));
   const parts = [list];
+  if (detail.batch) {
+    const tasks = new Map(detail.batch.tasks.map(task => [task.frameId, task.instruction]));
+    parts.push(el('h3', { text: '화면별 개발 범위' }), el('ul', { class: 'work-scope' },
+      ...detail.batch.scope.map(({ screen }) => el('li', { text: screen.title + ' · ' + tasks.get(screen.id) }))));
+  }
   if (detail.change) {
     parts.push(el('h3', { text: '변경 범위' }), el('p', { text: detail.change.description }));
     parts.push(el('ul', { class: 'work-scope' }, ...detail.change.scope.map(text => el('li', { text }))));

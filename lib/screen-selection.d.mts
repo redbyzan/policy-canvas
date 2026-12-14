@@ -7,6 +7,8 @@ export interface ScreenSelection {
 }
 
 export function parseScreenSelection(value: unknown, artifact: string | undefined): ScreenSelection | undefined;
+export type AreaViewControl = { kind: 'tab'; selector: string; label: string } | { kind: 'details'; selector: string };
+export function parseAreaView(value: unknown): AreaViewControl[] | undefined;
 export function parseHtmlAreaContext(value: unknown): { editableText: boolean; computed: Record<string, string>;
   tokens: Record<string, string>;
   neighborhood: Record<string, { label: string | null; tag: string | null; editableText: boolean; bounds?: number[];

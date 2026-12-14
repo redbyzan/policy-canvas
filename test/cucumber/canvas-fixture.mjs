@@ -9,6 +9,9 @@ import { renderBoard } from '../../lib/onboard-board.mjs';
 import { hash } from '../../lib/policy.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
+export const confirmationPolicy = { id: 'fixture-confirmation', title: '화면 변경 정책',
+  markdown: '시안이 확정되면 선택한 화면에 표시한다.', scenarios: [] };
+
 export const sample = {
   title: '시각 기록 정책', scenario: '시각 기록이 없다', given: '대화에 시각이 없다',
   when: '상세 화면을 연다', then: '시각 기록 없음 상태를 표시한다',
@@ -48,7 +51,7 @@ export async function waitForServer(server, origin) {
   throw new Error('캔버스 시작 시간 초과 ' + server.output());
 }
 
-export async function fixture(name = '검증 프로젝트', id = 'cucumber-product', configuredPort = 18479, extraFrames = 0, htmlScreen, { a2ui = false } = {}) {
+export async function fixture(name = '검증 프로젝트', id = 'cucumber-product', configuredPort = 18479, extraFrames = 0, htmlScreen, { a2ui = false, policies = [], policyAuthoring = false } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'canvas-cucumber-'));
   const project = join(directory, 'build');
   const local = join(directory, '.policy-canvas');
@@ -65,7 +68,7 @@ export async function fixture(name = '검증 프로젝트', id = 'cucumber-produ
     const id = 'frame-' + index;
     frames.push({ ...frame, id, title: '제품 화면 ' + index, artifact: hash(id), html: false });
   }
-  const board = renderBoard(name, commit, { frames, policies: [], specimens: [] });
+  const board = renderBoard(name, commit, { frames, policies, specimens: [] });
   const colors = { canvas: '--canvas', surface: '--surface', border: '--border', ink: '--ink', muted: '--muted', accent: '--accent' };
   const json = (path, value) => writeFile(path, JSON.stringify(value));
   await Promise.all([
@@ -104,22 +107,72 @@ if (process.argv.includes('--version')) {
         JSON.stringify({ schema: params.outputSchema, prompt }));
       const stockFile = prompt.includes('정책 파일 근거: 재고 주문');
       let fileReply;
-      if (params.outputSchema?.properties?.childOrder) {
+      if (params.outputSchema?.properties?.story && params.outputSchema?.properties?.journey) {
+        const promptText = params.input.find(item => item.type === 'text').text;
+        const context = JSON.parse(promptText.split('\\n').at(-1));
+        const last = context.dialogue.findLast(item => item.role === 'user')?.text;
+        const question = last?.includes('목표를 아직 모름') ? '회의 녹음을 마친 사용자가 마지막에 무엇을 확인해야 하나요?' : null;
+        fileReply = { reply: question || '같은 기록을 이어서 확인하는 흐름을 정리했습니다.', question,
+          story: question ? null : { actor: '회의를 녹음한 사용자', goal: '저장부터 처리 완료까지 같은 회의를 이어서 확인한다',
+            value: '재녹음하지 않고 같은 회의 기록의 처리 결과를 확인한다' },
+          journey: question ? [] : ['기기에 녹음을 저장한다', '같은 회의의 처리 결과를 확인한다'] };
+      } else if (params.outputSchema?.properties?.common && params.outputSchema?.properties?.screens) {
+        const text = params.input.find(item => item.type === 'text').text;
+        const context = JSON.parse(text.slice(text.indexOf('\\n{') + 1));
+        const screens = context.requirement.includes('하나 누락') ? context.screens.slice(1) : context.screens;
+        fileReply = {
+          title: '회의 상태 공통 정책',
+          question: null,
+          common: { scenario: '공통으로 회의 상태 확인', given: '회의가 시작됐다', when: '대상 화면을 연다', then: '현재 상태를 표시한다' },
+          screens: [...screens].reverse().map(({ id, title }) => ({
+            frameId: id, contribution: title + '에서 같은 기록의 진행 상태를 확인한다',
+            task: title + '에서 저장 상태를 표시한다',
+            scenario: title + '의 상태 확인', given: title + '를 열었다', when: '저장이 끝난다', then: '"저장 완료" 및 다시 열 수 있는 시점을 표시한다',
+          })),
+        };
+      } else if (params.outputSchema?.properties?.childOrder) {
         const text = params.input.find(item => item.type === 'text').text;
         const { request, htmlContext } = JSON.parse(text.split('\\n').at(-1));
         const areas = Object.entries(htmlContext.neighborhood);
         const parent = areas.find(([, area]) => area.label === 'action-row' && area.display === 'flex');
         const allowed = areas.find(([, area]) => area.label === '이 기기 허용' && area.bounds[2] > 0);
+        const trigger = areas.find(([, area]) => area.tag === 'button' && area.label === '기기 승인');
+        const value = areas.find(([, area]) => area.tag === 'strong' && area.label === '화자 1');
         if (request === '거절을 이 기기 허용 옆으로 이동' && parent && allowed) {
           fileReply = { reply: '두 버튼을 나란히 놓았습니다.', outcome: 'design', styles: [],
             text: null, target: parent[0], childOrder: [0, 2, 1] };
         } else if (request === '이 기기 허용 버튼 문구 바꿔줘' && allowed) {
           fileReply = { reply: '기기 버튼의 문구를 바꿨습니다.', outcome: 'design', styles: [],
             text: '기기 승인', target: allowed[0], childOrder: null };
+        } else if (request === '버튼 이름을 기기 승인으로 바꾸고 클릭하면 입력 시작' && allowed) {
+          fileReply = { reply: '버튼 문구를 기기 승인으로 바꾸는 시안입니다.', outcome: 'design-and-policy', styles: [],
+            text: '기기 승인', target: allowed[0], childOrder: null };
+        } else if (request === 'Enter로 입력을 저장') {
+          fileReply = { reply: 'Enter로 입력을 저장하도록 반영했습니다.', outcome: 'policy',
+            styles: [], text: null, target: null, childOrder: null };
+        } else if (request === '버튼을 누르면 화자 이름 위치에 입력창 표시' && trigger && value) {
+          fileReply = { reply: '기존 화자 이름 자리에 입력란이 열립니다.', outcome: 'design',
+            styles: [], text: null, target: null, childOrder: null,
+            interaction: { kind: 'inline-edit', trigger: trigger[0], value: value[0], label: '화자 이름', saveOnBlur: true } };
+        } else if (request === '이미 적용된 배치 지정') {
+          fileReply = { reply: '블록 배치를 제안합니다.', outcome: 'design', styles: [{property: 'display', value: 'block'}],
+            text: null, target: null, childOrder: null };
         } else {
           fileReply = { reply: '주변 영역을 찾을 수 없습니다.', outcome: 'clarify', styles: [],
             text: null, target: null, childOrder: null };
         }
+      } else if (${policyAuthoring} && params.outputSchema?.properties?.proposal && !a2uiScreen) {
+        const conversationText = params.input.find(item => item.type === 'text').text;
+        const propose = conversationText.includes('"intent":"propose"');
+        const settled = conversationText.includes('같은 화자의 이후 발언에 표시');
+        const proposal = propose && settled ? {
+          title: '화자 이름 변경 정책', scenario: '이후 발언에 이름이 표시된다',
+          given: '같은 화자가 여러 번 발언했다', when: '사용자가 화자 이름을 수정한다',
+          then: '수정한 발언부터 같은 화자의 이후 발언에 변경된 이름을 표시한다',
+        } : null;
+        fileReply = { reply: proposal ? '화자 이름 변경 기준을 초안에 담았습니다.'
+          : propose ? '변경한 이름은 같은 화자의 어느 발언부터 표시할까요?' : '보내주신 조건을 확인했습니다.',
+          proposal, readyToDraft: false, recommendedPolicyId: null, followUp: null, openQuestions: [] };
       } else if (a2uiScreen) {
         const bad = prompt.includes('잘못된 바인딩');
         const fromFile = prompt.includes('파일 근거: 시안에 37건을 표시한다.');

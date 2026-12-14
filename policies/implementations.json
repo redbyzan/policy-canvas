@@ -3,6 +3,8 @@
   "cucumberInputGroups": {
     "canvas-browser": [
       "public/canvas-attachments.js",
+      "public/canvas-batch-selection.js",
+      "public/canvas-bridge.css",
       "public/canvas-bridge.js",
       "public/canvas-composer.js",
       "public/canvas-context.js",
@@ -33,7 +35,10 @@
       "public/development-inbox.js",
       "apps/api/src/browser/canvas-files.ts",
       "apps/api/src/browser/conversations.ts",
-      "apps/api/src/browser/policy-reader.ts"
+      "apps/api/src/browser/policy-reader.ts",
+      "apps/api/src/policies/authoring.ts",
+      "lib/frame-area-view.mjs",
+      "lib/frame-inline-edit.mjs"
     ]
   },
   "projects": {
@@ -51,8 +56,8 @@
           },
           {
             "path": "public/canvas-policy-panel.js",
-            "anchor": "ui['write-with-ai'].addEventListener",
-            "lines": 12,
+            "anchor": "if (sourceRequest && !generate && !work(frameId).draft && !ui.message.value.trim())",
+            "lines": 4,
             "description": "초안이 없을 때 원래 요청을 AI 입력란에 채움"
           },
           {
@@ -482,7 +487,7 @@
           },
           {
             "path": "apps/api/src/project.ts",
-            "anchor": "screen = withDraft(screen, draft, frameId)",
+            "anchor": "screen = withDraft(authoring && draftAction === 'revise'",
             "lines": 2,
             "description": "작업 화면에 생성된 초안 저장"
           }

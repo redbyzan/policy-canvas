@@ -54,6 +54,15 @@ function appendSections(parent, sections, level) {
   }
 }
 
+export function renderPolicyStory(container, story) {
+  const labels = [['actor', '사용자'], ['goal', '목표'], ['value', '사용자 가치']];
+  container.replaceChildren(...(story ? labels.map(([key, label]) => {
+    const row = element('div');
+    row.append(element('dt', label), element('dd', story[key]));
+    return row;
+  }) : []));
+}
+
 export function renderPolicyDocument(container, policy, source, level = 3) {
   container.replaceChildren();
   if (policy && 'html' in policy) {
@@ -71,6 +80,6 @@ export function renderPolicyDocument(container, policy, source, level = 3) {
     if (source) container.append(element('p', source, 'policy-document-text'));
     return;
   }
-  if (policy.description) container.append(element('p', policy.description));
+  if (policy.description) container.append(element('p', policy.description, 'policy-document-description'));
   appendSections(container, policy.sections, level);
 }

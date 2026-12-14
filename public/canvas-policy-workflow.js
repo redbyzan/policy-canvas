@@ -1,3 +1,4 @@
+import { renderPolicyStory } from './policy-document.js';
 import { prototypeObservationStatus, workflowPrototypeStatus, workflowVerification } from './canvas-conversations.js';
 import { conversationActive, formatReviewTime, notice, projectUrl, request, ui, work } from './canvas-context.js';
 import { activity, editState, navigationState, policyState, workspaceState } from './canvas-state.js';
@@ -79,17 +80,31 @@ export function createWorkflow({ composerCommands, conversationsCommands, policy
     const file = workspaceState.state.canvasFiles?.[entry.canvasFileId];
     const fileScreen = Boolean(file && entry.canvasFilePurpose === 'screen');
     const canPrepareScreen = workspaceState.screenAuthoring || Boolean(file);
+    const storyFirst = conversationsCommands.isProjectPolicyConversation(entry) && !entry.canvasFileId;
+    const proposal = entry.proposedStory?.historyLength === entry.history.length ? entry.proposedStory : undefined;
+    const visibleStory = policy?.story ? policy : proposal;
+    const composing = Boolean(ui.message.value.trim());
     const screenProposal = entry.screenProposal?.policyDigest === policy?.digest ? entry.screenProposal : undefined;
     const prototypeProposal = entry.prototypeProposalCurrent !== false ? entry.prototypeProposal : undefined;
     const screenId = screenReceipt?.id;
     const policyApproved = Boolean(screenId && policyCommands.approved(screenId));
     const report = workflowVerification(entry);
     const prototypeReady = prototypeReceipt && entry.prototypeCurrent !== false;
-    const active = (!policy && (!fileScreen || screenId)) || screenId && !policyApproved ? 'policy' : !screenId ? 'screen' : 'prototype';
-    ui['workflow-title'].textContent = screenReceipt?.title ?? screenProposal?.spec.title ?? policy?.title ?? '정책·화면 제작';
+    const active = !policy && (!fileScreen || screenId) || screenId && !policyApproved
+      ? 'policy' : !screenId ? 'screen' : 'prototype';
+    ui['workflow-title'].textContent = screenReceipt?.title ?? screenProposal?.spec.title ?? policy?.title ??
+      (storyFirst ? '사용자 스토리로 정책 시작' : '정책·화면 제작');
     ui['workflow-context'].textContent = file ? '참고 파일 · ' + file.name :
       conversationsCommands.isProjectPolicyConversation(entry) ? (screenReceipt ? '등록한 화면 · ' + screenReceipt.title : '프로젝트 정책 · 화면 연결 전') :
       '작업 기준 화면 · ' + (navigationState.frames.get(entry.frameId)?.title ?? entry.frameTitle);
+    ui['workflow-story'].hidden = !visibleStory;
+    ui['workflow-story-title'].textContent = policy?.story ? '사용자 스토리' : '제안된 사용자 스토리';
+    renderPolicyStory(ui['workflow-story-facts'], visibleStory?.story);
+    ui['workflow-story-journey'].replaceChildren(...(visibleStory?.journey ?? []).map(step => {
+      const item = document.createElement('li');
+      item.textContent = step;
+      return item;
+    }));
     ui['workflow-policy-status'].textContent = policyApproved ? '승인됨' : screenId && policy ? '승인 대기' :
       policy ? '초안 작성됨' : '작성 전';
     ui['workflow-screen-status'].textContent = screenId ? '등록됨' : screenProposal ? '시안 준비됨' : '제작 전';
@@ -109,11 +124,17 @@ export function createWorkflow({ composerCommands, conversationsCommands, policy
     if (screenId) screenLink.href = projectUrl('/?' + new URLSearchParams({ screen: screenId }));
 
     let next;
-    if (!policy && (!fileScreen || screenId)) next = ['draft-policy', 'AI로 정책 초안 만들기', file ?
-      '참고 파일을 바탕으로 적용 조건, 사용자 행동과 기대 결과를 정리합니다.' : '정책의 목적, 적용 조건, 사용자 행동과 기대 결과를 AI와 정리하세요.'];
+    if (!policy && storyFirst) next = proposal && !composing
+      ? ['draft-policy', '이 스토리로 정책 초안 만들기', '제안된 스토리를 확인하세요. 바꿀 내용은 아래 대화에 적어 주세요.']
+      : ['draft-story', 'AI와 스토리 정리', '누가 어떤 일을 하려는지, 여러 단계를 거쳐 무엇을 얻어야 하는지 대화에 적어 주세요.'];
+    else if (!policy && (!fileScreen || screenId)) next = ['draft-policy', 'AI로 정책 초안 만들기', file ?
+      '참고 파일을 바탕으로 적용 조건, 사용자 행동과 기대 결과를 정리합니다.' :
+      '정책의 목적, 적용 조건, 사용자 행동과 기대 결과를 AI와 정리하세요.'];
     else if (!screenId && screenProposal) next = ['review-screen', '화면 시안 검토', policy ? '화면과 함께 등록할 정책을 확인하세요.' : '파일을 바탕으로 만든 화면 시안을 검토하세요.'];
     else if (!screenId) next = ['prepare-screen', 'AI로 화면 시안 만들기', canPrepareScreen ?
-      (file ? '참고 파일을 바탕으로 화면 시안을 만듭니다.' : '원하는 화면을 설명하면 프로젝트 디자인 시스템으로 시안을 만듭니다.') :
+      (file ? '참고 파일을 바탕으로 화면 시안을 만듭니다.' : policy?.story
+        ? '사용 흐름에서 이 화면이 맡을 단계와 보여줄 결과를 설명해 주세요.'
+        : '원하는 화면을 설명하면 프로젝트 디자인 시스템으로 시안을 만듭니다.') :
       '화면을 만들려면 프로젝트 설정에서 디자인 시스템을 연결해 주세요.'];
     else if (!policyApproved) next = ['review-policy', '정책 열어 검토', prototypeProposal ?
       '합성 동작을 먼저 볼 수 있습니다. 관찰 결과를 기록하려면 이 화면의 정책을 승인하세요.' : '등록한 화면에 연결된 정책 내용을 열어 승인하세요.'];
@@ -127,9 +148,9 @@ export function createWorkflow({ composerCommands, conversationsCommands, policy
     button.dataset.action = action;
     button.textContent = label;
     button.hidden = editing;
-    button.disabled = activity.busy || (['draft-policy', 'prepare-screen', 'prepare-prototype'].includes(action) && !ui.model.value) ||
+    button.disabled = activity.busy || (['draft-story', 'draft-policy', 'prepare-screen', 'prepare-prototype'].includes(action) && !ui.model.value) ||
       (action === 'prepare-screen' && !canPrepareScreen) ||
-      (action === 'draft-policy' && !file && !ui.message.value.trim() && !entry.history.some(message => message.role === 'user'));
+      ((action === 'draft-story' || action === 'draft-policy') && !file && !composing && !entry.history.some(message => message.role === 'user'));
     ui['workflow-guidance'].textContent = guidance;
     ui['workflow-guidance'].hidden = editing;
     const extra = ui['workflow-preview-early'];
@@ -152,12 +173,14 @@ export function createWorkflow({ composerCommands, conversationsCommands, policy
   function prepareWorkflow(entry, action) {
     const text = ui.message.value.trim();
     const noticeText = {
-      'draft-policy': '대화에서 합의한 내용으로 정책 초안을 작성하고 있습니다.',
+      'draft-story': '캔버스 AI가 사용자 스토리를 정리하고 있습니다.',
+      'draft-policy': '확인한 내용으로 정책 초안을 작성하고 있습니다.',
       'prepare-screen': '프로젝트 디자인 시스템으로 화면 시안을 만들고 있습니다.',
       'prepare-prototype': '동작을 확인할 프로토타입을 만들고 있습니다.',
     };
     void shellCommands.perform(noticeText[action], async () => {
-      await changeWorkflow(entry, action, { model: ui.model.value, effort: ui['model-effort'].value || undefined, text });
+      await changeWorkflow(entry, action, { model: ui.model.value, effort: ui['model-effort'].value || undefined, text,
+        ...(action === 'draft-policy' && entry.proposedStory && { storyDigest: entry.proposedStory.digest }) });
       if (text && conversationsCommands.currentConversation()?.id === entry.id && ui.message.value.trim() === text) {
         ui.message.value = '';
         ui.message.dispatchEvent(new Event('input', { bubbles: true }));

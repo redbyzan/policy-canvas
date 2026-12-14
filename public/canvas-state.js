@@ -38,13 +38,16 @@ export const conversationState = {
   activeConversationId: undefined,
   ready: false,
   dialoguePending: undefined,
+  policyStartFailures: new Map(),
 };
 
 export const editState = {
   screenEditing: undefined,
+  pausedScreenEdits: new Map(),
   selectedArea: undefined,
   areaPoint: undefined,
   areaComposerOpen: false,
+  areaPicking: false,
   openingAreaRequest: undefined,
 };
 
@@ -60,6 +63,7 @@ export const policyState = {
   inspectionFailure: undefined,
   editingFrame: undefined,
   newPolicyFrame: undefined,
+  savedDraft: undefined,
 };
 
 export const previewState = {

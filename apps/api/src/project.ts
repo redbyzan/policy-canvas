@@ -19,7 +19,7 @@ import { contextPath, createContextMcp } from '../../../lib/policy-context-mcp.m
 import { webScreenCard } from '../../../lib/web-screen.mjs';
 import { createScreenshotStore, referencedScreenshots } from './dialogue-screenshots.js';
 import { autoSectionRule, cssDesignTokens, designBaselineValue, designEditRules, designPropertyLabel, htmlAreaProposalPatch, htmlAreaRule,
-  isAreaChildOrder, isComposerSpacing, isHtmlAreaPatch, isNearbyAreaKey, isScreenEditValue, matchesDesignArea, pixelTokens, usesDeclaredCssTokens,
+  isAreaChildOrder, isComposerSpacing, isHtmlAreaPatch, isInlineAreaEdit, isNearbyAreaKey, isScreenEditValue, matchesDesignArea, pixelTokens, usesDeclaredCssTokens,
   type DesignEditRule, type ScreenEditValue } from '../../../lib/composer-edit.mjs';
 import { canvasFileReference, readCanvasPreview } from '../../../lib/canvas-files.mjs';
 import { attachmentRequestBytes, readUploads, type Upload } from '../../../lib/attachments.mjs';
@@ -32,11 +32,11 @@ import { screenGallery } from '../../../lib/screen-gallery.mjs';
 import { attachAgentScreens } from '../../../lib/agent-screens.mjs';
 import { htmlScreenFilename, htmlScreenTotalLimit, readHtmlScreen } from '../../../lib/html-screen.mjs';
 import { canvasZoomBridge, composerEditFrame, frameScript, htmlAreaEditFrame, htmlSectionPicker, isolatedStorage, pmReviewFrame } from '../../../lib/frame.mjs';
-import { parseHtmlAreaContext, parseScreenSelection } from '../../../lib/screen-selection.mjs';
+import { parseAreaView, parseHtmlAreaContext, parseScreenSelection } from '../../../lib/screen-selection.mjs';
 import { reviewPrototypeEntries, type ReviewPrototype } from '../../../lib/review-prototype.mjs';
-import { readWorkspace, type Conversation, type ConversationContent, type CreatedScreen, type DeletedScreen, type ScreenWork,
+import { readWorkspace, type PolicyAuthoring, type Conversation, type ConversationContent, type CreatedScreen, type DeletedScreen, type ScreenWork,
   type Workspace, type OperationWork, type RegisteredPrototype, type AgentDevelopmentRequest,
-  type DevelopmentBrief } from './workspace.js';
+  type BatchScreen, type BatchStoryDiscussion, type DevelopmentBrief } from './workspace.js';
 import { manualScreenSpec, normalizeScreenSpec, openScreenCatalog, renderAuthoredScreen, screenAuthoringContext,
   screenInstructionsFor, type ScreenCatalog, type ScreenSpec, type WorkflowForm } from '../../../lib/screen-authoring.mjs';
 import { defaultProjectId, type ProjectEntry, type ProjectLocation } from './project-registry.js';
@@ -46,7 +46,11 @@ import { loadOperationRegistry, projectOperations } from '../../../lib/operation
 import { createOperationService } from './operations/service.js';
 import { operationAction, operationRoutes } from './operations/routes.js';
 import { replacePolicyDraft } from './policies/draft.js';
+import { appendRequirement, archiveUnapprovedDraft, authoringInstructions, normalizeOpenQuestions, previousQuestion, snapshotDigest,
+  userRequirements } from './policies/authoring.js';
 import { handlePolicyRoute, isPolicyRoute } from './policies/routes.js';
+import { batchBuildVersion, batchFrameIds, batchPolicyKey, batchPolicyPrompt, batchScreenLabels, createBatchPolicy } from './policies/batch.js';
+import { normalizeStoryPlan, policyStoryQuestion } from '../../../lib/policy-story.mjs';
 import { errorCode, type SnapshotStore } from './state/snapshots.js';
 import { reviewScreenChange, screenChangeLabel, type ChangePolicy, type ScreenChangeAction, type ScreenChange } from './screen-change.js';
 
@@ -59,6 +63,10 @@ const fileScreenCatalog = openScreenCatalog(JSON.stringify({
 }), readFileSync(resolve(publicRoot, 'colors.css'), 'utf8'),
 { id: 'policy-canvas-default', label: 'Policy Canvas 기본 디자인', version: '1' });
 const connector = createCodexConnector();
+function checkedStory(value: unknown) {
+  try { return normalizeStoryPlan(value); }
+  catch (error) { reject(error instanceof Error ? error.message : '사용자 스토리를 확인해 주세요.', 422); }
+}
 const stylesFromHtml = (html: string) =>
   [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map(([, css]) => css).join('\n');
 const projectPolicyContext: Frame = { id: 'project:policy', title: '프로젝트 정책', surface: '연결할 화면 미정', policyIds: [] };
@@ -255,7 +263,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
   }
   function workspaceView() {
     const { createdScreens: _htmlArtifacts, prototypes: _runtimes, developmentRequests: _requests,
-      developmentRequestHistory: _requestHistory, deletedScreens, ...activeState } = state;
+      developmentRequestHistory: _requestHistory, approvedBatchPolicies: _approvedBatches, deletedScreens, ...activeState } = state;
     const view = { ...activeState, ...(deletedScreens && { deletedScreens: Object.fromEntries(Object.entries(deletedScreens)
       .map(([id, entry]) => [id, { title: entry.title, deletedAt: entry.deletedAt, restorable: Boolean(restorableFrame(id, entry)) }])) }) };
     if (!view.conversations) return view;
@@ -446,7 +454,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     const developmentRequests = { ...state.developmentRequests };
     const developmentRequestHistory = { ...state.developmentRequestHistory };
     for (const [key, request] of Object.entries(developmentRequests)) {
-      if (request.brief.screen.id !== id) continue;
+      if (!briefScreenIds(request.brief).includes(id)) continue;
       if (!request.pending) developmentRequestHistory[request.id] = request;
       delete developmentRequests[key];
     }
@@ -597,6 +605,14 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     return { editor, edit: savedScreenEdit(work, editor) ?? { artifact, designRevision, history: [] } };
   }
 
+  function screenEditResume(selection: NonNullable<ReturnType<typeof resolveSelection>>, body: Record<string, unknown>,
+    previous: NonNullable<ScreenWork['screenEdit']>['resume']) {
+    const view = parseAreaView(body.view);
+    const mode = body.areaMode === 'manual' ? 'manual' : body.areaMode === 'ai' ? 'ai' : undefined;
+    // A follow-up can select the same element while it displays the draft's text.
+    return { selection: previous?.selection ?? selection, view, mode } as const;
+  }
+
   function storeScreenEdit(frameId: string, work: ScreenWork, edit: NonNullable<ScreenWork['screenEdit']>, updates?: Partial<Workspace>) {
     const same = (item: NonNullable<ScreenWork['screenEdit']>) =>
       item.artifact === edit.artifact && item.designRevision === edit.designRevision;
@@ -678,8 +694,123 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     };
   }
 
+  function batchScope(ids: string[]): BatchScreen[] {
+    return ids.map(frameId => {
+      const frame = screens.get(frameId);
+      if (!frame || !project) reject('현재 빌드에서 선택한 화면을 모두 확인해 주세요.', 409);
+      const work = screenWork(frameId);
+      const baseArtifact = workflowScreenArtifact(frameId, work) ?? frame.artifact ?? project.artifact;
+      const applied = appliedWorkflowEdits(frameId, work).map(({ editor, value }) => [editor.designRevision, value]);
+      return { screen: frameContext(frame), build: { commit: frame.commit ?? project.commit,
+        artifact: applied.length ? hash(JSON.stringify([baseArtifact, applied])) : baseArtifact } };
+    });
+  }
+
+  async function batchPolicyOperation(body: Record<string, unknown>, res: Response) {
+    const ids = batchFrameIds(body.frameIds);
+    const key = batchPolicyKey(ids);
+    const scope = batchScope(ids);
+    const existing = state.batchPolicies?.[key];
+    const buildVersion = batchBuildVersion(scope);
+    const stale = Boolean(existing && batchBuildVersion(existing.scope) !== buildVersion);
+    const savedStory = state.batchStories?.[key];
+    const discussion = savedStory?.buildVersion === buildVersion ? savedStory : undefined;
+    if (body.action === 'read') return respond(res, 200, { policy: existing ?? null, stale, discussion });
+    if (busy) reject('앞선 작업이 끝난 뒤 다시 시도해 주세요.', 409);
+    sameRevision(body);
+    const savePolicy = (policy: NonNullable<typeof existing>) => {
+      save({ ...state, revision: state.revision + 1, batchPolicies: { ...state.batchPolicies, [key]: policy },
+        ...(policy.approvedAt && { approvedBatchPolicies: { ...state.approvedBatchPolicies, [key]: policy } }) });
+      return respond(res, 200, { policy, state: workspaceView() });
+    };
+    if (body.action === 'approve') {
+      if (!existing || stale || body.digest !== existing.digest) reject('현재 화면 범위와 정책 초안을 다시 확인해 주세요.', 409);
+      if (existing.approvedAt) return respond(res, 200, { policy: existing, state: workspaceView() });
+      return savePolicy({ ...existing, approvedAt: new Date().toISOString() });
+    }
+    const discussing = body.action === 'discuss';
+    if (!discussing && body.action !== 'generate') reject('공통 정책에서 수행할 작업을 확인해 주세요.');
+    const requirement = typeof body.requirement === 'string' ? body.requirement.trim() : '';
+    const confirmed = discussion?.proposal;
+    if (discussing && (!requirement || requirement.length > 3500)) reject('사용자 스토리를 3,500자 이내로 입력해 주세요.');
+    if (!discussing && (!confirmed || body.storyDigest !== confirmed.digest)) {
+      reject('캔버스 AI와 정리한 현재 사용자 스토리를 확인한 뒤 정책을 작성해 주세요.', 409);
+    }
+    if (body.model !== undefined && (typeof body.model !== 'string' || body.model.length > 100)) reject('사용할 AI 모델을 확인해 주세요.');
+    if ((existing?.digest ?? null) !== body.digest) reject('공통 정책의 최신 초안을 다시 열어 주세요.', 409);
+    const context = scope.map(({ screen }) => {
+      const frame = screens.get(screen.id)!;
+      const work = screenWork(screen.id);
+      const registered = registeredHtml.get(screen.id);
+      const references = [...new Set([...frame.policyIds, ...(work.links ?? []).map(policy => policy.id)])].slice(0, 10)
+        .map(id => work.links?.find(item => item.id === id) ?? policies.get(id))
+        .flatMap(policy => policy ? [{ title: policy.title, scenarios: policy.scenarios?.slice(0, 4) }] : []);
+      return { ...screen, labels: registered ? batchScreenLabels(registered.html) : [],
+        sourceFiles: frame.sources?.slice(0, 8).map(source => source.path), references };
+    });
+    busy = true;
+    try {
+      const model = typeof body.model === 'string' ? body.model : await connector.detect()
+        .then(({ models }) => (models.find(item => item.default) ?? models[0])?.id);
+      if (!model) reject('캔버스에서 사용할 AI 모델을 확인해 주세요.', 409);
+      const checkScope = () => {
+        if (batchBuildVersion(batchScope(ids)) !== buildVersion) {
+          reject('AI가 작성하는 동안 대상 화면이 변경되었습니다. 최신 화면으로 다시 작성해 주세요.', 409);
+        }
+      };
+      if (discussing) {
+        const at = new Date().toISOString();
+        const user: Message = { role: 'user', text: requirement, createdAt: at };
+        const history = [...(discussion?.history ?? []), user];
+        const result = await connector.workflow(model, workflowPrompt('story', history, {
+          screens: context, proposal: discussion?.proposal, previousPolicy: existing?.source,
+        }), 'story') as { question?: unknown; reply?: unknown } | null;
+        checkScope();
+        const question = policyStoryQuestion(result?.question);
+        const text = question || (typeof result?.reply === 'string' ? result.reply.trim() : '');
+        if (!text || text.length > 8000) reject('캔버스 AI의 스토리 응답을 확인해 주세요.', 422);
+        const answer: Message = { role: 'assistant', text, model, createdAt: new Date().toISOString() };
+        const proposal = question ? undefined : checkedStory(result);
+        const next: BatchStoryDiscussion = { buildVersion, history: [...history, answer].slice(-30),
+          ...(proposal && { proposal: { ...proposal, digest: snapshotDigest([buildVersion, proposal, history]) } }) };
+        save({ ...state, revision: state.revision + 1, batchStories: { ...state.batchStories, [key]: next } });
+        return respond(res, 200, { discussion: next, state: workspaceView() });
+      }
+      const narrative = discussion!.history.filter(message => message.role === 'user').map(message => message.text).join('\n');
+      const answer = await connector.batchPolicy(model, batchPolicyPrompt(narrative, context, confirmed!, existing));
+      checkScope();
+      const question = policyStoryQuestion((answer as { question?: unknown } | null)?.question);
+      if (question) {
+        const history = [...discussion!.history, { role: 'assistant' as const, text: question, model, createdAt: new Date().toISOString() }].slice(-30);
+        const next = { buildVersion, history };
+        save({ ...state, revision: state.revision + 1, batchStories: { ...state.batchStories, [key]: next } });
+        return respond(res, 200, { discussion: next, question, state: workspaceView() });
+      }
+      const policy = createBatchPolicy(answer, scope, narrative, confirmed!);
+      if (policy.digest === existing?.digest) return respond(res, 200, { policy: existing, state: workspaceView() });
+      return savePolicy(policy);
+    } finally { busy = false; }
+  }
+
+  function batchDevelopmentBrief(ids: string[], digest: unknown): DevelopmentBrief {
+    const policy = state.batchPolicies?.[batchPolicyKey(ids)];
+    const scope = batchScope(ids);
+    if (!policy?.approvedAt || policy.digest !== digest || batchBuildVersion(scope) !== batchBuildVersion(policy.scope)) {
+      reject('선택한 화면의 현재 공통 정책을 승인해 주세요.', 409);
+    }
+    return { formatVersion: 1, project: { id, name }, screen: scope[0]!.screen,
+      build: { commit: project!.commit, artifact: batchBuildVersion(scope) }, title: policy.title, gherkin: policy.source,
+      digest: policy.digest, sourceSha256: hash(policy.source), approvedAt: policy.approvedAt,
+      batch: { scope, tasks: policy.tasks, ...(policy.story && { story: policy.story }) }, prototype: { interaction: documentInteraction } };
+  }
+
+  function briefScreenIds(brief: DevelopmentBrief) {
+    return brief.batch ? brief.batch.scope.map(({ screen }) => screen.id) : [brief.screen.id];
+  }
+
   const developmentRepository = () => listProjects().find(entry => entry.id === id)?.repository || null;
-  const developmentRequestKey = (request: AgentDevelopmentRequest) => request.brief.change ? request.id : request.brief.screen.id;
+  const developmentRequestKey = (request: AgentDevelopmentRequest) => request.brief.batch
+    ? batchPolicyKey(briefScreenIds(request.brief)) : request.brief.change ? request.id : request.brief.screen.id;
   function withChangeRequest(request: AgentDevelopmentRequest,
       base: Pick<Workspace, 'developmentRequests' | 'developmentRequestHistory'> = state) {
     const developmentRequests = { ...base.developmentRequests };
@@ -693,6 +824,16 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     }
     developmentRequests[developmentRequestKey(request)] = request;
     return { developmentRequestHistory: base.developmentRequestHistory, developmentRequests };
+  }
+
+  function screenEditPolicies(frame: Frame, work: ScreenWork) {
+    const linkedIds = new Set([...frame.policyIds, ...(work.links ?? []).map(link => link.id)]);
+    const options = [...policies.values()].map(({ id, title, digest }) => ({ id, title, digest, linked: linkedIds.has(id) }));
+    if (currentApproval(work, frame.id)) {
+      const { title, digest } = work.draft;
+      options.unshift({ id: 'workspace:approved', title, digest, linked: true });
+    }
+    return options.sort((a, b) => Number(b.linked) - Number(a.linked) || a.title.localeCompare(b.title, 'ko'));
   }
 
   function checkScreenChange(res: Response, body: Record<string, unknown>, action: ScreenChangeAction, frame: Frame,
@@ -733,14 +874,21 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     const commit = project?.commit ?? frame.commit ?? '';
     const artifact = frame.artifact ?? project?.artifact ?? '';
     const repository = developmentRepository();
+    const policyOptions = elementEdit?.operation === 'apply' ? screenEditPolicies(frame, screenWork(frame.id)) : undefined;
     const fingerprint = JSON.stringify([id, state.revision, frame.id, commit, artifact, repository,
-      proposed?.digest, body.policyDraftId, body.conversationId, body.designRevision, body.action, change]);
+      proposed?.digest, body.policyDraftId, body.conversationId, body.designRevision, body.action, change,
+      ...(policyOptions ? [policyOptions] : [])]);
     const version = createHmac('sha256', inspectionKey).update(fingerprint).digest('hex');
     if (body.reviewOnly === true) {
-      respond(res, 200, { version, fingerprint: hash(fingerprint), title: frame.title, change });
+      respond(res, 200, { version, fingerprint: hash(fingerprint), title: frame.title, change, policyOptions });
       return;
     }
     if (body.reviewVersion !== version) reject('정책 검토 결과를 확인해 주세요. 내용이 바뀌었다면 다시 검사해 주세요.', 409);
+    if (policyOptions) {
+      const policy = policyOptions.find(option => option.id === body.policyId && option.digest === body.policyDigest);
+      if (!policy) reject('시안을 확정하려면 현재 버전의 정책을 선택해 주세요.', 409);
+      change.policy = { id: policy.id, title: policy.title, digest: policy.digest };
+    }
     if (elementEdit && body.instruction !== undefined) {
       if (typeof body.instruction !== 'string' || body.instruction.length > 1500 || body.instruction.includes('\0')) {
         reject('작업지시는 1,500자 이내로 입력해 주세요.');
@@ -750,7 +898,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     const reviewedAt = new Date().toISOString();
     const brief: AgentDevelopmentRequest['brief'] = { formatVersion: 1, project: { id, name }, screen: frameContext(frame),
       build: { commit, artifact }, title: screenChangeLabel[action] + ' · ' + frame.title,
-      gherkin: proposed?.source ?? '', digest: hash(change.instruction ? JSON.stringify([fingerprint, change.instruction]) : fingerprint),
+      gherkin: proposed?.source ?? '', digest: hash(change.instruction || change.policy ? JSON.stringify([fingerprint, change.instruction, change.policy]) : fingerprint),
       sourceSha256: hash(proposed?.source ?? ''),
       prototype: { interaction: documentInteraction }, repository, change: { ...change, reviewedAt } };
     return { id: 'dev-' + randomBytes(16).toString('hex'), sentAt: reviewedAt, pending: true,
@@ -760,6 +908,14 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
   function availableDevelopmentRequest(request: AgentDevelopmentRequest, repository: string | null) {
     const { brief } = request;
     const frameId = brief.screen.id;
+    if (brief.batch) {
+      const ids = briefScreenIds(brief);
+      const key = batchPolicyKey(ids);
+      const policy = state.approvedBatchPolicies?.[key] ?? state.batchPolicies?.[key];
+      return Boolean(policy?.approvedAt && project && brief.repository === repository && brief.build.commit === project.commit &&
+        policy.digest === brief.digest && policy.approvedAt === brief.approvedAt && ids.every(id => screens.has(id)) &&
+        batchBuildVersion(batchScope(ids)) === batchBuildVersion(brief.batch.scope));
+    }
     if (brief.change) return brief.repository === repository && (!project || !brief.build.commit || brief.build.commit === project.commit) &&
       (brief.change.action === 'delete' ? Boolean(state.deletedScreens?.[frameId]) : screens.has(frameId));
     const work = screenWork(frameId);
@@ -777,7 +933,8 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
 
   function developmentRequestSummary({ id, sentAt, brief }: AgentDevelopmentRequest) {
     const { digest, title, screen, repository } = brief;
-    return { id, sentAt, digest, title, screen: { id: screen.id, title: screen.title }, repository };
+    return { id, sentAt, digest, title, screen: { id: screen.id, title: screen.title }, repository,
+      ...(brief.batch && { screens: brief.batch.scope.map(({ screen }) => ({ id: screen.id, title: screen.title })) }) };
   }
   function canNotifyCodex(request: AgentDevelopmentRequest) {
     return Boolean(codexThread && request.brief.change && !request.pending && !request.openedAt && !request.decision && !request.completion &&
@@ -1021,6 +1178,76 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     const { title, markdown, digest } = policy;
     return { id, title, markdown, digest };
   }
+  function authoringSnapshot(frameId: string, frame: Frame, body: Record<string, unknown>) {
+    const work = screenWork(frameId);
+    const explicitSelection = resolveSelection(body.screenSelection, frame);
+    const requestId = body.policyRequestId;
+    const findRequest = (edit: ScreenWork['screenEdit']) => edit?.history.map(item => item.policyRequest)
+      .find(request => request && (!request.frameId || request.frameId === frameId) && request.id === requestId);
+    const requestedEdit = requestId !== undefined &&
+      [work.screenEdit, ...(work.screenEditArchive ?? [])].find(edit => findRequest(edit));
+    if (requestId !== undefined && !requestedEdit) reject('이전 정책 요청을 찾지 못했습니다. 화면을 다시 열어 주세요.', 409);
+    const request = requestedEdit ? findRequest(requestedEdit) : undefined;
+    const revision = body.designRevision ?? (requestedEdit ? requestedEdit.designRevision : undefined);
+    if (revision === undefined && !request) return { selection: explicitSelection, intent: [] };
+    const editor = typeof revision === 'string' ? editorFor(frameId, revision) : undefined;
+    const artifact = registeredHtml.get(frameId)?.sha256 ?? project?.artifact;
+    if (request && body.designRevision === undefined && (!editor || editor.artifact !== artifact)) {
+      // Archived requests can seed the policy without presenting their old coordinates as a current selection.
+      const selection = request.area?.artifact === artifact ? request.area : undefined;
+      return { selection, intent: [request.text], request, digest: snapshotDigest([frameId, artifact, request.id]) };
+    }
+    if (!editor || editor.artifact !== artifact || (requestedEdit && requestedEdit.designRevision !== editor.designRevision)) {
+      reject('화면 버전 또는 디자인 시스템이 바뀌었습니다. 화면을 다시 열어 주세요.', 409);
+    }
+    const saved = savedScreenEdit(work, editor);
+    const selection = request?.area ?? saved?.resume?.selection ?? explicitSelection ??
+      parseScreenSelection({ artifact, label: editor.label, section: { kind: 'section', title: editor.label },
+        anchor: { cssPath: editor.selector ?? '#' + editor.domId, stableId: editor.domId ?? null } }, artifact);
+    if (selection && !matchesDesignArea(editor, selection.anchor)) reject('시안을 작성한 영역을 다시 선택해 주세요.', 409);
+    const intent = (saved?.history ?? []).filter(item => item.role === 'user' && item.text.trim())
+      .map(item => item.text.trim().slice(0, 500)).slice(-12);
+    const design = { artifact, revision: editor.designRevision, label: editor.label,
+      ...(saved?.preview !== undefined && { preview: saved.preview }), ...(saved?.applied !== undefined && { applied: saved.applied }) };
+    const digest = snapshotDigest([frameId, design, selection ?? null, intent]);
+    return { selection, design, digest, intent, request };
+  }
+
+  function startPolicyAuthoring(body: Record<string, unknown>) {
+    const frameId = body.frameId;
+    const frame = typeof frameId === 'string' ? screens.get(frameId) : undefined;
+    if (!frame || typeof frameId !== 'string') reject('정책을 작성할 화면을 선택해 주세요.', 409);
+    const snapshot = authoringSnapshot(frameId, frame, body);
+    const requestedConversation = conversationFor(frameId, body.conversationId);
+    const existing = Object.values(state.conversations ?? {}).filter(item => item.frameId === frameId && item.policyAuthoring &&
+      item.policyAuthoring.snapshotDigest === snapshot.digest)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    const matching = existing.find(item => item.id === requestedConversation?.id) ?? (snapshot.digest ? existing[0] : undefined);
+    if (matching) return { state: workspaceView(), conversationId: matching.id };
+    const at = new Date().toISOString();
+    const authoring: PolicyAuthoring = { ...(snapshot.selection && { selection: snapshot.selection }),
+      ...(snapshot.digest && { snapshotDigest: snapshot.digest }),
+      ...(snapshot.design && { designRevision: snapshot.design.revision, design: snapshot.design }),
+      ...(snapshot.intent.length && { designIntent: snapshot.intent }),
+      ...(snapshot.request && { requestId: snapshot.request.id }) };
+    if (typeof body.conversationId === 'string') {
+      const adopted = requestedConversation;
+      if (!adopted || adopted.workflowPolicy || adopted.screenProposal || adopted.screenReceipt || adopted.canvasFileId ||
+        adopted.prototypeProposal || adopted.prototypeReceipt || adopted.policyAuthoring) {
+        reject('이 대화에서는 정책 초안 작성을 이어갈 수 없습니다. 새 대화에서 시작해 주세요.', 409);
+      }
+      const requirements = userRequirements(adopted.history, at);
+      const next = { ...adopted, policyAuthoring: { ...authoring, requirements }, updatedAt: at };
+      save({ ...state, revision: state.revision + 1, conversations: { ...state.conversations, [adopted.id]: next } });
+      return { state: workspaceView(), conversationId: adopted.id };
+    }
+    const id = 'chat-' + randomBytes(16).toString('hex');
+    const seed = snapshot.request ? [{ text: snapshot.request.text, at }] : [];
+    const conversation: Conversation = { id, frameId, frameTitle: frame.title, history: [], updatedAt: at,
+      policyAuthoring: { ...authoring, ...(seed.length && { requirements: seed }) } };
+    save({ ...state, revision: state.revision + 1, conversations: { ...state.conversations, [id]: conversation } });
+    return { state: workspaceView(), conversationId: id };
+  }
   const sameRevision = (body: Record<string, unknown>) => {
     if (body.revision !== state.revision) reject('새로운 정책 변경이 있습니다. 페이지를 새로 열어 주세요.', 409);
   };
@@ -1130,7 +1357,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       const previous = !base.current;
       const status = previous ? 'previous' : base.status;
       return { id: request.id, kind: brief.change ? 'screen-change' : 'policy', title: brief.title,
-        screen: { id: brief.screen.id, title: brief.screen.title }, digest: brief.change ? null : brief.digest,
+        screen: { id: brief.screen.id, title: brief.screen.title }, screens: base.screens, digest: brief.change ? null : brief.digest,
         version: brief.change ? request.version : null, action: brief.change?.action ?? null,
         destination: brief.repository, channel: codexRecipient(request) ? 'codex-inbox' : 'agent-inbox',
         sentAt: request.pending ? null : request.sentAt, updatedAt: base.updatedAt, current: base.current, previous,
@@ -1148,11 +1375,12 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       const { brief } = request;
       const summary = described.find(item => item.id === request.id)!;
       const lineage = summary.previous ? described.filter(item => item.id !== request.id && item.current && item.kind === summary.kind &&
-        item.screen.id === summary.screen.id && (summary.kind === 'policy' || item.action === brief.change?.action)) : [];
+        JSON.stringify(item.screens?.map(screen => screen.id) ?? [item.screen.id]) === JSON.stringify(briefScreenIds(brief)) &&
+        (summary.kind === 'policy' || item.action === brief.change?.action)) : [];
       const approved = request.decision?.value === 'approved';
       const readyToSend = Boolean(request.pending && brief.change && !summary.previous);
       const [replacement] = lineage.length === 1 ? lineage : [];
-      detail = { ...summary, change: brief.change ?? null, build: brief.build,
+      detail = { ...summary, change: brief.change ?? null, batch: brief.batch, build: brief.build,
         linkedPolicies: brief.prototype.linkedPolicies?.length ?? 0,
         implementation: approved && !request.completion ? '구현 결과 기록 없음' : null,
         replacement: replacement ? { id: replacement.id, link: replacement.link } : null,
@@ -1295,12 +1523,17 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         let adapter = isolatedStorage + canvasZoomBridge + registeredHtmlBridge;
         const activeEditor = editId === null ? undefined : editorFor(editId, url.searchParams.get('design'));
         const work = screenWork(htmlId ?? editId ?? '');
+        const liveEdits: NonNullable<Parameters<typeof htmlSectionPicker>[3]> = [];
         for (const editor of frameEditors) {
           if (editor === activeEditor || editor.frameId !== (htmlId ?? editId)) continue;
           const saved = savedScreenEdit(work, editor);
           const inspecting = editId !== null || url.searchParams.get('inspect') === '1';
           const value = inspecting && editor.property === 'html-area' ? saved?.preview ?? saved?.applied : saved?.applied;
-          if (value) adapter += renderAppliedEdit(editor, value);
+          if (htmlId !== null && editor.property === 'html-area') {
+            if (editor.selector && isHtmlAreaPatch(saved?.applied)) {
+              liveEdits.push({ selector: editor.selector, component: editor.component, patch: saved.applied });
+            }
+          } else if (value) adapter += renderAppliedEdit(editor, value);
         }
         if (editId !== null) {
           const editor = activeEditor;
@@ -1319,7 +1552,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
             adapter += htmlSectionPicker(registered.regions, !designView, preselected ? editor.selector : undefined);
           }
         } else if (htmlId !== null) {
-          adapter += htmlSectionPicker(registered.regions, url.searchParams.get('inspect') === '1');
+          adapter += htmlSectionPicker(registered.regions, url.searchParams.get('inspect') === '1', undefined, liveEdits);
         }
         const html = registered.html.replace(/<head(?:\s[^>]*)?>/i, head => head + adapter);
         res.setHeader('Content-Security-Policy', offlinePolicy + "; sandbox allow-scripts allow-forms; frame-ancestors 'self'");
@@ -1634,6 +1867,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     const acceptsUpload = ['/api/dialogue', '/api/attachment-preview', '/api/canvas-files'].includes(url.pathname);
     const body = await json(req, acceptsUpload ? attachmentRequestBytes : undefined);
     if (!isCurrent()) reject('화면 버전이 바뀌었습니다. 페이지를 새로 열어 주세요.', 409);
+    if (url.pathname === '/api/batch-policy') return batchPolicyOperation(body, res);
     if (url.pathname === '/api/screen-change-preview') {
       const operation = body.operation;
       if (typeof operation !== 'string' || !['/api/delete-screen', '/api/restore-screen', '/api/create-screen',
@@ -1696,6 +1930,11 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       if (!development) return;
       restoreScreen(id, frame, entry, development);
       return respond(res, 200, { frameId: id, request: developmentRequestSummary(development) });
+    }
+    if (url.pathname === '/api/conversations' && body.policyAuthoring === true) {
+      if (busy) reject('앞선 작업이 끝난 뒤 다시 시도해 주세요.', 409);
+      sameRevision(body);
+      return respond(res, 201, startPolicyAuthoring(body));
     }
     if (url.pathname === '/api/conversations' && (isReviewFrameId(body.frameId) || body.start === 'project-policy')) {
       if (busy) reject('앞선 작업이 끝난 뒤 다시 시도해 주세요.', 409);
@@ -1833,12 +2072,15 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       return respond(res, 200, { state: workspaceView(), request: outboxEntry(submitted, developmentRepository()) });
     }
     if (url.pathname === '/api/development-request-preview' || url.pathname === '/api/development-request-send') {
-      if (!isReviewFrameId(body.frameId)) reject('개발지시서를 보낼 화면을 선택해 주세요.', 400);
-      const frameId = body.frameId;
-      const brief = { ...developmentBrief(frameId, screenWork(frameId), body.digest), repository: developmentRepository() };
+      const ids = body.frameIds === undefined ? undefined : batchFrameIds(body.frameIds);
+      const frameId = ids?.[0] ?? body.frameId;
+      if (!isReviewFrameId(frameId)) reject('개발지시서를 보낼 화면을 선택해 주세요.', 400);
+      const policyBrief = ids ? batchDevelopmentBrief(ids, body.digest) : developmentBrief(frameId, screenWork(frameId), body.digest);
+      const brief = { ...policyBrief, repository: developmentRepository() };
       const approvalRequired = Boolean(developmentKey);
       const version = hash(JSON.stringify(brief));
-      const previous = state.developmentRequests?.[frameId];
+      const key = ids ? batchPolicyKey(ids) : frameId;
+      const previous = state.developmentRequests?.[key];
       const alreadySent = previous && hash(JSON.stringify(previous.brief)) === version ? previous : undefined;
       if (url.pathname === '/api/development-request-preview') {
         return respond(res, 200, { brief, version, codexEnabled: Boolean(codexThread),
@@ -1855,7 +2097,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       if (restored) delete history[restored.id];
       if (previous) history[previous.id] = previous;
       save({ ...state, revision: state.revision + 1, developmentRequestHistory: history,
-        developmentRequests: { ...state.developmentRequests, [frameId]: request } });
+        developmentRequests: { ...state.developmentRequests, [key]: request } });
       return respond(res, restored ? 200 : 201, { request: developmentRequestSummary(request), state: workspaceView() });
     }
     sameRevision(body);
@@ -1921,7 +2163,12 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         return respond(res, 201, { state: workspaceView(), editor });
       } else if (url.pathname === '/api/screen-edit') {
         const { editor, edit } = requireScreenEdit(body, frameId, work);
-        if (body.action === 'preview' && editor.property === 'html-area') {
+        if (body.action === 'remember' && editor.property === 'html-area' && edit.preview) {
+          const selection = resolveSelection(body.screenSelection, frame);
+          if (!selection || !matchesDesignArea(editor, selection.anchor)) reject('편집을 이어갈 영역을 확인해 주세요.', 409);
+          const resume = screenEditResume(selection, body, edit.resume);
+          if (JSON.stringify(resume) !== JSON.stringify(edit.resume)) storeScreenEdit(frameId, work, { ...edit, resume });
+        } else if (body.action === 'preview' && editor.property === 'html-area') {
           const selection = resolveSelection(body.screenSelection, frame);
           const context = parseHtmlAreaContext(body.htmlContext);
           const preview = body.patch;
@@ -1944,7 +2191,8 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
             }
           }
           const next = preview && JSON.stringify(preview) !== JSON.stringify(edit.applied) ? preview : undefined;
-          storeScreenEdit(frameId, work, { ...edit, preview: next });
+          storeScreenEdit(frameId, work, { ...edit, preview: next,
+            resume: next && selection ? screenEditResume(selection, body, edit.resume) : edit.resume });
         } else if (body.action === 'discard' && edit.preview) {
           storeScreenEdit(frameId, work, { ...edit, preview: undefined });
         } else if (frame && ((body.action === 'apply' && edit.preview) || (body.action === 'reset' && edit.applied))) {
@@ -1967,7 +2215,11 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
           const development = checkScreenChange(res, body, 'edit', frame, description, undefined, undefined, elementEdit);
           if (!development) return;
           const request = { ...development, changeTarget: editor.designRevision };
-          storeScreenEdit(frameId, work, { ...edit, applied: value, preview: undefined }, withChangeRequest(request));
+          const selectedPolicy = policies.get(development.brief.change?.policy?.id ?? '');
+          const linkPolicy = selectedPolicy && !frame.policyIds.includes(selectedPolicy.id) &&
+            !work.links?.some(link => link.id === selectedPolicy.id);
+          const linkedWork = linkPolicy ? { ...work, links: [...(work.links ?? []), { ...selectedPolicy, scenarios: [] }] } : work;
+          storeScreenEdit(frameId, linkedWork, { ...edit, applied: value, preview: undefined }, withChangeRequest(request));
         } else if (body.action === 'reset' && edit.preview && body.reviewOnly !== true) {
           storeScreenEdit(frameId, work, { ...edit, preview: undefined });
         } else reject('현재 시안에서 수행할 동작을 확인해 주세요.', 409);
@@ -2011,8 +2263,12 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
             '현재 화면에서 사용할 수 없는 CSS 변수나 새 토큰을 만들지 마세요. 적절한 토큰이 없으면 프로젝트의 값과 비율에 맞춰 필요한 값만 지정하세요.',
             '직접 편집과 AI 편집은 하나의 시안으로 이어집니다. 기존 시안에서 현재 요청이 바꾸는 스타일만 반환하세요.',
             '자동 배치는 현재 레이아웃을 보존하면서 CSS flex 또는 grid의 흐름을 활용하세요. 문구나 크기 변화에 다른 요소가 자연스럽게 반응하도록, 별도 요청 없이 요소를 절대 위치에 두지 마세요.',
-            '동작이나 표시 조건을 바꾸는 요청은 outcome을 policy로 두세요. 주변 영역으로도 대상이나 의도를 구별할 수 없으면 outcome을 clarify로 두세요.',
-            'policy와 clarify에는 빈 styles와 null text, target, childOrder를 반환하세요. 저장이나 승인이 완료됐다고 말하지 마세요.',
+            '시안 편집 단계입니다. 연결된 정책이 없어도 화면과 지원되는 상호작용을 바로 시안으로 반환하세요.',
+            '버튼을 누르면 기존 표시값이 그 자리에서 입력란으로 바뀌는 동작은 디자인 시안입니다. outcome을 design으로 두고 interaction에 kind: inline-edit, trigger(버튼 키), value(텍스트 노드가 있는 표시 요소 키), label(입력란 이름), saveOnBlur(다른 곳을 눌렀을 때도 저장할지)를 넣으세요. Enter는 현재 시안 값 저장, Escape는 편집 취소입니다. 키는 htmlContext.neighborhood에서 고르세요. 원래 화면의 버튼 동작을 해당 시안 동작이 대신합니다.',
+            'interaction은 선택 영역을 기준으로 기존 동작을 추가하거나 교체합니다. 현재 동작을 시안에서 제거할 때는 kind: remove만 보내세요. 시안 동작을 유지하거나 동작 변경이 없으면 interaction은 null입니다.',
+            '외부 저장·처리 등 지원하지 않는 동작만 요청받으면 outcome을 policy로 두고 시안에서 직접 재현할 수 있는 범위를 설명하세요. 대상이나 의도를 구별할 수 없으면 outcome을 clarify로 두세요.',
+            '시각 변경과 동작 변경이 함께 있으면 outcome을 design-and-policy로 두고, 편집 가능한 시각 변경을 실제 패치로 반환하세요. 예를 들어 문구가 있는 버튼을 아이콘으로 바꾸려면 그 버튼을 target으로 지정하고 text에 아이콘 문자를, 필요하면 styles에 스타일을 넣으세요. 지원되는 입력란 전환은 interaction으로 반환하고 나머지 동작은 시안의 제약으로 짧게 알려 주세요.',
+            'reply에서는 실제 시안에 들어간 표시와 동작을 설명하세요. 실제 제품 구현이나 정책 승인으로 표현하지 마세요. policy와 clarify에는 빈 styles와 null text, target, childOrder, interaction을 반환하세요.',
           ] : [
             '한국어로 답하세요. 선택한 영역에서 지정한 디자인 속성 한 개만 바꾸는 작업입니다.',
             '지정된 속성 변경은 outcome을 design으로 두고 spacing에 토큰을 고르세요.',
@@ -2048,36 +2304,57 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         } finally { activeDialogue = undefined; }
         const invalidProposal = 'Codex가 화면 편집 형식에 맞는 답변을 반환하지 않았습니다.';
         if (!proposal || typeof proposal !== 'object' || !('reply' in proposal) || !('outcome' in proposal) ||
-            (proposal.outcome !== 'design' && proposal.outcome !== 'policy' && proposal.outcome !== 'clarify') ||
+            (proposal.outcome !== 'design' && proposal.outcome !== 'policy' && proposal.outcome !== 'clarify' &&
+              !(htmlArea && proposal.outcome === 'design-and-policy')) ||
             typeof proposal.reply !== 'string' || !proposal.reply.trim() || proposal.reply.length > 1000) {
           reject(invalidProposal);
         }
+        const includesDesign = proposal.outcome === 'design' || proposal.outcome === 'design-and-policy';
+        const includesPolicy = proposal.outcome === 'policy' || proposal.outcome === 'design-and-policy';
         let preview = edit.preview;
         if (htmlArea) {
-          if (Object.keys(proposal).some(key => !['reply', 'outcome', 'styles', 'text', 'target', 'childOrder'].includes(key)) ||
+          if (Object.keys(proposal).some(key => !['reply', 'outcome', 'styles', 'text', 'target', 'childOrder', 'interaction'].includes(key)) ||
               !('styles' in proposal) || !('text' in proposal) ||
               !Array.isArray(proposal.styles)) reject(invalidProposal);
           const target = 'target' in proposal && proposal.target !== '0:' ? proposal.target ?? null : null;
           const childOrder = 'childOrder' in proposal ? proposal.childOrder ?? null : null;
-          if (proposal.outcome === 'design') {
+          const interaction = 'interaction' in proposal ? proposal.interaction : null;
+          if (includesDesign) {
             const previous = isHtmlAreaPatch(current) ? current : undefined;
-            if (target !== null && (!isNearbyAreaKey(target) || !Object.hasOwn(htmlContext!.neighborhood, target))) reject(invalidProposal);
-            const targetContext = htmlContext!.neighborhood[target ?? '0:'];
+            const nearby = htmlContext!.neighborhood;
+            if (target !== null && (!isNearbyAreaKey(target) || !Object.hasOwn(nearby, target))) reject(invalidProposal);
+            const targetContext = nearby[target ?? '0:'];
             if (childOrder !== null && (!isAreaChildOrder(childOrder) ||
                 targetContext?.childOrder?.length !== childOrder.length)) reject(invalidProposal);
-            const previousTarget = target === null ? previous : previous?.nearby?.[target];
-            const change = htmlAreaProposalPatch({ styles: proposal.styles, text: proposal.text, childOrder },
-              previousTarget, targetContext?.editableText ?? htmlContext!.editableText);
-            if (!change) reject(invalidProposal);
-            const changedStyles = Object.fromEntries(Object.entries(change.styles)
-              .filter(([property, value]) => value !== previousTarget?.styles[property]));
-            if (screenTokens && !usesDeclaredCssTokens(changedStyles, screenTokens)) {
-              reject('현재 화면에 정의된 디자인 토큰으로 시안을 다시 요청해 주세요.');
+            const patch = { styles: {}, ...previous };
+            const visualChange = proposal.styles.length > 0 || proposal.text !== null || childOrder !== null;
+            if (!visualChange && interaction == null) reject(invalidProposal);
+            if (visualChange) {
+              const previousTarget = target === null ? previous : previous?.nearby?.[target];
+              const change = htmlAreaProposalPatch({ styles: proposal.styles, text: proposal.text, childOrder },
+                previousTarget, targetContext?.editableText ?? htmlContext!.editableText);
+              if (!change) reject(invalidProposal);
+              const changedStyles = Object.fromEntries(Object.entries(change.styles)
+                .filter(([property, value]) => value !== previousTarget?.styles[property]));
+              if (screenTokens && !usesDeclaredCssTokens(changedStyles, screenTokens)) {
+                reject('현재 화면에 정의된 디자인 토큰으로 시안을 다시 요청해 주세요.');
+              }
+              if (target === null) Object.assign(patch, change);
+              else patch.nearby = { ...patch.nearby, [target]: change };
             }
-            const patch = target === null ? change : { styles: {}, ...previous, nearby: { ...previous?.nearby, [target]: change } };
-            if (!isHtmlAreaPatch(patch)) reject(invalidProposal);
-            preview = JSON.stringify(patch) === JSON.stringify(edit.applied) ? undefined : patch;
-          } else if (proposal.styles.length || proposal.text !== null || target !== null || childOrder !== null) reject(invalidProposal);
+            if (interaction != null) {
+              if (isInlineAreaEdit(interaction)) {
+                if (nearby[interaction.trigger]?.tag !== 'button' || !nearby[interaction.value]?.editableText) reject(invalidProposal);
+                patch.interaction = interaction;
+              } else if (typeof interaction === 'object' && 'kind' in interaction &&
+                  interaction.kind === 'remove' && Object.keys(interaction).length === 1) {
+                delete patch.interaction;
+              } else reject(invalidProposal);
+            }
+            preview = isHtmlAreaPatch(patch) && JSON.stringify(patch) !== JSON.stringify(edit.applied) ? patch : undefined;
+          } else if (proposal.styles.length || proposal.text !== null || target !== null || childOrder !== null || interaction != null) {
+            reject(invalidProposal);
+          }
         } else {
           if (Object.keys(proposal).length !== 3 || !('spacing' in proposal) ||
               (proposal.spacing !== null && !isComposerSpacing(editor, proposal.spacing)) ||
@@ -2088,30 +2365,76 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
               ? undefined : proposal.spacing;
           }
         }
-        const answer: Message = { role: 'assistant', text: proposal.reply.trim(), model: body.model, createdAt: new Date().toISOString() };
-        if (proposal.outcome === 'policy') {
+        const changed = JSON.stringify(preview) !== JSON.stringify(edit.preview);
+        let reply = proposal.reply.trim();
+        if (htmlArea && includesDesign && !changed) {
+          reply = edit.preview ? '이전 시안과 같은 변경이 제안되어 새 시안을 만들지 않았습니다.'
+            : '화면에 새로 반영할 변경이 없습니다.';
+        }
+        if (htmlArea && includesPolicy) {
+          const policyGuide = '이 요청의 일부 동작은 현재 시안에서 재현할 수 없습니다. 여기서 시안을 계속 편집할 수 있습니다.';
+          reply = includesDesign ? reply + '\n\n' + policyGuide : policyGuide;
+        }
+        const answer: Message = { role: 'assistant', text: reply, model: body.model, createdAt: new Date().toISOString(),
+          ...(htmlArea && { previewResult: changed && preview !== undefined ? 'changed' : 'unchanged' }) };
+        if (includesPolicy || (isHtmlAreaPatch(preview) && preview.interaction && changed)) {
           const area = selection ?? parseScreenSelection({ artifact: editor.artifact, label: editor.label,
             anchor: { cssPath: '#' + editor.domId, stableId: editor.domId }, section: { kind: 'section', title: editor.label },
           }, editor.artifact);
           answer.policyRequest = { id: body.dialogueId, frameId, text, area };
         }
-        storeScreenEdit(frameId, work, { ...edit, preview, history: [...edit.history, user, answer] });
+        storeScreenEdit(frameId, work, { ...edit, preview, history: [...edit.history, user, answer],
+          ...(htmlArea && selection && { resume: screenEditResume(selection, body, edit.resume) }) });
       } else if (url.pathname === '/api/dialogue') {
         const conversation = conversationFor(frameId, body.conversationId);
         const chat = conversation ?? work;
         if (body.dialogueId !== undefined && !isDialogueId(body.dialogueId)) reject('대화 요청을 확인해 주세요.');
-        const intent = body.intent;
-        if (intent !== 'propose' && intent !== 'chat') reject('정책 대화 유형을 확인해 주세요.');
+        const authoring = conversation?.policyAuthoring;
+        if (body.intent !== 'propose' && body.intent !== 'chat') reject('정책 대화 유형을 확인해 주세요.');
+        let intent: 'propose' | 'chat' = body.intent;
+        let draftAction: 'create' | 'revise' | undefined;
+        let revisionDigest: string | undefined;
+        let pendingNotice: string | undefined;
+        const staleDesign = authoring?.design && !editorFor(frameId, authoring.design.revision);
+        if (authoring) {
+          const pending = authoring.pending;
+          const explicit = intent === 'propose';
+          if (explicit) {
+            if (body.draftAction !== 'create' && body.draftAction !== 'revise') reject('초안 작성 또는 수정을 선택해 주세요.');
+            draftAction = body.draftAction;
+            revisionDigest = typeof body.draftDigest === 'string' ? body.draftDigest : undefined;
+          } else if (pending) {
+            draftAction = pending.action;
+            revisionDigest = pending.draftDigest;
+            intent = 'propose';
+          }
+          const alreadyExists = draftAction === 'create' && work.draft;
+          const revisionChanged = draftAction === 'revise' && (!work.draft || revisionDigest !== work.draft.digest ||
+            (!explicit && pending?.approvedAt !== (work.approved?.at ?? undefined)));
+          const blocked = draftAction && (staleDesign ? '시안의 기준 화면이 바뀌었습니다. 현재 시안에서 정책 작성을 다시 시작해 주세요.'
+            : alreadyExists ? '이 화면에는 이미 정책 초안이 있습니다. 기존 초안을 열어 주세요.'
+            : revisionChanged ? '수정할 정책 초안의 현재 버전을 다시 확인해 주세요.' : undefined);
+          if (blocked) {
+            if (explicit) {
+              if (!staleDesign && alreadyExists && authoring.draftDigest === work.draft?.digest) return respond(res, 200, workspaceView());
+              reject(blocked, 409);
+            }
+            // Keep the user's answer in chat and let the next explicit action use the current source.
+            intent = 'chat';
+            draftAction = revisionDigest = undefined;
+            pendingNotice = staleDesign ? blocked : '정책 버전이 바뀌었습니다. 저장된 정책을 열어 확인한 뒤 초안 수정을 시작해 주세요.';
+          }
+        }
         const propose = intent === 'propose';
         const text = typeof body.text === 'string' ? body.text.trim() : '';
         let uploads: Upload[];
         try { uploads = readUploads(body.attachments); }
         catch (error) { reject(error instanceof Error ? error.message : '첨부 파일을 확인해 주세요.'); }
-        if (text.length > 3500 || (!text && !propose && !uploads.length) || (propose && !text && !chat.history.length)) {
+        if (text.length > 3500 || (!text && !propose && !uploads.length) || (propose && !text && !chat.history.length && !authoring)) {
           reject('정책의 목적이나 수정할 내용을 입력해 주세요.');
         }
         if (!frame) reject('캔버스에서 정책을 작성할 화면을 선택해 주세요.', 409);
-        const selection = resolveSelection(body.screenSelection, frame);
+        const selection = !staleDesign ? authoring?.selection ?? resolveSelection(body.screenSelection, frame) : undefined;
         const refIds = body.references ?? conversation?.references?.filter(id => screens.has(id)) ?? [];
         if (!Array.isArray(refIds) || refIds.length > 5 || new Set(refIds).size !== refIds.length) {
           reject('작업 대상과 참고 화면을 확인해 주세요.');
@@ -2121,11 +2444,10 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
           if (!reference) reject('작업 대상과 참고 화면을 확인해 주세요.');
           return reference;
         });
-        const base = basePolicy(body.basePolicyId === undefined ? conversation?.basePolicyId : body.basePolicyId, frame, work);
-        const controller = new AbortController();
-        const webText = text || (propose ? chat.history.filter(item => item.role === 'user').at(-1)?.text ?? '' : '');
-        const webScreen = webScreenCard(webText, origin, controller.signal);
-        const documentOnly = Boolean(base) || frame.capture === true || frame.surface !== '일반 챗봇' ||
+        const baseId = draftAction === 'revise' && currentApproval(work, frameId) ? 'workspace:approved'
+          : body.basePolicyId === undefined ? conversation?.basePolicyId : body.basePolicyId;
+        const base = basePolicy(baseId, frame, work);
+        const documentOnly = Boolean(authoring) || Boolean(base) || frame.capture === true || frame.surface !== '일반 챗봇' ||
           work.draft?.manifest.interaction === documentInteraction;
         if (typeof body.model !== 'string' || body.model.length > 100) reject('Codex 모델을 선택해 주세요.');
         const user: Message = {
@@ -2135,7 +2457,24 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         if (uploads.length) user.attachments = uploads.map(({ name, kind }) => ({ name, kind }));
         if (chat.history.length >= 80) reject('이 대화가 40회에 도달했습니다. 새 대화를 시작해 주세요.');
         const history = [...chat.history, user];
-        const designCatalog = projectDialogue || propose || conversation?.workflowPolicy || !board || !project ? undefined : screenCatalog;
+        const authoringAt = new Date().toISOString();
+        const authoringNow = authoring && { ...authoring, requirements: appendRequirement(authoring.requirements, text, authoringAt,
+          authoring.pending?.question ?? previousQuestion(chat.history.at(-1))) };
+        if (pendingNotice && conversation && authoringNow && !uploads.length) {
+          const { pending: _pending, ...remaining } = authoringNow;
+          const answer: Message = { role: 'assistant', text: pendingNotice, createdAt: authoringAt };
+          const next = { ...conversation, history: [...history, answer], policyAuthoring: remaining, updatedAt: authoringAt };
+          save({ ...state, revision: state.revision + 1, conversations: { ...state.conversations, [conversation.id]: next } });
+          return respond(res, 200, workspaceView());
+        }
+        const controller = new AbortController();
+        const webText = text || (propose ? chat.history.filter(item => item.role === 'user').at(-1)?.text ?? '' : '');
+        const webScreen = webScreenCard(webText, origin, controller.signal);
+        const authoringContext = {
+          ...(authoringNow && { policyAuthoring: authoringInstructions(authoringNow, draftAction) }),
+          ...(projectDialogue && { projectStory: true }),
+        };
+        const designCatalog = projectDialogue || propose || authoring || conversation?.workflowPolicy || !board || !project ? undefined : screenCatalog;
         // Context dialogue: policy text and registered sources are read through the scoped MCP, not pre-injected.
         const currentBase = () => { try { return base && basePolicy(base.id, frame, screenWork(frame.id)); } catch { return undefined; } };
         const contextRoot = process.env.POLICY_CANVAS_IMPLEMENTATION_ROOT;
@@ -2167,9 +2506,9 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         })();
         const catalog = catalogContext(frame, refs);
         const context = scope
-          ? { references: refs.map(frameContext), catalog: catalog.map(({ excerpt: _excerpt, ...entry }) => entry), selectedArea: selection,
+          ? { ...authoringContext, references: refs.map(frameContext), catalog: catalog.map(({ excerpt: _excerpt, ...entry }) => entry), selectedArea: selection,
             basePolicy: base ? { id: base.id, title: base.title, digest: base.digest } : null }
-          : { references: refs.map(frameContext), catalog, selectedArea: selection,
+          : { ...authoringContext, references: refs.map(frameContext), catalog, selectedArea: selection,
             basePolicy: base ? { ...base, markdown: base.markdown.slice(0, 12000) } : null };
         activeDialogue = { id: body.dialogueId, frameId, controller, conversationId: conversation?.id };
         const grant = scope && contextMcp.open('/p/' + id, scope, controller.signal);
@@ -2184,7 +2523,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
           } : context, Boolean(scope), Boolean(scope?.visual)) + (catalog ? '\n\n' + screenInstructionsFor(catalog) : '');
           const file = conversation?.canvasFileId ? state.canvasFiles?.[conversation.canvasFileId] : undefined;
           const reference = file ? await canvasFileReference(canvasFileRoot, file, controller.signal) : undefined;
-          collaboration = await connector.collaborate(body.model, prompt, documentOnly, controller.signal, uploads, catalog, grant, body.effort, reference);
+          collaboration = await connector.collaborate(body.model, prompt, documentOnly, controller.signal, uploads, catalog, grant, body.effort, reference, { authoring: Boolean(authoring) });
           controller.signal.throwIfAborted();
         } catch (error) {
           if (controller.signal.aborted) return respond(res, 200, { cancelled: true });
@@ -2199,7 +2538,8 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         const staleBase = Boolean(propose && base && result?.proposal && (!scope?.baseRead() || currentBase()?.digest !== base.digest));
         const sources = staleBase ? [] : await scope?.citations(result?.evidenceIds) ?? [];
         const proposal = staleBase ? null : result?.proposal;
-        const reply = staleBase ? '선택한 기존 정책의 현재 내용을 확인하지 못해 수정안을 저장하지 않았습니다. 정책을 다시 확인한 뒤 다시 요청해 주세요.'
+        const reply = pendingNotice ? pendingNotice
+          : staleBase ? '선택한 기존 정책의 현재 내용을 확인하지 못해 수정안을 저장하지 않았습니다. 정책을 다시 확인한 뒤 다시 요청해 주세요.'
           : typeof result?.reply === 'string' ? result.reply.trim() : '';
         if ((!reply && !proposal) || reply.length > 8000) reject('정책 답변 형식을 확인해 주세요.');
         const recommendation = result?.recommendedPolicyId;
@@ -2208,7 +2548,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         const updatedAt = new Date().toISOString();
         const answer: Message = { ...(followUp ? { followUp } : {}), ...(sources.length ? { sources } : {}), role: 'assistant', text: reply || '검토할 정책 초안을 작성했습니다.', model: body.model, recommendedPolicyId, createdAt: updatedAt,
           draftReady: !staleBase && result?.readyToDraft === true && !(propose && proposal) };
-        const next: ConversationContent = { history: [...history, answer], screenProposal: chat.screenProposal, screenReceipt: chat.screenReceipt };
+        const next: ConversationContent & { policyAuthoring?: PolicyAuthoring } = { history: [...history, answer], screenProposal: chat.screenProposal, screenReceipt: chat.screenReceipt };
         if (!projectDialogue && !propose && board && project && screenCatalog && result?.screen != null) {
           try {
             const spec = normalizeScreenSpec(result.screen, screenCatalog);
@@ -2226,7 +2566,19 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         let screen = conversation ? work : { ...work, ...next };
         if (propose && proposal) {
           const draft = documentOnly ? documentDraftFrom(proposal, project, frame, base) : draftFrom(proposal, project, frame);
-          screen = withDraft(screen, draft, frameId);
+          screen = withDraft(authoring && draftAction === 'revise' && draft.digest !== screen.draft?.digest
+            ? archiveUnapprovedDraft(screen, updatedAt) : screen, draft, frameId);
+        }
+        if (authoringNow) {
+          const { pending: _pending, openQuestions: _questions, ...rest } = authoringNow;
+          const draftDigest = propose && proposal ? screen.draft?.digest : rest.draftDigest;
+          // Pending belongs to the latest response only; a saved draft or an unanswered chat clears it.
+          const pending = propose && !staleBase && !proposal && draftAction && reply
+            ? { action: draftAction, ...(revisionDigest && { draftDigest: revisionDigest }),
+              ...(work.approved?.at && { approvedAt: work.approved.at }), question: reply.slice(0, 500) }
+            : undefined;
+          const openQuestions = propose && proposal ? normalizeOpenQuestions(result?.openQuestions) : _questions;
+          next.policyAuthoring = { ...rest, ...(draftDigest && { draftDigest }), ...(pending && { pending }), ...(openQuestions && { openQuestions }) };
         }
         // Evidence file first, then the history that references it; a failed commit removes only the file it created.
         const createdShots = persistScreenshots(sources, scope);
@@ -2333,7 +2685,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     }
     const conversation = conversationFor(body.frameId, body.conversationId);
     if (!conversation) reject('이 프로젝트에서 작업 화면에 연결된 대화를 찾아 주세요.', 404);
-    const known = ['draft-policy', 'save-policy', 'prepare-screen', 'prepare-prototype', 'register-prototype', 'run-verification'];
+    const known = ['draft-story', 'draft-policy', 'save-policy', 'prepare-screen', 'prepare-prototype', 'register-prototype', 'run-verification'];
     if (!known.includes(action)) reject('요청한 대화 동작을 찾지 못했습니다.', 404);
     if (body.frameId !== projectPolicyContext.id && !screens.has(body.frameId) &&
         !(conversation.screenReceipt && screens.has(conversation.screenReceipt.id) &&
@@ -2352,15 +2704,16 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
           [conversation.id]: { ...conversation, ...update, updatedAt: new Date().toISOString() } } });
       };
       const file = conversation.canvasFileId ? state.canvasFiles?.[conversation.canvasFileId] : undefined;
-      const ask = async (kind: 'policy' | 'screen' | 'prototype', context: object, composition?: ScreenCatalog) => {
+      const ask = async (kind: 'story' | 'policy' | 'journey-policy' | 'screen' | 'prototype', context: object, composition?: ScreenCatalog) => {
         if (typeof body.model !== 'string' || body.model.length > 100) reject('Codex 모델을 선택해 주세요.');
         const text = typeof body.text === 'string' ? body.text.trim() : '';
         if (text.length > 3500 || conversation.history.length >= 80) reject('요청 또는 대화 길이를 확인해 주세요.');
-        const actionText = { policy: file ? '연결한 파일을 바탕으로 정책 초안을 작성해 주세요.' : '합의한 내용으로 정책 초안을 작성해 주세요.',
+        const actionText = { story: '지금까지 이야기한 사용자와 목표, 가치를 스토리로 정리해 주세요.', policy: file ? '연결한 파일을 바탕으로 정책 초안을 작성해 주세요.' : '합의한 내용으로 정책 초안을 작성해 주세요.',
+          'journey-policy': '합의한 사용자 스토리로 정책 초안을 작성해 주세요.',
           screen: '정책에 맞는 화면 시안을 만들어 주세요.', prototype: '등록한 화면으로 실행 프로토타입을 만들어 주세요.' };
         const user: Message = { role: 'user', text: text || actionText[kind], createdAt: new Date().toISOString() };
         const history = [...conversation.history, user];
-        if (kind === 'policy' && !conversation.history.length && !text && !file) reject('정책의 목적을 입력해 주세요.');
+        if ((kind === 'story' || kind === 'policy' || kind === 'journey-policy') && !conversation.history.length && !text && !file) reject('정책의 목적을 입력해 주세요.');
         const controller = new AbortController();
         activeDialogue = { id: body.dialogueId, frameId: conversation.frameId, controller, conversationId: conversation.id };
         try {
@@ -2372,10 +2725,11 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
               '\n' + screenInstructionsFor(composition), true, controller.signal, [], composition, undefined, body.effort, reference)).result
             : await connector.workflow(body.model, workflowPrompt(kind, history, { ...context, referenceFile: file?.name }), kind, controller.signal, body.effort, reference) as
               Record<string, unknown> | null;
-          const reply = typeof result?.reply === 'string' ? result.reply.trim() : '';
+          const question = kind === 'story' || kind === 'journey-policy' ? policyStoryQuestion(result?.question) : '';
+          const reply = question || (typeof result?.reply === 'string' ? result.reply.trim() : '');
           if (!result || !reply || reply.length > 8000) reject('Codex 답변 형식을 확인해 주세요.');
           const answer: Message = { role: 'assistant', text: reply, model: body.model, createdAt: new Date().toISOString() };
-          return { result, history: [...history, answer] };
+          return { result, history: [...history, answer], question };
         } finally { activeDialogue = undefined; }
       };
       const checked = <T,>(make: () => T) => {
@@ -2398,10 +2752,26 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
           store(update, { screens: { ...state.screens, [screenId]: withDraft(work, draft, screenId) } });
         } else store(update);
       }
-      if (action === 'draft-policy') {
-        if ((!project && conversation.frameId !== projectPolicyContext.id) || (conversation.screenReceipt && !file)) reject('새 화면 정책은 화면을 등록하기 전에 작성해 주세요.', 409);
-        const { result, history } = await ask('policy', { ...design, previous: conversation.workflowPolicy?.source ?? null });
-        saveWorkflowPolicy(checked(() => workflowSource(result)), history);
+      const storyFirst = conversation.frameId === projectPolicyContext.id && !file;
+      if (action === 'draft-story') {
+        if (!storyFirst || conversation.screenReceipt) reject('화면 연결 전 프로젝트 정책의 대화에서 사용자 스토리를 정리해 주세요.', 409);
+        const { result, history, question } = await ask('story', { project: name, proposal: conversation.proposedStory });
+        const candidate = question ? undefined : checkedStory(result);
+        store({ history, proposedStory: candidate && {
+          ...candidate, digest: snapshotDigest([candidate, history]), historyLength: history.length,
+        } });
+      } else if (action === 'draft-policy') {
+        if ((!project && !storyFirst) || (conversation.screenReceipt && !file)) reject('새 화면 정책은 화면을 등록하기 전에 작성해 주세요.', 409);
+        const confirmed = storyFirst ? conversation.proposedStory : undefined;
+        if (storyFirst && (!confirmed || body.storyDigest !== confirmed.digest ||
+            confirmed.historyLength !== conversation.history.length || (typeof body.text === 'string' && body.text.trim()))) {
+          reject('현재 대화에서 정리한 사용자 스토리를 확인해 주세요.', 409);
+        }
+        const { result, history, question } = await ask(storyFirst ? 'journey-policy' : 'policy', {
+          ...design, previous: conversation.workflowPolicy?.source ?? null, confirmed,
+        });
+        if (question) store({ history, proposedStory: undefined });
+        else saveWorkflowPolicy(checked(() => workflowSource(result, confirmed)), history);
       } else if (action === 'save-policy') {
         saveWorkflowPolicy(checked(() => openWorkflowSource(body.source)));
       } else if (action === 'prepare-screen') {

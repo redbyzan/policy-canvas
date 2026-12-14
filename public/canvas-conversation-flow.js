@@ -66,13 +66,15 @@ export function createConversations({
       .map(([frameId, item]) => ({ ...item, id: 'screen:' + frameId, frameId,
         frameTitle: navigationState.frames.get(frameId)?.title ?? workspaceState.state.deletedScreens?.[frameId]?.title ?? frameId,
         updatedAt: item.history.at(-1)?.createdAt ?? '' }));
-    return [...Object.values(workspaceState.state.conversations ?? {}), ...legacy]
+    return [...Object.values(workspaceState.state.conversations ?? {}), ...legacy, ...areaCommands.screenEditConversations()]
       .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
   }
 
   function conversationTitle(entry) {
     const first = entry.history.find(item => item.role === 'user');
-    return (entry.workflowPolicy?.title || first?.text || first?.attachments?.[0]?.name || workspaceState.state.canvasFiles?.[entry.canvasFileId]?.name || '새 대화').replace(/\s+/g, ' ').trim().slice(0, 64) || '새 대화';
+    const title = (entry.workflowPolicy?.title || first?.text || first?.attachments?.[0]?.name ||
+      workspaceState.state.canvasFiles?.[entry.canvasFileId]?.name || '새 대화').replace(/\s+/g, ' ').trim().slice(0, 64) || '새 대화';
+    return entry.designRevision ? '시안 대화 · ' + entry.areaLabel + ' · ' + title : title;
   }
 
   function conversationProgress(entry) {
@@ -86,7 +88,7 @@ export function createConversations({
 
   function renderConversationList() {
     const entries = conversationEntries();
-    const active = currentConversation()?.id ?? 'screen:' + dialogueTarget();
+    const active = editState.screenEditing ? conversationKey() : currentConversation()?.id ?? 'screen:' + dialogueTarget();
     ui['conversation-list-empty'].hidden = entries.length > 0;
     ui['conversation-list-items'].replaceChildren(...entries.map(entry => {
       const button = document.createElement('button');
@@ -108,8 +110,8 @@ export function createConversations({
       button.append(title, detail);
       button.addEventListener('click', () => {
         activateConversation(entry.id, true);
-        ui['conversation-list'].hidePopover();
-        ui.message.focus({ preventScroll: true });
+        if (ui['conversation-list'].matches(':popover-open')) ui['conversation-list'].hidePopover();
+        if (!entry.designRevision) ui.message.focus({ preventScroll: true });
       });
       return button;
     }));
@@ -118,7 +120,7 @@ export function createConversations({
   function conversationLocation(entry, path = '/conversations') {
     const params = new URLSearchParams({ conversation: entry.id, panel: 'ai' });
     if (!isProjectPolicyConversation(entry)) params.set('screen', workspaceState.conversationResumeFrames[entry.id] ?? entry.frameId);
-    return projectUrl(path + '?' + params);
+    return projectUrl((entry.designRevision ? '/' : path) + '?' + params);
   }
 
   function isProjectPolicyConversation(entry) { return Boolean(entry && entry.frameId === workspaceState.projectPolicyContext?.id); }
@@ -158,7 +160,7 @@ export function createConversations({
       }
       link.append(heading);
       link.addEventListener('click', event => {
-        if (event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+        if (entry.designRevision || event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
         event.preventDefault();
         if (activateConversation(entry.id, true)) ui['conversation-library-detail-title'].focus({ preventScroll: true });
       });
@@ -188,6 +190,13 @@ export function createConversations({
   function activateConversation(id, remember = false) {
     const entry = conversationEntries().find(item => item.id === id);
     if (!entry) return false;
+    if (entry.designRevision) {
+      if (conversationLibrary) {
+        location.assign(conversationLocation(entry));
+        return true;
+      }
+      return areaCommands.openScreenEditConversation(entry.frameId, entry.designRevision);
+    }
     if (isProjectPolicyConversation(entry) && !conversationLibrary) {
       location.assign(conversationLocation(entry));
       return true;
@@ -334,6 +343,11 @@ export function createConversations({
     const pending = conversationState.dialoguePending?.key === conversationKey(id) && conversationState.dialoguePending.intent !== 'propose' ? conversationState.dialoguePending : undefined;
     const feedback = conversationState.dialogueFeedback.get(conversationKey(id));
     const messages = [...history];
+    const authoring = currentConversation(id)?.policyAuthoring;
+    const lastRequest = history.findLast(item => item.role === 'user')?.text ?? '';
+    const inlineDraftAction = !editState.screenEditing && authoring && !authoring.pending && !work(id).draft &&
+      !conversationState.dialoguePending && composerCommands.requestedPolicyDraft(lastRequest);
+    const latest = history.at(-1);
     if (feedback?.unrestoredText) messages.push({ role: 'user', text: feedback.unrestoredText, feedback: feedback.stopped ? '응답 중지됨' : '응답 확인 실패' });
     if (pending) messages.push({ role: 'user', text: pending.text, attachments: pending.attachments,
       createdAt: pending.createdAt, pending: true });
@@ -386,13 +400,21 @@ export function createConversations({
         }));
         body.append(heading, sources);
       }
-      if (item.role === 'assistant' && item.policyRequest) {
+      if (item.role === 'assistant' && item.policyRequest && editState.screenEditing?.editor.property !== 'html-area') {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'secondary policy-request-link';
-        button.textContent = '이 화면의 정책 열기';
+        button.textContent = '동작 정책 열기';
         button.addEventListener('click', () => policyCommands.openRequestedPolicy(item.policyRequest));
         body.append(button);
+      }
+      if (inlineDraftAction && item === latest && item.role === 'assistant') {
+        const action = document.createElement('button');
+        action.type = 'button';
+        action.className = 'secondary policy-request-link';
+        action.textContent = '정책 초안 작성';
+        action.addEventListener('click', () => void composerCommands.proposeFromAuthoring('create'));
+        body.append(action);
       }
       message.append(body);
       const actions = messageActions(item);

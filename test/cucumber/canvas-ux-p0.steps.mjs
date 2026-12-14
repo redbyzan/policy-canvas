@@ -156,7 +156,8 @@ Then('대화와 생성된 초안에 선택한 화면의 이름과 작업 대상�
   await this.page.locator('#message').fill('P0 화면 대상 확인');
   await this.page.locator('#talk-send').click();
   await this.page.locator('#talk-propose').click();
-  await this.page.locator('#open-ai-draft').waitFor();
+  await this.page.locator('#ai-draft-status').getByText('초안 저장됨 · 승인 대기', { exact: true }).waitFor();
+  await this.page.locator('#ai-draft-title').getByText('화면 대상 확인 정책', { exact: true }).waitFor();
   const { state } = await api(this.server);
   const conversation = Object.values(state.conversations).find(entry =>
     entry.history.some(message => message.text === 'P0 화면 대상 확인'));

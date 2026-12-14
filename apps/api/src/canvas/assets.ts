@@ -26,6 +26,8 @@ const staticFiles = new Map<string, [file: string, type: string, directory?: str
   ['/canvas-workspace.js', ['canvas-workspace.js', 'text/javascript', browserRoot]],
   ['/canvas-board-transport.js', ['canvas-board-transport.js', 'text/javascript', browserRoot]],
   ['/canvas-attachments.js', ['canvas-attachments.js', 'text/javascript']],
+  ['/canvas-batch-selection.js', ['canvas-batch-selection.js', 'text/javascript']],
+  ['/canvas-batch-work.js', ['canvas-batch-work.js', 'text/javascript']],
   ['/canvas-composer.js', ['canvas-composer.js', 'text/javascript']],
   ['/canvas-context.js', ['canvas-context.js', 'text/javascript']],
   ['/canvas-conversation-flow.js', ['canvas-conversation-flow.js', 'text/javascript']],

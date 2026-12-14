@@ -31,6 +31,8 @@ test('공용 브라우저 입력이 바뀌면 연결된 Cucumber 결과 버전�
   write('panel.js', 'export const panel = true;\n');
   write('transport.js', 'export const ready = false;\n');
   write('steps.mjs', '// Test support\n');
+  const sharedInputs = ['transport.js', ...Array.from({ length: 32 }, (_, index) => 'browser-module-' + index + '.js')];
+  for (const module of sharedInputs.slice(1)) write(module, 'export {};\n');
   const entry = {
     policyFile: 'policies/canvas.feature', policySha256: hash(source), scenario: 'Open panel',
     implementation: [{ path: 'panel.js', anchor: 'export const panel', lines: 1 }],
@@ -38,7 +40,7 @@ test('공용 브라우저 입력이 바뀌면 연결된 Cucumber 결과 버전�
     cucumber: { support: ['steps.mjs'], inputGroup: 'browser' },
   };
   write('policies/implementations.json', JSON.stringify({
-    version: 1, projects: { canvas: [entry] }, cucumberInputGroups: { browser: ['transport.js'] },
+    version: 1, projects: { canvas: [entry] }, cucumberInputGroups: { browser: sharedInputs },
   }));
   const tests = async () => (await policyImplementation(root, 'canvas', source, true))[0].productTests;
   const [beforeNode, beforeCucumber] = await tests();
