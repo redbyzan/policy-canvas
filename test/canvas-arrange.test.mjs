@@ -59,9 +59,13 @@ test('standalone screens keep variants and linked material together', () => {
   assert.ok(plan.files[linked].y < plan.files[unlinked].y);
 });
 
-test('Auto Arrange button packs measured boxes, persists only layout, survives reload, and keeps manual drag', async t => {
+test('Auto Arrange button packs measured boxes, persists only layout, survives reload, and keeps manual drag', { timeout: 30_000 }, async t => {
   const project = await fixture(undefined, undefined, undefined, 5);
-  t.after(() => project.close());
+  let browser;
+  t.after(async () => {
+    await browser?.close();
+    await project.close();
+  });
   const fileId = 'file-' + 'a'.repeat(32);
   const loose = 'file-' + 'b'.repeat(32);
   const state = join(project.directory, '.policy-canvas', 'state', 'onboarded-projects', project.id);
@@ -80,9 +84,11 @@ test('Auto Arrange button packs measured boxes, persists only layout, survives r
   const server = project.launch(await unusedPort());
   await waitForServer(server, server.origin);
   const before = JSON.stringify((await (await fetch(server.origin + server.project + '/api/workspace')).json()).state);
-  const browser = await chromium.launch({ channel: 'chrome' }).catch(() => chromium.launch());
-  t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const profile = join(project.directory, 'browser-profile');
+  const options = { viewport: { width: 1440, height: 900 } };
+  browser = await chromium.launchPersistentContext(profile, { ...options, channel: 'chrome' })
+    .catch(() => chromium.launchPersistentContext(profile, options));
+  const [page] = browser.pages();
   page.setDefaultTimeout(8_000);
   const url = server.origin + server.project + '/';
   await page.goto(url);
