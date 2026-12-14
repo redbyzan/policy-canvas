@@ -74,3 +74,21 @@ For board previews and policy evidence, write `policy-canvas.manifest.json` usin
   "coverage": { "standards": [{ "id": "wcag", "label": "...", "evidence": ["audit.md"] }], "unobserved": [{ "item": "결제 오류 상태", "reason": "재현 불가" }] } }
 ```
 Report the CLI's gaps, unobserved items and "증거 없음" standards to the user as-is; do not fill them in.
+
+## Declare canvas relations for Auto Arrange
+
+Use **자동 정렬** in the workspace toolbar to arrange screens and review materials by their registered relationships. Save `canvas-relations.json` beside the project's built `project.json`.
+
+```json
+{
+  "version": 1,
+  "flows": [{ "title": "회의록", "steps": ["screen-start", "screen-upload", "screen-notes"] }],
+  "variants": [{ "of": "screen-upload", "frames": ["screen-upload-error", "screen-upload-recovery"] }],
+  "materials": [{ "for": "screen-upload", "files": ["file-0123456789abcdef0123456789abcdef"] }]
+}
+```
+
+- List registered screen IDs in `flows[].steps` to place them in order from left to right. List related screen IDs under `variants` and attached file IDs under `materials`. These relationships also apply to screens outside a workflow.
+- Find screen IDs in the registered build. To get an uploaded file's ID, copy the address from **크게 보기** and use the final path segment, starting with `file-`.
+- After changing the file, reload the workspace and select **자동 정렬**. Canvas uses IDs that are present on the board. An item listed in multiple groups is placed once.
+- Screens outside workflows go to **독립 화면** with their linked material. Unlinked files go to **연결되지 않은 자료**. Canvas saves positions per project in this browser. Drag a screen title to adjust its saved position.

@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import { HttpError, json, reject, respond } from './http.js';
 import { publicRoot, serveCanvasAsset } from './canvas/assets.js';
 import { handleCanvasUpload } from './canvas/upload.js';
+import { readCanvasRelations } from './canvas/relations.js';
 import { draftAttachmentPreview, sentAttachmentPreview, storeDialogue } from './conversations/attachments.js';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -1246,8 +1247,11 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         JSON.stringify(deleted).replaceAll('<', '\\u003c') + '</script>' : '';
       const fileCatalog = '<script type="application/json" id="policy-canvas-files">' +
         JSON.stringify(Object.values(state.canvasFiles ?? {})).replaceAll('<', '\\u003c') + '</script>';
+      const relationCatalog = '<script type="application/json" id="policy-canvas-relations">' +
+        JSON.stringify(readCanvasRelations(projectRoot)).replaceAll('<', '\\u003c') + '</script>';
+      const arrange = readFileSync(resolve(publicRoot, 'canvas-arrange.js'), 'utf8');
       const styled = liveBoard.slice(0, scriptEnd) + '<style>' + css + '</style>' + createdCatalog + deletedCatalog + fileCatalog +
-        '<script>' +
+        relationCatalog + '<script>' + arrange.replace(/<\/script/gi, '<\\/script') + '</script><script>' +
         script.replace(/<\/script/gi, '<\\/script') + '</script>' + liveBoard.slice(scriptEnd);
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return res.end(styled);

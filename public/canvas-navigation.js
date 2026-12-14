@@ -210,6 +210,7 @@ export function createNavigation({ areaCommands, composerCommands, conversations
     ui['zoom-in'].addEventListener('click', () => boardAction('workspace:zoom', { increment: 1 }));
 
     ui['fit-all'].addEventListener('click', () => boardAction('workspace:all'));
+    ui['auto-arrange'].addEventListener('click', () => boardAction('workspace:auto-arrange'));
 
     ui['fit-screen'].addEventListener('click', () => boardAction('workspace:focus'));
 
