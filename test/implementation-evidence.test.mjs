@@ -1,11 +1,25 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { hash } from '../lib/policy.mjs';
-import { readFileSync } from 'node:fs';
 import { policyImplementation, policyImplementationResponse, verifyPolicyImplementation } from '../lib/policy-implementation.mjs';
+
+test('저장소의 구현 근거는 실제 소스에서 한 곳을 가리킨다', () => {
+  const root = new URL('../', import.meta.url);
+  const registry = JSON.parse(readFileSync(new URL('policies/implementations.json', root), 'utf8'));
+  for (const entries of Object.values(registry.projects)) {
+    for (const entry of entries) {
+      for (const { path, anchor, lines } of entry.implementation) {
+        const source = readFileSync(new URL(path, root), 'utf8').split(/\r?\n/);
+        const description = entry.scenario + ' · ' + path + ' · ' + anchor;
+        assert.equal(source.filter(line => line.includes(anchor)).length, 1, description);
+        assert.ok(source.findIndex(line => line.includes(anchor)) + lines <= source.length, description);
+      }
+    }
+  }
+});
 
 test('구현 검사 결과는 연결된 정책과 실제 소스 버전에만 적용한다', () => {
   const root = mkdtempSync(join(tmpdir(), 'canvas-implementation-'));
