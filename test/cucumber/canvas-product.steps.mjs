@@ -69,6 +69,8 @@ When('사용자가 파일을 캔버스에 끌어 놓는다', async function () {
 
 Then('파일을 현재 프로젝트에 저장하고 놓은 위치에 실제 내용 미리보기를 표시한다. 파일에서 새 화면 만들기 또는 새 정책 만들기를 선택하면 이 파일을 참고 자료로 연결한 화면 시안 또는 Gherkin 초안 작성 화면을 연다', async function () {
   const { state } = await api(this.server);
+  await assert.rejects(api(this.server, '/api/canvas-files', { revision: state.revision - 1, files: [] }), /canvas-files 409 /);
+  await assert.rejects(api(this.server, '/api/canvas-files', { files: [] }), /canvas-files 422 /);
   const [file] = Object.values(state.canvasFiles);
   assert.equal(file.name, this.file.name);
   assert.ok(Math.abs(file.x - this.position.x) <= 1 && Math.abs(file.y - this.position.y) <= 1);
@@ -81,7 +83,31 @@ Then('파일을 현재 프로젝트에 저장하고 놓은 위치에 실제 내�
   ]) {
     await this.page.goto(canvas);
     const board = this.page.frameLocator('#board-frame');
-    await board.getByRole('button', { name: openButton }).click();
+    const openDraft = board.getByRole('button', { name: openButton });
+    if (purpose === 'screen') {
+      // A pending canvas fit can move the card under a held pointer.
+      await board.frameLocator('iframe.inline-frame').getByRole('heading', { name: '대화 상세' }).waitFor();
+      await openDraft.click({ trial: true });
+      await openDraft.evaluate(button => {
+        button.addEventListener('pointerdown', () => { button.dataset.testPointerDown = 'true'; }, { once: true });
+      });
+      const before = await openDraft.boundingBox();
+      assert.ok(before);
+      await this.page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+      await this.page.mouse.down();
+      try {
+        assert.equal(await openDraft.getAttribute('data-test-pointer-down'), 'true');
+        await board.locator('#policy-canvas-viewport').evaluate(viewport => {
+          viewport.dispatchEvent(new WheelEvent('wheel', { deltaX: 640, cancelable: true }));
+        });
+        const moved = await openDraft.boundingBox();
+        assert.ok(moved && Math.abs(moved.x - before.x) > before.width, '카메라 이동으로 버튼이 포인터 아래에서 벗어났다');
+      } finally {
+        await this.page.mouse.up();
+      }
+    } else {
+      await openDraft.press('Enter');
+    }
     await this.page.getByText('참고 파일 · 재고.md', { exact: true }).waitFor();
     const draft = this.page.getByRole('button', { name: draftButton });
     await draft.click();

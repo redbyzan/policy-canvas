@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import { HttpError, json, reject, respond } from './http.js';
 import { developmentRequestSummary, developmentRoute, handleDevelopmentRoute, outboxEntry } from './development/routes.js';
 import { publicRoot, serveCanvasAsset } from './canvas/assets.js';
+import { handleCanvasUpload } from './canvas/upload.js';
 import { draftAttachmentPreview, sentAttachmentPreview, storeDialogue } from './conversations/attachments.js';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -15,7 +16,7 @@ import { createCodexConnector } from '../../../lib/codex.mjs';
 import { autoSectionRule, designBaselineValue, designEditRules, designPropertyLabel, isComposerSpacing, matchesDesignArea,
   pixelTokens, type DesignEditRule } from '../../../lib/composer-edit.mjs';
 import { attachmentInputs, attachmentRequestBytes, readUploads, type Upload } from '../../../lib/attachments.mjs';
-import { canvasFileReference, parseCanvasFiles, readCanvasPreview, storeCanvasFiles } from '../../../lib/canvas-files.mjs';
+import { canvasFileReference, readCanvasPreview } from '../../../lib/canvas-files.mjs';
 import { buildPrompt, contract, documentDraftFrom, documentInteraction, draftFrom, hash, normalizeFollowUp, policyTextFrom,
   type Draft, type Frame, type Message, type Policy, type Project } from '../../../lib/policy.mjs';
 import { judgeObservations, normalizeForm, openWorkflowSource, renderWorkflowForm, workflowBindings, workflowDraft, workflowPrompt,
@@ -58,7 +59,7 @@ const pmReviewSource = readFileSync(new URL('../../../pilot/pm-review.feature', 
 const bridgeBundle = process.env.POLICY_CANVAS_REVIEW_BRIDGE_BUNDLE;
 const reviewBridge = bridgeBundle ? readFileSync(bridgeBundle, 'utf8').replace(/<\/script/gi, '<\\/script') : '';
 
-interface Proposal {
+export interface Proposal {
   id: string;
   frameId: string;
   label: '검토 초안';
@@ -1298,30 +1299,10 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       }
       return await draftAttachmentPreview(res, body.attachment);
     }
-    if (url.pathname === '/api/canvas-files') {
-      if (!board || busy) reject('캔버스가 준비된 뒤 파일을 다시 놓아 주세요.', 409);
-      sameRevision(body);
-      let pending;
-      try { pending = parseCanvasFiles(body.files, body.x, body.y); }
-      catch (error) { reject(error instanceof Error ? error.message : '업로드할 파일을 확인해 주세요.'); }
-      const controller = new AbortController();
-      const abort = () => controller.abort();
-      res.once('close', abort);
-      busy = true;
-      try {
-        const files = await storeCanvasFiles(canvasFileRoot, pending, items => {
-          save({ ...state, revision: state.revision + 1,
-            canvasFiles: { ...state.canvasFiles, ...Object.fromEntries(items.map(item => [item.id,item])) } });
-        }, controller.signal);
-        return respond(res, 201, { state: workspaceView(), files });
-      } catch (error) {
-        if (!controller.signal.aborted) reject(error instanceof Error ? error.message : '파일을 캔버스에 저장하지 못했습니다.');
-        return;
-      } finally {
-        res.off('close', abort);
-        busy = false;
-      }
-    }
+    if (url.pathname === '/api/canvas-files') return await handleCanvasUpload(res, body, {
+      root: canvasFileRoot, ready: () => Boolean(board), busy: () => busy, setBusy: value => { busy = value; },
+      sameRevision, state: () => state, save, view: workspaceView,
+    });
     if (url.pathname === '/api/dialogue/cancel') {
       const conversation = isConversationTarget(body.frameId) ? conversationFor(body.frameId, body.conversationId) : undefined;
       const cancelled = isDialogueId(body.dialogueId) && activeDialogue?.id === body.dialogueId &&

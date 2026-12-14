@@ -1,5 +1,40 @@
 {
   "version": 1,
+  "cucumberInputGroups": {
+    "canvas-browser": [
+      "public/app.js",
+      "apps/api/src/canvas/assets.ts",
+      "apps/api/src/canvas/upload.ts",
+      "public/canvas-attachments.js",
+      "public/canvas-composer.js",
+      "public/canvas-context.js",
+      "public/canvas-bridge.js",
+      "public/composer-suggestion.js",
+      "lib/attachment-rules.mjs",
+      "public/canvas-conversation-flow.js",
+      "public/canvas-creation.js",
+      "public/canvas-development.js",
+      "public/canvas-file-actions.js",
+      "public/canvas-implementation-panel.js",
+      "public/canvas-navigation.js",
+      "public/canvas-policy-panel.js",
+      "public/canvas-policy-review.js",
+      "public/canvas-policy-workflow.js",
+      "public/canvas-preview.js",
+      "public/canvas-screen-editing.js",
+      "public/canvas-startup.js",
+      "public/canvas-state.js",
+      "public/canvas-workspace-view.js",
+      "apps/api/src/browser/canvas-board-transport.ts",
+      "apps/api/src/browser/canvas-routes.ts",
+      "apps/api/src/browser/canvas-workspace.ts",
+      "apps/api/src/browser/conversations.ts",
+      "apps/api/src/browser/canvas-files.ts",
+      "apps/api/src/browser/policy-reader.ts",
+      "apps/api/src/browser/product-tests.ts",
+      "apps/api/src/browser/attachment-encoding.ts"
+    ]
+  },
   "projects": {
     "policy-canvas-ai-development": [
       {
@@ -137,6 +172,7 @@
         "checks": [],
         "baseCommit": "bd0cf4c54b369befb137ed58d9f14efa6beceb80",
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-product.steps.mjs"
           ],
@@ -179,6 +215,7 @@
         ],
         "checks": [],
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-product.steps.mjs"
           ],
@@ -214,6 +251,7 @@
         ],
         "checks": [],
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-product.steps.mjs"
           ],
@@ -249,6 +287,7 @@
         ],
         "checks": [],
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-product.steps.mjs"
           ],
@@ -282,8 +321,8 @@
             "description": "파일을 연결한 새 화면 또는 정책 대화 열기"
           },
           {
-            "path": "apps/api/src/project.ts",
-            "anchor": "if (url.pathname === '/api/canvas-files')",
+            "path": "apps/api/src/canvas/upload.ts",
+            "anchor": "export async function handleCanvasUpload",
             "lines": 22,
             "description": "파일과 배치 좌표를 현재 프로젝트에 저장"
           },
@@ -302,6 +341,7 @@
         ],
         "checks": [],
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-product.steps.mjs"
           ],
@@ -335,6 +375,7 @@
         "checks": [],
         "baseCommit": "bd0cf4c54b369befb137ed58d9f14efa6beceb80",
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-product.steps.mjs"
           ],
@@ -367,6 +408,7 @@
         ],
         "checks": [],
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-ux-p0.steps.mjs"
           ],
@@ -403,6 +445,7 @@
         ],
         "checks": [],
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-ux-p0.steps.mjs"
           ],
@@ -439,6 +482,7 @@
         ],
         "checks": [],
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-ux-p0.steps.mjs"
           ],
@@ -475,6 +519,7 @@
         ],
         "checks": [],
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-ux-p0.steps.mjs"
           ],
@@ -511,6 +556,7 @@
         ],
         "checks": [],
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-ux-p0.steps.mjs"
           ],
@@ -547,6 +593,7 @@
         ],
         "checks": [],
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-ux-p0.steps.mjs"
           ],
@@ -583,6 +630,7 @@
         ],
         "checks": [],
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-ux-p0.steps.mjs"
           ],
@@ -625,6 +673,7 @@
         ],
         "checks": [],
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-ux-p0.steps.mjs"
           ],
@@ -663,16 +712,12 @@
         ],
         "checks": [],
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-ux-p1.steps.mjs"
           ],
           "inputs": [
             "test/cucumber/canvas-fixture.mjs",
-            "public/app.js",
-            "public/canvas-state.js",
-            "public/canvas-routes.js",
-            "public/canvas-workspace.js",
-            "public/canvas-board-transport.js",
             "public/index.html",
             "public/styles.css",
             "public/work.js",
@@ -705,16 +750,12 @@
         ],
         "checks": [],
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-ux-p1.steps.mjs"
           ],
           "inputs": [
             "test/cucumber/canvas-fixture.mjs",
-            "public/app.js",
-            "public/canvas-state.js",
-            "public/canvas-routes.js",
-            "public/canvas-workspace.js",
-            "public/canvas-board-transport.js",
             "public/index.html",
             "public/styles.css",
             "public/work.js",
@@ -747,16 +788,12 @@
         ],
         "checks": [],
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-ux-p1.steps.mjs"
           ],
           "inputs": [
             "test/cucumber/canvas-fixture.mjs",
-            "public/app.js",
-            "public/canvas-state.js",
-            "public/canvas-routes.js",
-            "public/canvas-workspace.js",
-            "public/canvas-board-transport.js",
             "public/index.html",
             "public/styles.css",
             "public/work.js",
@@ -789,16 +826,12 @@
         ],
         "checks": [],
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-ux-p1.steps.mjs"
           ],
           "inputs": [
             "test/cucumber/canvas-fixture.mjs",
-            "public/app.js",
-            "public/canvas-state.js",
-            "public/canvas-routes.js",
-            "public/canvas-workspace.js",
-            "public/canvas-board-transport.js",
             "public/index.html",
             "public/styles.css",
             "public/work.js",
@@ -831,16 +864,12 @@
         ],
         "checks": [],
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-ux-p1.steps.mjs"
           ],
           "inputs": [
             "test/cucumber/canvas-fixture.mjs",
-            "public/app.js",
-            "public/canvas-state.js",
-            "public/canvas-routes.js",
-            "public/canvas-workspace.js",
-            "public/canvas-board-transport.js",
             "public/index.html",
             "public/styles.css",
             "public/work.js",
@@ -873,16 +902,12 @@
         ],
         "checks": [],
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-ux-p1.steps.mjs"
           ],
           "inputs": [
             "test/cucumber/canvas-fixture.mjs",
-            "public/app.js",
-            "public/canvas-state.js",
-            "public/canvas-routes.js",
-            "public/canvas-workspace.js",
-            "public/canvas-board-transport.js",
             "public/index.html",
             "public/styles.css",
             "public/work.js",
@@ -915,16 +940,12 @@
         ],
         "checks": [],
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-ux-p1.steps.mjs"
           ],
           "inputs": [
             "test/cucumber/canvas-fixture.mjs",
-            "public/app.js",
-            "public/canvas-state.js",
-            "public/canvas-routes.js",
-            "public/canvas-workspace.js",
-            "public/canvas-board-transport.js",
             "public/index.html",
             "public/styles.css",
             "public/work.js",
@@ -957,16 +978,12 @@
         ],
         "checks": [],
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-ux-p1.steps.mjs"
           ],
           "inputs": [
             "test/cucumber/canvas-fixture.mjs",
-            "public/app.js",
-            "public/canvas-state.js",
-            "public/canvas-routes.js",
-            "public/canvas-workspace.js",
-            "public/canvas-board-transport.js",
             "public/index.html",
             "public/styles.css",
             "public/work.js",
@@ -999,16 +1016,12 @@
         ],
         "checks": [],
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-ux-p1.steps.mjs"
           ],
           "inputs": [
             "test/cucumber/canvas-fixture.mjs",
-            "public/app.js",
-            "public/canvas-state.js",
-            "public/canvas-routes.js",
-            "public/canvas-workspace.js",
-            "public/canvas-board-transport.js",
             "public/index.html",
             "public/styles.css",
             "public/work.js",
@@ -1047,16 +1060,12 @@
         ],
         "checks": [],
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-ux-p1.steps.mjs"
           ],
           "inputs": [
             "test/cucumber/canvas-fixture.mjs",
-            "public/app.js",
-            "public/canvas-state.js",
-            "public/canvas-routes.js",
-            "public/canvas-workspace.js",
-            "public/canvas-board-transport.js",
             "public/index.html",
             "public/styles.css",
             "public/work.js",
@@ -1089,16 +1098,12 @@
         ],
         "checks": [],
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-ux-p1.steps.mjs"
           ],
           "inputs": [
             "test/cucumber/canvas-fixture.mjs",
-            "public/app.js",
-            "public/canvas-state.js",
-            "public/canvas-routes.js",
-            "public/canvas-workspace.js",
-            "public/canvas-board-transport.js",
             "public/index.html",
             "public/styles.css",
             "public/work.js",
@@ -1131,16 +1136,12 @@
         ],
         "checks": [],
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-ux-p1.steps.mjs"
           ],
           "inputs": [
             "test/cucumber/canvas-fixture.mjs",
-            "public/app.js",
-            "public/canvas-state.js",
-            "public/canvas-routes.js",
-            "public/canvas-workspace.js",
-            "public/canvas-board-transport.js",
             "public/index.html",
             "public/styles.css",
             "public/work.js",
@@ -1175,15 +1176,11 @@
         ],
         "checks": [],
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-ux-p2.steps.mjs"
           ],
           "inputs": [
-            "public/app.js",
-            "public/canvas-state.js",
-            "public/canvas-routes.js",
-            "public/canvas-workspace.js",
-            "public/canvas-board-transport.js",
             "public/index.html",
             "public/styles.css",
             "public/canvas-bridge.js",
@@ -1217,15 +1214,11 @@
         ],
         "checks": [],
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-ux-p2.steps.mjs"
           ],
           "inputs": [
-            "public/app.js",
-            "public/canvas-state.js",
-            "public/canvas-routes.js",
-            "public/canvas-workspace.js",
-            "public/canvas-board-transport.js",
             "public/index.html",
             "public/styles.css",
             "public/canvas-bridge.js",
@@ -1265,15 +1258,11 @@
         ],
         "checks": [],
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-ux-p2.steps.mjs"
           ],
           "inputs": [
-            "public/app.js",
-            "public/canvas-state.js",
-            "public/canvas-routes.js",
-            "public/canvas-workspace.js",
-            "public/canvas-board-transport.js",
             "public/index.html",
             "public/styles.css",
             "public/canvas-bridge.js",
@@ -1307,15 +1296,11 @@
         ],
         "checks": [],
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-ux-p2.steps.mjs"
           ],
           "inputs": [
-            "public/app.js",
-            "public/canvas-state.js",
-            "public/canvas-routes.js",
-            "public/canvas-workspace.js",
-            "public/canvas-board-transport.js",
             "public/index.html",
             "public/styles.css",
             "public/canvas-bridge.js",
@@ -1355,15 +1340,11 @@
         ],
         "checks": [],
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-ux-p2.steps.mjs"
           ],
           "inputs": [
-            "public/app.js",
-            "public/canvas-state.js",
-            "public/canvas-routes.js",
-            "public/canvas-workspace.js",
-            "public/canvas-board-transport.js",
             "public/index.html",
             "public/styles.css",
             "public/canvas-bridge.js",
@@ -1403,15 +1384,11 @@
         ],
         "checks": [],
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-ux-p2.steps.mjs"
           ],
           "inputs": [
-            "public/app.js",
-            "public/canvas-state.js",
-            "public/canvas-routes.js",
-            "public/canvas-workspace.js",
-            "public/canvas-board-transport.js",
             "public/index.html",
             "public/styles.css",
             "public/canvas-bridge.js",
@@ -1451,15 +1428,11 @@
         ],
         "checks": [],
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-ux-p2.steps.mjs"
           ],
           "inputs": [
-            "public/app.js",
-            "public/canvas-state.js",
-            "public/canvas-routes.js",
-            "public/canvas-workspace.js",
-            "public/canvas-board-transport.js",
             "public/index.html",
             "public/styles.css",
             "public/canvas-bridge.js",
@@ -1499,15 +1472,11 @@
         ],
         "checks": [],
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-ux-p2.steps.mjs"
           ],
           "inputs": [
-            "public/app.js",
-            "public/canvas-state.js",
-            "public/canvas-routes.js",
-            "public/canvas-workspace.js",
-            "public/canvas-board-transport.js",
             "public/index.html",
             "public/styles.css",
             "public/canvas-bridge.js",
@@ -1547,15 +1516,11 @@
         ],
         "checks": [],
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-ux-p2.steps.mjs"
           ],
           "inputs": [
-            "public/app.js",
-            "public/canvas-state.js",
-            "public/canvas-routes.js",
-            "public/canvas-workspace.js",
-            "public/canvas-board-transport.js",
             "public/index.html",
             "public/styles.css",
             "public/canvas-bridge.js",
@@ -1595,15 +1560,11 @@
         ],
         "checks": [],
         "cucumber": {
+          "inputGroup": "canvas-browser",
           "support": [
             "test/cucumber/canvas-ux-p2.steps.mjs"
           ],
           "inputs": [
-            "public/app.js",
-            "public/canvas-state.js",
-            "public/canvas-routes.js",
-            "public/canvas-workspace.js",
-            "public/canvas-board-transport.js",
             "public/index.html",
             "public/styles.css",
             "public/canvas-bridge.js",

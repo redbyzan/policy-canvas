@@ -90,7 +90,7 @@ CI는 비교 기준 브랜치를 가져온 뒤 `npm exec -- policy-canvas check 
 
 제품 저장소에서 `npm exec -- policy-canvas verify-implementation --project <프로젝트-ID>`를 실행하면 연결한 Node.js 테스트를 실행하고 결과를 기록합니다. 제품 테스트 상세는 Node.js와 Cucumber의 현재 판정 및 실행 오류를 각각 표시합니다. 정책이나 파일이 바뀌면 연결을 확인할 수 있는 이전 판정은 버전과 시각을 포함해 이력에 표시됩니다.
 
-개발 시작 전의 전체 커밋 SHA를 구현 연결의 `baseCommit`에 기록하면 **구현 코드**에서 연결 파일의 추가·변경분을 볼 수 있습니다. Cucumber 테스트는 정확한 정책 `.feature`와 시나리오에 `cucumber.support`로 단계 정의 파일을, `cucumber.inputs`로 함께 버전을 확인할 테스트 의존 파일을 연결합니다. `npm exec -- policy-canvas dev --cucumber local`로 시작하면 캔버스에서 등록된 Cucumber 시나리오를 실행할 수 있습니다. 포트가 겹치면 `--port <포트>`를 지정합니다.
+개발 시작 전의 전체 커밋 SHA를 구현 연결의 `baseCommit`에 기록하면 **구현 코드**에서 연결 파일의 추가·변경분을 볼 수 있습니다. Cucumber 테스트는 정확한 정책 `.feature`와 시나리오에 `cucumber.support`로 단계 정의 파일을, `cucumber.inputs`로 함께 버전을 확인할 테스트 의존 파일을 연결합니다. 여러 시나리오에서 같은 파일을 확인할 때는 등록부의 `cucumberInputGroups`에 경로 목록을 정의하고 각 시나리오의 `cucumber.inputGroup`에서 그 이름을 지정합니다. `npm exec -- policy-canvas dev --cucumber local`로 시작하면 캔버스에서 등록된 Cucumber 시나리오를 실행할 수 있습니다. 포트가 겹치면 `--port <포트>`를 지정합니다.
 
 새로 등록한 화면은 개발 완료 대기에서 시작합니다. 개발자가 실제 제품 코드와 Cucumber 단계를 연결한 뒤 `npm exec -- policy-canvas complete-implementation --project <ID> --policy <정책파일>`을 실행하면 해당 버전의 테스트가 열립니다. 연결된 정책·코드·테스트가 바뀌면 현재 버전의 개발 완료와 검증 결과를 다시 기록해야 합니다.
 
