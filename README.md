@@ -4,14 +4,16 @@
 
 정책 대화, 승인한 Gherkin 원문, 실행 가능한 제품 프레임을 연결하는 독립 웹 제품입니다. 첫 시범은 이 Mac에서 실행하는 단일 PM 작업 공간과 일반 챗봇의 질문·응답 시나리오를 제공합니다.
 
+처음 사용한다면 작업 유형에 맞는 절차를 스크린샷과 함께 따라 하세요. [사용자 매뉴얼](https://policy-canvas.reord.kr/manual/)
+
 ## 프로젝트에 설치
 
-개발자가 제품 저장소에 한 번 연결합니다. PM은 브라우저에서 화면을 선택해 정책을 작성하고, 화면·Gherkin 원문을 검토한 뒤 개발 요청 파일을 내려받습니다.
+개발자가 제품 저장소에 한 번 연결합니다. PM은 브라우저에서 화면과 Gherkin 원문을 검토하고, 승인한 정책으로 개발 요청을 전달합니다.
 
 Node.js 22.13 이상을 사용합니다. 기존 프로젝트를 처음 가져올 때는 프로젝트 루트에서 패키지와 통합 스킬을 설치합니다.
 
 ```sh
-npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.17.0
+npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.18.0
 ```
 
 1. Codex에서 `$policy-canvas`, Claude Code에서 `/policy-canvas`를 실행합니다. 에이전트에게 현재 프로젝트의 화면, 디자인 시스템, 토큰, 컴포넌트와 기존 Gherkin 정책을 조사해 `policy-canvas.manifest.json`을 작성하도록 요청합니다.
@@ -22,7 +24,7 @@ npm exec -- policy-canvas onboard --manifest policy-canvas.manifest.json
 npm exec -- policy-canvas dev
 ```
 
-3. PM은 실행 기기의 브라우저에서 CLI가 표시한 주소를 엽니다. 화면을 선택하고 **정책**에서 기존 원문을 열거나 초안을 작성합니다. Gherkin 원문을 검토하고 **이 버전 승인**을 누릅니다. 실행 가능한 프로토타입이 연결되어 있으면 해당 시나리오를 검수합니다. **개발 요청 내려받기**로 승인본과 연결된 화면 정보를 개발자에게 전달합니다.
+3. PM은 실행 기기의 브라우저에서 CLI가 표시한 주소를 엽니다. 화면을 선택하고 **정책**에서 기존 원문을 열거나 초안을 작성합니다. Gherkin 원문을 검토하고 **이 버전 승인**을 누릅니다. 실행 가능한 프로토타입이 연결되어 있으면 해당 시나리오를 검수합니다. **개발 요청**에서 승인본과 연결된 화면 정보를 확인하고 **수신함에 보내기**를 누릅니다.
 4. 개발자는 승인한 Gherkin을 프로젝트에 반영하고 시나리오를 기존 테스트에 연결합니다. PR의 CI에서 `npm exec -- policy-canvas check --base origin/main`을 실행합니다.
 
 이미 가져온 화면 빌드가 있다면 `npm exec -- policy-canvas init --project-build .policy-canvas/build --port 18479`에서 빌드 경로를 지정하고 `dev`를 실행합니다. 로컬 대화와 승인 작업 상태는 `.policy-canvas/state/`에 저장합니다.
@@ -123,7 +125,7 @@ CI는 비교 기준 브랜치를 가져온 뒤 `npm exec -- policy-canvas check 
 Policy Canvas lets a product team review screens, approve Gherkin policies and hand them off for implementation. Use Node.js 22.13 or later and run these commands from your product repository:
 
 ```sh
-npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.17.0
+npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.18.0
 ```
 
 In a terminal, use `npm install --foreground-scripts` and answer `y` to install the shared project skill and register the Policy Canvas MCP server in `.codex/config.toml`. Use `POLICY_CANVAS_SETUP=1` to opt in to both from automation, or `POLICY_CANVAS_INSTALL_SKILL=1` to install only the skill. If you skip setup, run `npm rebuild --foreground-scripts @redbyzan/policy-canvas`. Existing Policy Canvas MCP entries and locally edited skill files are preserved.

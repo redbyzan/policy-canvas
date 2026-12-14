@@ -46,6 +46,13 @@ test('첫 캔버스 진입부터 승인, 개발 요청 추적과 제품 테스�
 
     await page.goto(origin + '/?screen=target');
     await field('frame-empty').waitFor({ state: 'hidden' });
+    const help = page.getByRole('navigation', { name: '정책 캔버스 도움말' });
+    for (const [label, slug] of [['사용자 매뉴얼', 'manual'], ['릴리스 노트', 'releases']]) {
+      const link = help.getByRole('link', { name: label, exact: true });
+      assert.equal(await link.isVisible(), true);
+      assert.equal(await link.getAttribute('href'), 'https://policy-canvas.reord.kr/' + slug + '/');
+      assert.equal(await link.getAttribute('target'), '_blank');
+    }
     if (await field('properties-toggle').isVisible()) await field('properties-toggle').click();
     await page.getByRole('button', { name: '이 화면의 정책 만들기', exact: true }).click();
     await field('write-manually').click();
