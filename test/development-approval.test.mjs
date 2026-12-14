@@ -1,9 +1,11 @@
 import { once } from 'node:events';
+import { execFile } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -105,6 +107,83 @@ test('MCP shows optional verification targets outside the brief and still reads 
     assert.equal(legacy.isError, undefined);
     assert.equal(legacy.structuredContent.verificationTargets, undefined);
     assert.doesNotMatch(legacy.content[0].text, /검증 연결/);
+  } finally {
+    await client.close();
+    http.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('batch requests keep both screens and their instructions through MCP approval and CLI retrieval', { timeout: 10000 }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'policy-canvas-batch-approval-'));
+  const state = join(root, '.policy-canvas', 'state');
+  mkdirSync(state, { recursive: true });
+  const key = 'f'.repeat(64);
+  writeFileSync(join(state, 'codex-handoff.key'), key);
+  const digest = 'a'.repeat(64);
+  const version = 'b'.repeat(64);
+  const project = { id: 'approval-test', name: 'Approval test' };
+  const requestId = 'dev-' + '2'.repeat(32);
+  const screen = { id: 'recording', title: '회의 녹음', surface: '제품 화면' };
+  const other = { id: 'recovery', title: '업로드 복구', device: '웹' };
+  const build = { commit: 'c'.repeat(40), artifact: digest };
+  const batch = {
+    scope: [{ screen, build }, { screen: other, build: { ...build, artifact: 'd'.repeat(64) } }],
+    tasks: [
+      { frameId: screen.id, instruction: '기기 저장 영수증을 표시한다' },
+      { frameId: other.id, instruction: '같은 녹음 ID로 업로드를 재시도한다', contribution: '재녹음 없이 계속한다' },
+    ],
+    story: { actor: '회의 진행자', goal: '같은 회의의 결과를 확인한다', value: '다시 녹음할 필요가 없다' },
+  };
+  const brief = { formatVersion: 1, project, screen, build, batch, title: '회의 진행 공통 정책',
+    gherkin: 'Feature: Meeting journey', digest, sourceSha256: digest,
+    approvedAt: '2026-12-14T12:00:00.000Z', repository: null, prototype: {} };
+  const entry = { id: requestId, sentAt: brief.approvedAt, digest, title: brief.title, screen, repository: null };
+  const calls = [];
+  const detailPath = '/p/' + project.id + '/api/development-requests?id=' + requestId;
+  const decisionPath = '/p/' + project.id + '/api/development-request-decision';
+  const http = createServer(async (req, res) => {
+    let status = 'approved';
+    if (req.method === 'POST' && req.url === decisionPath && req.headers.authorization === 'Bearer ' + key) {
+      let body = '';
+      for await (const part of req) body += part;
+      const fields = JSON.parse(body);
+      calls.push(fields);
+      status = fields.action === 'open' ? 'awaiting' : fields.action;
+    } else if (req.method !== 'GET' || req.url !== detailPath) {
+      return res.writeHead(404).end();
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+      .end(JSON.stringify({ request: { ...entry, status }, brief, version }));
+  });
+  const client = new Client({ name: 'batch-approval-test', version: '1.0.0' }, { capabilities: { elicitation: { form: {} } } });
+  try {
+    await once(http.listen(0, '127.0.0.1'), 'listening');
+    const origin = 'http://127.0.0.1:' + http.address().port;
+    const cli = fileURLToPath(new URL('../scripts/policy-canvas.mjs', import.meta.url));
+    let approvalMessage;
+    client.setRequestHandler(ElicitRequestSchema, ({ params }) => {
+      approvalMessage = params.message;
+      return { action: 'accept', content: { approve: true } };
+    });
+    await client.connect(new StdioClientTransport({ command: process.execPath, args: [cli, 'mcp', '--url', origin], cwd: root }));
+    const args = { projectId: project.id, requestId };
+    const approved = await client.callTool({ name: 'policy_canvas_confirm_development_request', arguments: args });
+    assert.equal(approved.structuredContent.status, 'approved');
+    assert.deepEqual(approved.structuredContent.brief.batch, batch);
+    assert.deepEqual(calls, [{ action: 'open', requestId }, { action: 'approved', requestId, version }]);
+    const read = await client.callTool({ name: 'policy_canvas_development_requests', arguments: args });
+    assert.deepEqual(read.structuredContent.brief.batch, batch);
+    for (const text of [approvalMessage, approved.content[0].text, read.content[0].text]) {
+      assert.match(text, /회의 녹음 .*기기 저장 영수증을 표시한다/);
+      assert.match(text, /업로드 복구 .*같은 녹음 ID로 업로드를 재시도한다/);
+      assert.match(text, /다시 녹음할 필요가 없다/);
+    }
+    const { stdout } = await promisify(execFile)(process.execPath,
+      [cli, 'development-requests', '--url', origin, '--project', project.id, '--request', requestId], { cwd: root });
+    const receipt = JSON.parse(stdout);
+    assert.deepEqual(receipt.brief.batch, batch);
+    assert.equal(receipt.version, version);
   } finally {
     await client.close();
     http.close();
