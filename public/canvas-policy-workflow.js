@@ -1,19 +1,9 @@
+import { prototypeObservationStatus, workflowPrototypeStatus, workflowVerification } from './canvas-conversations.js';
 import { conversationActive, formatReviewTime, notice, projectUrl, request, ui, work } from './canvas-context.js';
-import {
-  prototypeObservationStatus,
-  workflowPrototypeStatus,
-  workflowVerification,
-} from './canvas-conversations.js';
 import { activity, editState, navigationState, policyState, workspaceState } from './canvas-state.js';
 import { parseStateEvent, verificationCases, workflowStates } from './workflow-machine.mjs';
 
-export function createWorkflow({
-  composerCommands,
-  conversationsCommands,
-  policyCommands,
-  reviewCommands,
-  shellCommands,
-}) {
+export function createWorkflow({ composerCommands, conversationsCommands, policyCommands, reviewCommands, shellCommands }) {
   const workflowPanels = new Map();
   let workflowPolicyEditor;
   let prototypeDialog;
@@ -100,7 +90,7 @@ export function createWorkflow({
     ui['workflow-context'].textContent = file ? '참고 파일 · ' + file.name :
       conversationsCommands.isProjectPolicyConversation(entry) ? (screenReceipt ? '등록한 화면 · ' + screenReceipt.title : '프로젝트 정책 · 화면 연결 전') :
       '작업 기준 화면 · ' + (navigationState.frames.get(entry.frameId)?.title ?? entry.frameTitle);
-    ui['workflow-policy-status'].textContent = policyApproved ? '승인됨' : screenId && policy ? (policyCommands.declined(screenId) ? '거절됨' : '승인 대기') :
+    ui['workflow-policy-status'].textContent = policyApproved ? '승인됨' : screenId && policy ? '승인 대기' :
       policy ? '초안 작성됨' : '작성 전';
     ui['workflow-screen-status'].textContent = screenId ? '등록됨' : screenProposal ? '시안 준비됨' : '제작 전';
     ui['workflow-prototype-status'].textContent = workflowPrototypeStatus(entry);
@@ -167,7 +157,7 @@ export function createWorkflow({
       'prepare-prototype': '동작을 확인할 프로토타입을 만들고 있습니다.',
     };
     void shellCommands.perform(noticeText[action], async () => {
-      await changeWorkflow(entry, action, { model: ui.model.value, text });
+      await changeWorkflow(entry, action, { model: ui.model.value, effort: ui['model-effort'].value || undefined, text });
       if (text && conversationsCommands.currentConversation()?.id === entry.id && ui.message.value.trim() === text) {
         ui.message.value = '';
         ui.message.dispatchEvent(new Event('input', { bubbles: true }));
@@ -598,6 +588,7 @@ export function createWorkflow({
     workflowConversationLink,
     workflowDraftLink,
     workflowForScreen,
-    collapseWorkflow: id => workflowPanels.set(id, false),
+    workflowPanels,
+    workflowPrototypeStatus,
   };
 }

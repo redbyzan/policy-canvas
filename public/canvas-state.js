@@ -26,6 +26,7 @@ export const navigationState = {
   selected: undefined,
   target: undefined,
   tab: 'screen',
+  libraryLoaded: false,
 };
 
 export const conversationState = {
@@ -72,4 +73,9 @@ export const previewState = {
 
 export const activity = {
   busy: false,
+};
+
+export const bridgeState = {
+  pendingBridgeReview: undefined,
+  bridgeImportSequence: 0,
 };

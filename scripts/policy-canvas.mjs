@@ -6,6 +6,8 @@ import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { OnboardError, buildOnboarding, isOwnedBuild, writeOnboarding } from '../lib/onboard.mjs';
 import { installSkills } from '../lib/skills-install.mjs';
+import { approveCommand, localOrigin, readCliProof, resolveTarget, reviewCommand, statusCommand, terminalText } from '../lib/policy-review-client.mjs';
+import { developmentClient, developmentRequestId } from '../lib/development-request-client.mjs';
 import { completePolicyImplementation, verifyPolicyImplementation } from '../lib/policy-implementation.mjs';
 import { AstBuilder, GherkinClassicTokenMatcher, Parser } from '@cucumber/gherkin';
 import { IdGenerator } from '@cucumber/messages';
@@ -14,6 +16,7 @@ const packageRoot = fileURLToPath(new URL('..', import.meta.url));
 const configDirectory = '.policy-canvas';
 const configPath = resolve(configDirectory, 'config.json');
 const codexDevelopmentKeyFile = configDirectory + '/state/codex-handoff.key';
+const cliApprovalProofFile = configDirectory + '/state/cli-approval.key';
 const DEFAULT_DEV_PORT = 18479;
 const FEATURE_ENV = 'POLICY_CANVAS_FEATURE';
 const SCENARIO_ENV = 'POLICY_CANVAS_SCENARIO';
@@ -163,6 +166,7 @@ function commandDev(options = {}) {
   if (!existsSync(sources)) writeFileSync(sources, '{}\n');
   // Project-local isolation: drop inherited POLICY_CANVAS_* settings, then set our own.
   const env = { ...process.env };
+  const reviewBridgeBundle = env.POLICY_CANVAS_REVIEW_BRIDGE_BUNDLE;
   for (const key of Object.keys(env)) if (key.startsWith('POLICY_CANVAS_')) delete env[key];
   Object.assign(env, {
     POLICY_CANVAS_LOCAL_HANDOFF: '1',
@@ -173,30 +177,71 @@ function commandDev(options = {}) {
     POLICY_CANVAS_IMPLEMENTATION_ROOT: process.cwd(),
     ...(options.cucumber === 'local' && { POLICY_CANVAS_CUCUMBER: '1' }),
     POLICY_CANVAS_SOURCES: sources,
+    ...(reviewBridgeBundle && { POLICY_CANVAS_REVIEW_BRIDGE_BUNDLE: resolve(reviewBridgeBundle) }),
     ...(operationRegistry && { POLICY_CANVAS_OPERATION_REGISTRY: operationRegistry }),
   });
-  if (options['codex-thread']) {
-    const target = options['codex-thread'] === 'current' ? process.env.CODEX_THREAD_ID : options['codex-thread'];
+  if (process.getuid) {
+    try { env.POLICY_CANVAS_CLI_PROOF = provisionCliApprovalProof(); }
+    catch { process.stderr.write('policy-canvas: 로컬 CLI 승인 권한 파일을 준비하지 못했습니다. 캔버스에서 승인하거나 파일의 소유권과 권한을 확인해 주세요.\n'); }
+  }
+  const keyFile = safeRepoRelative(codexDevelopmentKeyFile, '개발 승인 키');
+  try { writeFileSync(keyFile, randomBytes(32).toString('hex'), { mode: 0o600, flag: 'wx' }); }
+  catch (error) { if (error.code !== 'EEXIST') throw error; }
+  const key = readFileSync(keyFile, 'utf8');
+  if (!/^[a-f0-9]{64}$/.test(key)) fail('로컬 개발 승인 키를 확인해 주세요.');
+  env.POLICY_CANVAS_CODEX_DEVELOPMENT_KEY = key;
+  const thread = options['codex-thread'] ?? config.codexThread;
+  if (thread !== undefined && thread !== 'off') {
+    const target = thread === 'current' ? process.env.CODEX_THREAD_ID : thread;
     const remote = options['codex-remote'];
     if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(target ?? '')) {
       fail('--codex-thread에 Codex 세션 ID를 지정해 주세요. Codex 앱 세션에서 current를 사용할 수 있습니다.');
     }
     if (remote && !/^ws:\/\/127\.0\.0\.1:\d{1,5}$/.test(remote)) fail('--codex-remote에는 로컬 App Server의 WebSocket 주소를 지정해 주세요.');
-    const keyFile = safeRepoRelative(codexDevelopmentKeyFile, '개발 승인 키');
-    try { writeFileSync(keyFile, randomBytes(32).toString('hex'), { mode: 0o600, flag: 'wx' }); }
-    catch (error) { if (error.code !== 'EEXIST') throw error; }
-    const key = readFileSync(keyFile, 'utf8');
-    if (!/^[a-f0-9]{64}$/.test(key)) fail('로컬 개발 승인 키를 확인해 주세요.');
     env.POLICY_CANVAS_CODEX_THREAD = target;
-    env.POLICY_CANVAS_CODEX_DEVELOPMENT_KEY = key;
     if (remote) env.POLICY_CANVAS_CODEX_REMOTE = remote;
-    process.stdout.write('Codex 개발 요청 알림을 이 세션에 연결했습니다.\n');
   }
   const child = spawn(process.execPath, [resolve(packageRoot, 'server.mjs')], { stdio: 'inherit', env });
   const stop = () => child.kill('SIGTERM');
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
   child.on('exit', (code, signal) => process.exit(signal ? 0 : (code ?? 1)));
+}
+
+// Local single-operator authority for terminal approvals: a random secret only this OS account can read.
+function provisionCliApprovalProof() {
+  const file = resolve(safeRepoRelative(cliApprovalProofFile, 'CLI 승인 권한'));
+  try { writeFileSync(file, randomBytes(32).toString('hex') + '\n', { mode: 0o600, flag: 'wx' }); }
+  catch (error) { if (error.code !== 'EEXIST') throw error; }
+  readCliProof(file);
+  return file;
+}
+
+const approvalOptions = {
+  review: ['project', 'screen', 'url'],
+  'review-status': ['project', 'screen', 'url', 'digest'],
+  approve: ['project', 'screen', 'url', 'digest', 'revision'],
+};
+
+async function commandReview(command, options) {
+  for (const key of Object.keys(options)) if (!approvalOptions[command].includes(key)) fail('--' + key + '는 ' + command + ' 명령에서 사용할 수 없습니다.');
+  try {
+    const origin = localOrigin(options.url ?? 'http://127.0.0.1:' + parsePort(existsSync(configPath) ? readConfig().port : undefined, 18473));
+    const { projectId, screenId } = await resolveTarget(origin, options);
+    const write = text => process.stdout.write(text);
+    if (command === 'review') return await reviewCommand({ origin, projectId, screenId, write });
+    if (!/^[a-f0-9]{64}$/.test(options.digest ?? '')) fail('--digest에 검토한 64자리 지문을 지정해 주세요.');
+    if (command === 'review-status') return await statusCommand({ origin, projectId, screenId, digest: options.digest, write });
+    const revision = Number(options.revision);
+    if (!/^(0|[1-9]\d*)$/.test(options.revision ?? '') || !Number.isSafeInteger(revision)) {
+      fail('--revision에 `review`가 표시한 리비전을 지정해 주세요.');
+    }
+    if (!process.getuid) fail('터미널 승인은 로컬 계정의 파일 소유권을 확인할 수 있는 환경에서 사용할 수 있습니다. 캔버스에서 승인해 주세요.');
+    const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
+    const proof = readCliProof(resolve(safeRepoRelative(cliApprovalProofFile, 'CLI 승인 권한')));
+    return await approveCommand({ origin, projectId, screenId, digest: options.digest, revision,
+      proof, input: process.stdin, output: process.stdout, interactive });
+  } catch (error) { fail(error.message); }
 }
 
 function git(args) {
@@ -367,14 +412,42 @@ else if (command === 'verify-implementation') {
     if (!verifyPolicyImplementation(process.cwd(), options.project)) fail('연결된 구현 검사가 실패했습니다.');
   } catch (error) { fail(error.message); }
 }
+else if (['development-requests', 'attach-evidence', 'complete-request'].includes(command)) {
+  const { project, request, url, file } = options;
+  if (!/^[a-z0-9-]{1,64}$/.test(project ?? '') ||
+      ((request !== undefined || command !== 'development-requests') && !developmentRequestId.safeParse(request).success)) {
+    fail('--project <프로젝트 ID>와 필요한 경우 --request <개발 요청 ID>를 지정해 주세요.');
+  }
+  if (command === 'attach-evidence' && !file?.trim()) fail('--file <프로젝트 안의 HTML 또는 이미지 경로>를 지정해 주세요.');
+  try {
+    const client = developmentClient(url ?? 'http://127.0.0.1:' + parsePort(readConfig().port));
+    if (command === 'complete-request') {
+      const { completion } = await client.complete(project, request, resolve(cliApprovalProofFile));
+      process.stdout.write('개발 완료를 기록했습니다. ' + completion.commit + '\n');
+    } else {
+      let data;
+      if (command === 'attach-evidence') data = await client.attach(project, request, file);
+      else if (!request) data = await client.list(project);
+      else {
+        const detail = await client.read(project, request);
+        const { inboxUrl, files } = client.links(project, request, detail.request.evidence);
+        data = { ...detail, inboxUrl, request: { ...detail.request, evidence: files } };
+      }
+      process.stdout.write(terminalText(JSON.stringify(data, null, 2)).text + '\n');
+    }
+  } catch (error) { fail(error.message); }
+}
 else if (command === 'complete-implementation') {
-  if (!/^[a-z0-9-]{1,64}$/.test(options.project ?? '') || !options.policy) {
-    fail('--project <프로젝트 ID>와 --policy <정책 파일 경로>를 지정해 주세요.');
+  if (!/^[a-z0-9-]{1,64}$/.test(options.project ?? '') || !options.screen || !options.policy) {
+    fail('--project <프로젝트 ID>, --screen <화면 ID>, --policy <정책 파일 경로>를 지정해 주세요.');
   }
   try {
-    const count = completePolicyImplementation(process.cwd(), options.project, options.policy);
+    const count = completePolicyImplementation(process.cwd(), options.project, options.policy, options.screen);
     process.stdout.write('개발 완료를 기록했습니다. ' + count + '개 시나리오를 캔버스에서 테스트할 수 있습니다.\n');
   } catch (error) { fail(error.message); }
+}
+else if (command === 'review' || command === 'review-status' || command === 'approve') {
+  process.exitCode = await commandReview(command, options);
 }
 else if (command === 'mcp') {
   const explicitUrl = options.url ?? process.env.POLICY_CANVAS_MCP_URL;
@@ -383,9 +456,10 @@ else if (command === 'mcp') {
   try {
     const { runAgentReviewMcp } = await import('../lib/agent-review-mcp.mjs');
     const { version } = JSON.parse(readFileSync(resolve(packageRoot, 'package.json'), 'utf8'));
-    await runAgentReviewMcp({ origin, version, developmentKeyFile: resolve(codexDevelopmentKeyFile) });
+    await runAgentReviewMcp({ origin, version, developmentKeyFile: resolve(codexDevelopmentKeyFile),
+      cliProofFile: resolve(cliApprovalProofFile) });
   } catch (error) {
     fail(error.message);
   }
 }
-else fail('사용법: policy-canvas <init|dev|check|verify-implementation|complete-implementation|onboard|skills install|mcp|storage> [옵션]');
+else fail('사용법: policy-canvas <init|dev|check|review|approve|review-status|verify-implementation|complete-implementation|development-requests|attach-evidence|complete-request|onboard|skills install|mcp|storage> [옵션]');

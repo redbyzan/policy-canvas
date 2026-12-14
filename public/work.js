@@ -2,7 +2,7 @@
 const base = (/^\/p\/[a-z0-9-]+(?=\/|$)/.exec(location.pathname)?.[0] ?? '');
 const params = new URLSearchParams(location.search);
 const $ = id => document.getElementById(id);
-const statusLabels = { draft: '전송 전', sent: '수신함 접수', queued: '알림 전송', awaiting: '개발 승인 대기', approved: '개발 승인', declined: '개발 거절', previous: '이전 버전' };
+const statusLabels = { draft: '전송 전', sent: '수신함 접수', queued: '알림 전송', awaiting: '개발 승인 대기', approved: '개발 승인', completed: '개발 완료', declined: '개발 거절', previous: '이전 버전' };
 const kindLabels = { policy: '정책 요청', 'screen-change': '화면 변경 요청' };
 const outputLabels = { prototype: '프로토타입', screen: '화면', 'prototype-proposal': '프로토타입 제안', 'screen-proposal': '화면 제안', 'workflow-policy': '업무 흐름 정책', message: '마지막 답변' };
 const targetLabels = { screen: '화면', project: '프로젝트', file: '참고 파일', archived: '이전 기록' };
@@ -94,7 +94,7 @@ function issueLink(issue) {
 function renderRequests() {
   const host = listHost('requests');
   if (!data.requests.length && !data.github.length && !data.githubIncomplete) return renderEmpty(host, '개발 요청이 없습니다.');
-  const parts = [];
+  const parts = [el('p', {}, el('a', { href: base + '/?outbox=1', text: '전송함 고급 작업 열기 (Codex 알림 · 직접 승인 · 완료 내용)' }))];
   if (data.requests.length) parts.push(items(data.requests, entry => [
     link(entry.title, entry.link),
     el('span', { class: 'work-meta' }, badge(statusLabels[entry.status] ?? entry.status), kindLabels[entry.kind] + ' · ' + entry.screen.title),
@@ -129,6 +129,7 @@ function renderDetail() {
   row(list, '전송 채널', detail.channel === 'codex-inbox' ? 'Codex 에이전트 수신함' : '에이전트 수신함');
   row(list, '화면 기준', detail.build.commit || detail.build.artifact);
   row(list, '포함 내용', detail.change ? '화면 변경 검토 범위' : '연결 정책 ' + detail.linkedPolicies + '개 · 전달용 수동 확인 미포함');
+  if (detail.completion) row(list, '구현 커밋', detail.completion.commit);
   row(list, '전송 시각', detail.sentAt ? time(detail.sentAt) : '전송 전');
   row(list, '마지막 처리', time(detail.updatedAt));
   const parts = [list];

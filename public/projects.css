@@ -28,6 +28,7 @@
 .project-error, .setting-feedback[data-error] { color: var(--alert); overflow-wrap: anywhere; }
 #project-approvals summary { font-size: 15px; font-weight: 620; }
 #approval-history details { border-top: 1px solid var(--line); padding-top: 6px; }
+#approval-history code { overflow-wrap: anywhere; }
 #approval-history pre { margin-top: 6px; }
 @media (max-width: 510px) {
   .setting-action { flex-wrap: wrap; }

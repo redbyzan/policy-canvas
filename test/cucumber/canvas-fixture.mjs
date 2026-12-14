@@ -48,7 +48,7 @@ export async function waitForServer(server, origin) {
   throw new Error('캔버스 시작 시간 초과 ' + server.output());
 }
 
-export async function fixture(name = '검증 프로젝트', id = 'cucumber-product', configuredPort = 18479, extraFrames = 0) {
+export async function fixture(name = '검증 프로젝트', id = 'cucumber-product', configuredPort = 18479, extraFrames = 0, htmlScreen, { a2ui = false } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'canvas-cucumber-'));
   const project = join(directory, 'build');
   const local = join(directory, '.policy-canvas');
@@ -56,7 +56,7 @@ export async function fixture(name = '검증 프로젝트', id = 'cucumber-produ
   await mkdir(project);
   await mkdir(state, { recursive: true });
   const commit = 'a'.repeat(40);
-  const html = '<!doctype html><html><head><style>:root{--space-3:12px;--space-4:16px}</style></head><body><main><h1>대화 상세</h1></main></body></html>';
+  const html = htmlScreen ?? '<!doctype html><html><head><style>:root{--space-3:12px;--space-4:16px}</style></head><body><main><h1>대화 상세</h1></main></body></html>';
   const frame = { id: 'target', title: '대화 상세', surface: '제품 화면', device: '웹', notes: '대화 기록을 확인합니다.',
     commit, artifact: hash(html), html: true, gap: '등록된 HTML 화면', width: 1000, height: 650,
     sources: [{ path: 'fixture.html' }], policyIds: [] };
@@ -79,7 +79,8 @@ export async function fixture(name = '검증 프로젝트', id = 'cucumber-produ
       { id: 'fixture', label: '테마', source: '합성', version: '1', file: 'theme.css', screenCatalog: 'catalog.json', defaultFor: id },
     ] }),
     writeFile(join(state, 'theme.css'), ':root{' + Object.values(colors).map(token => token + ':#123').join(';') + '}'),
-    json(join(state, 'catalog.json'), { version: 1, layouts: ['stack'], colors, spacing: { '--space-3': 12, '--space-4': 16 },
+    json(join(state, 'catalog.json'), { version: 1, ...(a2ui && { authoringProtocol: 'a2ui-1.0' }),
+      layouts: a2ui ? ['stack', 'columns'] : ['stack'], colors, spacing: { '--space-3': 12, '--space-4': 16 },
       components: [{ id: 'properties', label: '속성 목록', kind: 'properties' }] }),
   ]);
 
@@ -98,9 +99,43 @@ if (process.argv.includes('--version')) {
     console.log(JSON.stringify({ id, result: results[method] ?? {} }));
     if (method === 'turn/start') {
       const prompt = JSON.stringify(params?.input ?? []);
+      const a2uiScreen = Boolean(params.outputSchema?.properties?.screen?.anyOf?.[0]?.properties?.surface);
+      if (a2uiScreen) require('node:fs').writeFileSync(require('node:path').join(__dirname, 'a2ui-request.json'),
+        JSON.stringify({ schema: params.outputSchema, prompt }));
       const stockFile = prompt.includes('정책 파일 근거: 재고 주문');
       let fileReply;
-      if (prompt.includes('P0 화면 대상 확인')) {
+      if (params.outputSchema?.properties?.childOrder) {
+        const text = params.input.find(item => item.type === 'text').text;
+        const { request, htmlContext } = JSON.parse(text.split('\\n').at(-1));
+        const areas = Object.entries(htmlContext.neighborhood);
+        const parent = areas.find(([, area]) => area.label === 'action-row' && area.display === 'flex');
+        const allowed = areas.find(([, area]) => area.label === '이 기기 허용' && area.bounds[2] > 0);
+        if (request === '거절을 이 기기 허용 옆으로 이동' && parent && allowed) {
+          fileReply = { reply: '두 버튼을 나란히 놓았습니다.', outcome: 'design', styles: [],
+            text: null, target: parent[0], childOrder: [0, 2, 1] };
+        } else if (request === '이 기기 허용 버튼 문구 바꿔줘' && allowed) {
+          fileReply = { reply: '기기 버튼의 문구를 바꿨습니다.', outcome: 'design', styles: [],
+            text: '기기 승인', target: allowed[0], childOrder: null };
+        } else {
+          fileReply = { reply: '주변 영역을 찾을 수 없습니다.', outcome: 'clarify', styles: [],
+            text: null, target: null, childOrder: null };
+        }
+      } else if (a2uiScreen) {
+        const bad = prompt.includes('잘못된 바인딩');
+        const fromFile = prompt.includes('파일 근거: 시안에 37건을 표시한다.');
+        const showPolicy = fromFile || prompt.includes('검토할 Gherkin도 함께 작성해 주세요.');
+        const policy = showPolicy ? { title: '신청 표시 정책', scenario: '신청 상태 보기', given: '신청이 처리됐다',
+          when: '신청 현황 화면을 연다', then: fromFile ? '접수 37건을 표시한다' : '신청 완료 상태를 표시한다' } : null;
+        fileReply = { reply: '중첩 화면 시안을 만들었습니다.', screen: { title: '신청 현황', summary: '중첩 구성의 정적 시안입니다.', policy,
+          surface: { version: '1.0', createSurface: { surfaceId: 'application', catalogId: 'urn:policy-canvas:screen:1',
+            components: [{ id: 'root', component: 'Column', children: ['details', 'pair'] },
+              { id: 'details', component: 'CanvasSection', componentId: 'properties', title: '신청 정보', text: null,
+                items: [{ label: '번호', value: '123' }], spacing: '--space-4' },
+              { id: 'pair', component: 'Row', children: ['status', 'note'] },
+              { id: 'status', component: 'Text', text: { '@path': bad ? '/values/5' : '/values/0' } },
+              { id: 'note', component: 'Text', text: '<b>그대로 표시</b>' }],
+            dataModel: { values: [fromFile ? '접수 37건' : '신청 완료'] } } } } };
+      } else if (prompt.includes('P0 화면 대상 확인')) {
         fileReply = { reply: '화면의 동작 조건을 정리했습니다.', readyToDraft: true,
           proposal: { title: '화면 대상 확인 정책', scenario: '기록이 비어 있다', given: '대화에 시각 기록이 없다',
             when: '사용자가 대화 상세를 연다', then: '시각 기록 없음 상태를 표시한다' } };
@@ -110,7 +145,7 @@ if (process.argv.includes('--version')) {
       } else if (stockFile && prompt.includes('새 화면 시안을 만드세요')) {
         fileReply = {
           reply: '파일을 바탕으로 화면을 만들었습니다.',
-          screen: { title: '재고 주문', summary: '품목과 수량을 보여 줍니다.', layout: 'stack', policy: null,
+          screen: { title: '재고 주문', summary: '품목과 수량을 보여 줍니다.\\n파일의 기준으로 주문을 검토합니다.', layout: 'stack', policy: null,
             sections: [{ componentId: 'properties', title: '품목', text: null, items: [{ label: '상품', value: '연필' }],
               spacing: prompt.includes('--pc-space-16') ? '--pc-space-16' : '--space-4' }] },
         };

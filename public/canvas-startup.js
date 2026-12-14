@@ -1,26 +1,28 @@
 import {
-  boardTransport,
-  canvasHistory,
+  board,
   conversationLibrary,
   notice,
   openDialogueOnLoad,
+  pageParams,
   pmMode,
   projectUrl,
+  request,
   reviewLinkScreen,
   ui,
   workspace,
   workspaceClient,
+  boardTransport,
+  canvasHistory,
 } from './canvas-context.js';
 import { navigationState, workspaceState } from './canvas-state.js';
-import { readWorkspaceSnapshot } from './canvas-workspace.js';
 
 export function createStartup({
   composerCommands,
   conversationsCommands,
   creationCommands,
+  deliveryCommands,
   navigationCommands,
   policyCommands,
-  previewCommands,
   reviewCommands,
   shellCommands,
 }) {
@@ -80,7 +82,7 @@ export function createStartup({
 
   function openBoard(retry = false, requestedScreen) {
     boardTransport.open({
-      retry, requestedScreen, requestedFromUrl: () => canvasHistory.requestedScreen(),
+      retry, requestedScreen, requestedFromUrl: canvasHistory.requestedScreen,
       onLoadTimeout: () => canvasLoadError('캔버스 화면이 아직 열리지 않았습니다.'),
       onBeforeLoad: () => {
         reviewLinkHandled = false;
@@ -98,11 +100,32 @@ export function createStartup({
     boardReopening = true;
     try {
       const snapshot = await workspaceClient.loadSnapshot({ conversationLibrary, pmMode });
-      Object.assign(workspaceState, readWorkspaceSnapshot(snapshot));
+      ({ state: workspaceState.state, project: workspaceState.project, requestKey: workspaceState.requestKey, frameEditor: workspaceState.frameEditor } = snapshot);
+      workspaceClient.connect(snapshot);
+      const developmentApproval = pageParams.get('developmentApproval');
+      if (/^dev-[a-f0-9]{32}$/.test(developmentApproval ?? '')) {
+        document.title = '개발 승인 요청 · 정책 캔버스';
+        await deliveryCommands.openDevelopmentApproval(developmentApproval);
+        return;
+      }
+      workspaceState.activeProjectId = snapshot.activeProject;
+      workspaceState.proposals = snapshot.proposals ?? [];
+      workspaceState.reviewPrototypes = Array.isArray(snapshot.reviewPrototypes) ? snapshot.reviewPrototypes : [];
+      workspaceState.frameEditors = snapshot.frameEditors ?? (workspaceState.frameEditor ? [workspaceState.frameEditor] : []);
+      workspaceState.areaInspectionFrame = snapshot.areaInspectionFrame;
+      workspaceState.screenAuthoring = snapshot.screenAuthoring;
+      workspaceState.projectPolicyContext = snapshot.projectPolicyContext;
       creationCommands.renderCreationControls();
       workspaceState.projectDesign = snapshot.design;
       workspaceState.handoffFrameId = snapshot.handoffEnabled ? workspaceState.project?.offlineHandoff?.frameId : undefined;
-      previewCommands.loadPmReview(snapshot.pmReview);
+      workspaceState.pmReview = snapshot.pmReview;
+      if (workspaceState.pmReview) {
+        reviewCommands.setInlinePolicy('pm-source', workspaceState.pmReview.source);
+        ui['pm-policy-version'].textContent = workspaceState.pmReview.policyRevision.slice(0, 8);
+        ui['pm-spacing-label'].textContent = workspaceState.pmReview.comparison ? workspaceState.frameEditor.spacing[workspaceState.frameEditor.baseline] + 'px → ' +
+          workspaceState.frameEditor.spacing[workspaceState.pmReview.comparison] + 'px' : '';
+        ui['pm-compare-title'].parentElement.hidden = !workspaceState.pmReview.comparison;
+      }
       if (snapshot.projects?.length) {
         const select = ui['project-select'];
         const active = snapshot.projects.find(item => item.id === snapshot.activeProject);
@@ -126,10 +149,28 @@ export function createStartup({
       ui['project-subtitle'].textContent = workspaceState.project?.inventory ?
         workspaceState.project.name + ' · 화면 ' + workspaceState.project.inventory.total + '개' : workspaceState.project?.name || '프로젝트 연결 대기';
       if (conversationLibrary) {
-        conversationsCommands.openLibrary(snapshot, requestedScreen);
+        workspaceState.conversationResumeFrames = snapshot.conversationResumeFrames ?? {};
+        navigationState.frames.clear();
+        for (const frame of snapshot.conversationFrames ?? []) navigationState.frames.set(frame.id, frame);
+        navigationState.libraryLoaded = true;
+        ui['conversation-library-project'].textContent = snapshot.projects?.find(item => item.id === snapshot.activeProject)?.name ?? workspaceState.project?.name ?? '';
+        const params = canvasHistory.search();
+        const preferredScreen = requestedScreen ?? params.get('screen');
+        if (workspace.hasAttribute('data-library-detail')) {
+          conversationsCommands.renderConversationLibraryDetail();
+          shellCommands.renderWork();
+        } else {
+          if (navigationState.frames.has(preferredScreen)) navigationState.selected = preferredScreen;
+          const id = params.get('conversation');
+          if (id && !conversationsCommands.activateConversation(id)) notice('이 프로젝트에서 해당 대화를 찾지 못했습니다.', true);
+        }
+        conversationsCommands.renderConversationLibrary();
       } else if (workspaceState.project?.canvas) openBoard(retry, requestedScreen);
       else if (snapshot.buildState === 'absent') await showMissingBuild(snapshot.activeProject);
       else canvasLoadError('연결된 화면 빌드를 열지 못했습니다. 프로젝트 설정에서 화면 빌드를 확인해 주세요.');
+      const inboxRequest = pageParams.get('inbox');
+      if (!retry && /^dev-[a-f0-9]{32}$/.test(inboxRequest ?? '')) deliveryCommands.openDevelopmentInbox(inboxRequest);
+      if (!retry && pageParams.get('outbox') === '1') ui['open-development-outbox'].click();
     } catch (error) {
       if (conversationLibrary) {
         ui['conversation-library-status'].textContent = error.message;
@@ -228,6 +269,7 @@ export function createStartup({
 
   return {
     boardMessages,
+    canvasLoadError,
     mount,
     start,
   };

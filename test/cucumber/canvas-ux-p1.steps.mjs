@@ -180,7 +180,7 @@ Given('현재 프로젝트에 결정 전인 유효한 정책 초안과 개발자
   await setup(this, { extra: 3, seed: ({ state, policy, delivery }) => {
     state.screens.target = policy('target');
     for (const num of [1, 2, 3]) state.screens['frame-' + num] = policy('frame-' + num, true, '개발 요청 ' + num);
-    state.developmentRequests['frame-1'] = delivery(requestId('1'), 'frame-1', state.screens['frame-1'], { openedAt: newer });
+    state.developmentRequests['frame-1'] = delivery(requestId('1'), 'frame-1', state.screens['frame-1'], { openedAt: newer, codexRecipient: 'fixture-thread' });
     state.developmentRequests['frame-2'] = delivery(requestId('2'), 'frame-2', state.screens['frame-2'], { queuedAt: newer });
     state.developmentRequests['frame-3'] = delivery(requestId('3'), 'frame-3', state.screens['frame-3'], { openedAt: newer, decision: { value: 'approved', at: newer } });
     state.developmentRequestHistory[requestId('a')] = delivery(requestId('a'), 'frame-1', state.screens['frame-1'], { openedAt: at });
@@ -311,6 +311,27 @@ async function setupAdditionalApproved(world) {
   await page.close();
   await work(world, query({ request: requestId('b') }));
   await section(world.page, 'request-detail').getByText('구현 결과 기록 없음', { exact: true }).waitFor();
+  const approvedPage = world.page;
+  const completion = { commit: 'e'.repeat(40), files: ['product.mjs'], at: newer, actor: 'fixture' };
+  await setup(world, { extra: 1, seed: ({ state, policy, delivery }) => {
+    state.screens.target = policy('target', true);
+    state.screens['frame-1'] = policy('frame-1', true);
+    state.developmentRequests.target = delivery(requestId('b'), 'target', state.screens.target, {
+      openedAt: at, decision: { value: 'approved', at: newer }, completion,
+    });
+    state.developmentRequests['frame-1'] = delivery(requestId('c'), 'frame-1', state.screens['frame-1'], {
+      openedAt: at, codexRecipient: null,
+    });
+  } });
+  await approvedPage.close();
+  await work(world, query({ request: requestId('b') }));
+  const detail = section(world.page, 'request-detail');
+  await detail.getByText('개발 완료', { exact: true }).waitFor();
+  await detail.getByText(completion.commit, { exact: true }).waitFor();
+  assert.equal(await detail.getByText('구현 결과 기록 없음', { exact: true }).count(), 0);
+  await work(world, query({ request: requestId('c') }));
+  await detail.getByText('전송함의 직접 승인 링크에서 결정합니다.', { exact: true }).waitFor();
+
 }
 
 Given('개발 요청이 대체됐거나 승인 버전, 저장소, 화면 변경으로 서버가 해당 요청을 이전 버전으로 판정했다', async function () {
@@ -411,7 +432,11 @@ When('사용자가 화면을 선택해 검토를 열고 닫는다', async functi
   await this.page.keyboard.press('Enter');
   await board(this.page).locator('[data-frame-id="frame-1"][data-workspace-selected]').waitFor();
   await this.page.waitForFunction(() => document.activeElement.id === 'screens-toggle');
-  this.zoom = await this.page.locator('#zoom').textContent();
+  // The selected artboard fits on the next animation frame before its zoom is reported to the host.
+  const boardZoom = board(this.page).locator('.canvas-tools output');
+  this.zoom = await boardZoom.evaluate(element => new Promise(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve(element.textContent)))));
+  await this.page.waitForFunction(value => document.querySelector('#zoom').textContent === value, this.zoom);
   await this.page.getByRole('button', { name: '화면 검토', exact: true }).focus();
   await this.page.keyboard.press('Enter');
   await this.page.locator('#screen-title').filter({ hasText: '제품 화면 1' }).waitFor();

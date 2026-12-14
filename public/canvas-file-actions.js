@@ -5,9 +5,13 @@ import { activity, workspaceState } from './canvas-state.js';
 
 export function createFiles({ conversationsCommands, shellCommands }) {
   let canvasFiles;
+  function startCanvasFileDraft(id, purpose) {
+    canvasFiles.startDraft(id, purpose);
+  }
+
   const boardMessages = {
     'board:files-dropped'(item) { canvasFiles.upload(item); },
-    'board:draft-from-file'(item) { canvasFiles.startDraft(item.id, item.purpose); },
+    'board:draft-from-file'(item) { startCanvasFileDraft(item.id, item.purpose); },
   };
 
   function mount() {

@@ -1,5 +1,4 @@
 import { boardAction, formatReviewTime, notice, projectUrl, request, ui, work } from './canvas-context.js';
-import { workflowPrototypeStatus } from './canvas-conversations.js';
 import { activity, navigationState, previewState, workspaceState } from './canvas-state.js';
 import { designBaselineValue, designPropertyLabel } from './composer-edit.mjs';
 import { reviewPrototypeUrl } from './review-prototype.mjs';
@@ -75,8 +74,8 @@ export function createPreview({
     });
     const designEditor = designChoices.find(editor => editor.designRevision === previewState.designPreviewRevision) ?? designChoices[0];
     const design = designEditor && areaCommands.screenEditWork(designEditor);
-    const designSpacing = design?.preview ?? design?.applied;
-    const hasDesign = Boolean(designSpacing);
+    const designValue = design?.preview ?? design?.applied;
+    const hasDesign = Boolean(designValue);
     const designOpen = hasDesign && previewState.activeDesign === designEditor.designRevision;
     const registered = reviewPrototypeFor(navigationState.selected);
     const workflow = workflowCommands.workflowForScreen(navigationState.selected);
@@ -101,10 +100,10 @@ export function createPreview({
     areaPicker.value = designEditor?.designRevision ?? '';
     ui['design-preview-status'].textContent = areaCommands.editPreviewState(design);
     ui['design-preview-status'].toggleAttribute('data-available', hasDesign);
-    ui['design-preview-description'].textContent = hasDesign
+    ui['design-preview-description'].textContent = !hasDesign ? '' : typeof designValue === 'string'
       ? designEditor.label + ' · ' + designPropertyLabel(designEditor.property) + ' · 기준 화면 ' +
-        designBaselineValue(designEditor) + 'px · 편집 시안 ' + designEditor.spacing[designSpacing] + 'px'
-      : '';
+        designBaselineValue(designEditor) + 'px · 편집 시안 ' + designEditor.spacing[designValue] + 'px'
+      : designEditor.label + ' · 기준 화면과 편집 시안 비교';
     ui['design-preview-description'].hidden = !hasDesign;
     ui['design-preview-actions'].hidden = !hasDesign;
     ui['view-design'].hidden = designOpen;
@@ -130,7 +129,7 @@ export function createPreview({
       : '';
     ui['overview-prototype-status'].textContent = available ? '확인 가능' : '미등록';
     ui['overview-prototype-status'].toggleAttribute('data-available', available);
-    ui['overview-prototype-summary'].textContent = hasWorkflow ? workflowPrototypeStatus(workflow) :
+    ui['overview-prototype-summary'].textContent = hasWorkflow ? workflowCommands.workflowPrototypeStatus(workflow) :
       scenarios.length ? '합성 동작 · ' + scenarios.length + '개 시나리오' :
       approvedRun ? ui['approved-prototype-status'].textContent :
       registered ? '개발자가 등록한 로컬 프로토타입' :
@@ -262,7 +261,9 @@ export function createPreview({
 
     ui['edit-design-preview'].addEventListener('click', () => {
       const editor = workspaceState.frameEditors.find(item => item.frameId === navigationState.selected && item.designRevision === ui['design-preview-area'].value);
-      if (editor) areaCommands.startScreenEdit(undefined, editor, { preselect: true });
+      if (!editor) return;
+      areaCommands.startScreenEdit(undefined, editor, 'ai', { preselect: true });
+      ui['screen-edit-controls'].open = true;
     });
 
     ui['pm-run'].addEventListener('click', () => launchPm(previewState.pmSession?.mode === 'no-reply' ? 'no-reply' : 'send'));
@@ -293,17 +294,6 @@ export function createPreview({
     });
   }
 
-  function loadPmReview(review) {
-    workspaceState.pmReview = review;
-    if (review) {
-      reviewCommands.setInlinePolicy('pm-source', review.source);
-      ui['pm-policy-version'].textContent = review.policyRevision.slice(0, 8);
-      ui['pm-spacing-label'].textContent = review.comparison ? workspaceState.frameEditor.spacing[workspaceState.frameEditor.baseline] + 'px → ' +
-        workspaceState.frameEditor.spacing[review.comparison] + 'px' : '';
-      ui['pm-compare-title'].parentElement.hidden = !review.comparison;
-    }
-  }
-
   return {
     boardMessages,
     mount,
@@ -312,6 +302,5 @@ export function createPreview({
     renderPm,
     renderPrototype,
     runExample,
-    loadPmReview,
   };
 }

@@ -107,9 +107,13 @@ for (const [name, open] of Object.entries(backends)) {
     t.after(() => { persistence.close(); rmSync(root, { recursive: true, force: true }); });
     assert.equal(persistence.store.save('workspace.json', 0, seed()), true);
     const location = { id: 'fixture', name: 'Fixture', repository: '', projectRoot: null, stateDirectory: root };
-    const project = createProjectHandler(location, () => [location], 'http://127.0.0.1:1', () => true, persistence.store, 'workspace.json', false, key);
+    const project = createProjectHandler(location, () => [location], 'http://127.0.0.1:1', () => true, persistence.store, 'workspace.json', false, key,
+      undefined, 'codex-thread');
     const notified = [];
-    await project.notifyDevelopmentRequests(async (projectId, id) => { notified.push([projectId, id]); });
+    await project.notifyDevelopmentRequests(async notice => {
+      assert.match(notice.approvalUrl, /developmentApproval=dev-d{32}/);
+      notified.push([notice.projectId, notice.requestId]);
+    });
     await project.notifyDevelopmentRequests(async () => assert.fail('already queued'));
     assert.deepEqual(notified, [['fixture', requestId]]);
     assert.equal(persistence.store.read('workspace.json').revision, 2);

@@ -1,14 +1,17 @@
 import { createBoardTransport } from './canvas-board-transport.js';
 import { createCanvasHistory, readCanvasRoute } from './canvas-routes.js';
-import { navigationState, workspaceState } from './canvas-state.js';
 import { createWorkspaceClient } from './canvas-workspace.js';
+import { navigationState, workspaceState } from './canvas-state.js';
 
 const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(element => [element.id, element]));
 const board = ui['board-frame'];
 const areaComposer = ui['canvas-selection'];
 const areaMessage = ui['canvas-message'];
 const workspace = document.querySelector('.workspace');
-const { projectPath, projectUrl, conversationLibrary, pmMode, openDialogueOnLoad, reviewLinkScreen, reviewLinkDigest } = readCanvasRoute(location);
+const {
+  projectPath, projectUrl, conversationLibrary, pmMode,
+  openDialogueOnLoad, reviewLinkScreen, reviewLinkDigest,
+} = readCanvasRoute(location);
 const canvasHistory = createCanvasHistory({ location, history });
 const pageParams = canvasHistory.search();
 const reviewTimeFormat = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium', timeStyle: 'short' });
@@ -17,10 +20,10 @@ const boardTransport = createBoardTransport({
   board, location, projectUrl,
   readStoredScreen: () => {
     if (!navigationState.lastScreenKey) return null;
-    try { return localStorage.getItem(navigationState.lastScreenKey); } catch { return null; /* open the first screen */ }
+    try { return localStorage.getItem(navigationState.lastScreenKey); }
+    catch { return null; }
   },
 });
-
 const boardAction = boardTransport.post;
 
 function notice(text, error = false, linger = false) {
@@ -32,10 +35,13 @@ function notice(text, error = false, linger = false) {
 }
 
 const workspaceClient = createWorkspaceClient({
-  projectUrl, getState: () => workspaceState.state, getRequestKey: () => workspaceState.requestKey, getSelected: () => navigationState.selected,
+  projectUrl,
+  getState: () => workspaceState.state,
+  getRequestKey: () => workspaceState.requestKey,
+  setRequestKey: key => { workspaceState.requestKey = key; },
+  getSelected: () => navigationState.selected,
 });
-
-const request = workspaceClient.request;
+const { request, refreshWorkspaceSession } = workspaceClient;
 
 function conversationActive() { return navigationState.tab === 'ai'; }
 
@@ -74,8 +80,8 @@ export {
   areaMessage,
   board,
   boardAction,
-  boardTransport,
   canvasHistory,
+  boardTransport,
   conversationActive,
   conversationLibrary,
   copyText,
@@ -88,6 +94,7 @@ export {
   policyTarget,
   projectPath,
   projectUrl,
+  refreshWorkspaceSession,
   request,
   reviewLinkDigest,
   reviewLinkScreen,

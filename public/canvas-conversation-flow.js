@@ -1,6 +1,6 @@
+import { canvasHistory } from './canvas-context.js';
 import {
   boardAction,
-  canvasHistory,
   conversationActive,
   conversationLibrary,
   copyText,
@@ -13,14 +13,6 @@ import {
   work,
   workspace,
 } from './canvas-context.js';
-import {
-  conversationLocation as buildConversationLocation,
-  conversationEntries,
-  conversationHistoryUrl,
-  conversationTitle,
-  renderConversationLibraryList,
-  renderConversationPopover,
-} from './canvas-conversations.js';
 import {
   activity,
   conversationState,
@@ -38,12 +30,13 @@ export function createConversations({
   policyCommands,
   shellCommands,
   startupCommands,
+  webCommands,
   workflowCommands,
 }) {
   let chatScrollFrame;
   const historyPositions = new Map();
   const messageTimeFormat = new Intl.DateTimeFormat('ko-KR', { hour: 'numeric', minute: '2-digit' });
-  let libraryLoaded = false;
+  const conversationTimeFormat = new Intl.DateTimeFormat('ko-KR', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
   function currentConversation(id = dialogueTarget()) {
     const conversation = workspaceState.state.conversations?.[conversationState.activeConversationId];
@@ -67,44 +60,121 @@ export function createConversations({
     return editing ? 'screen-edit:' + (editState.screenEditing?.editor.designRevision ?? id) : currentConversation(id)?.id ?? id;
   }
 
+  function conversationEntries() {
+    const legacy = Object.entries(workspaceState.state.screens)
+      .filter(([, item]) => item.history.length || item.screenProposal || item.screenReceipt)
+      .map(([frameId, item]) => ({ ...item, id: 'screen:' + frameId, frameId,
+        frameTitle: navigationState.frames.get(frameId)?.title ?? workspaceState.state.deletedScreens?.[frameId]?.title ?? frameId,
+        updatedAt: item.history.at(-1)?.createdAt ?? '' }));
+    return [...Object.values(workspaceState.state.conversations ?? {}), ...legacy]
+      .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
+  }
+
+  function conversationTitle(entry) {
+    const first = entry.history.find(item => item.role === 'user');
+    return (entry.workflowPolicy?.title || first?.text || first?.attachments?.[0]?.name || workspaceState.state.canvasFiles?.[entry.canvasFileId]?.name || '새 대화').replace(/\s+/g, ' ').trim().slice(0, 64) || '새 대화';
+  }
+
+  function conversationProgress(entry) {
+    if (entry.prototypeReceipt || entry.prototypeVerification || entry.prototypeVerifications?.length) return workflowCommands.workflowPrototypeStatus(entry);
+    if (entry.prototypeProposal) return '실행 프로토타입 등록 전';
+    if (entry.screenReceipt) return '화면 등록';
+    if (entry.screenProposal) return '화면 시안';
+    if (entry.workflowPolicy) return '정책 초안';
+    return '';
+  }
+
   function renderConversationList() {
+    const entries = conversationEntries();
     const active = currentConversation()?.id ?? 'screen:' + dialogueTarget();
-    renderConversationPopover({
-      empty: ui['conversation-list-empty'], items: ui['conversation-list-items'],
-    }, conversationEntries(workspaceState.state, navigationState.frames), {
-      active, busy: activity.busy, dateTitle: reviewTimeFormat,
-      selectConversation: id => {
-        activateConversation(id, true);
+    ui['conversation-list-empty'].hidden = entries.length > 0;
+    ui['conversation-list-items'].replaceChildren(...entries.map(entry => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.disabled = activity.busy;
+      button.dataset.conversationId = entry.id;
+      button.setAttribute('aria-current', String(entry.id === active));
+      const title = document.createElement('strong');
+      title.textContent = conversationTitle(entry);
+      const detail = document.createElement('small');
+      detail.textContent = navigationState.frames.get(entry.frameId)?.title ?? entry.frameTitle +
+        (workspaceState.state.deletedScreens?.[entry.frameId] ? ' · 삭제된 화면' : ' · 연결할 화면 없음');
+      const progress = conversationProgress(entry);
+      if (progress) detail.textContent += ' · ' + progress;
+      if (entry.updatedAt) {
+        const date = new Date(entry.updatedAt);
+        if (Number.isFinite(date.getTime())) detail.textContent += ' · ' + date.toLocaleString('ko-KR', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+      }
+      button.append(title, detail);
+      button.addEventListener('click', () => {
+        activateConversation(entry.id, true);
         ui['conversation-list'].hidePopover();
         ui.message.focus({ preventScroll: true });
-      },
-    });
+      });
+      return button;
+    }));
   }
 
   function conversationLocation(entry, path = '/conversations') {
-    return buildConversationLocation(entry, { path, projectPolicyId: workspaceState.projectPolicyContext?.id, resumeFrames: workspaceState.conversationResumeFrames, projectUrl });
+    const params = new URLSearchParams({ conversation: entry.id, panel: 'ai' });
+    if (!isProjectPolicyConversation(entry)) params.set('screen', workspaceState.conversationResumeFrames[entry.id] ?? entry.frameId);
+    return projectUrl(path + '?' + params);
   }
 
   function isProjectPolicyConversation(entry) { return Boolean(entry && entry.frameId === workspaceState.projectPolicyContext?.id); }
 
   function renderConversationLibrary() {
-    if (!conversationLibrary || !libraryLoaded) return;
-    renderConversationLibraryList({
-      items: ui['conversation-library-items'], filter: ui['conversation-library-filter'], status: ui['conversation-library-status'],
-      create: ui['conversation-library-new'], retry: ui['conversation-library-retry'],
-      emptyTitle: ui['conversation-library-empty-title'], emptyCopy: ui['conversation-library-empty-copy'],
-    }, conversationEntries(workspaceState.state, navigationState.frames), {
-      frames: navigationState.frames, busy: activity.busy, active: workspace.hasAttribute('data-library-detail') ? conversationState.activeConversationId : undefined,
-      dateTitle: reviewTimeFormat, locationFor: conversationLocation,
-      selectConversation: id => {
-        if (activateConversation(id, true)) ui['conversation-library-detail-title'].focus({ preventScroll: true });
-      },
+    if (!conversationLibrary || !navigationState.libraryLoaded) return;
+    const entries = conversationEntries();
+    const query = ui['conversation-library-filter'].value.trim().toLocaleLowerCase('ko');
+    const list = ui['conversation-library-items'];
+    const focusId = list.contains(document.activeElement) ? document.activeElement.dataset.conversationId : undefined;
+    const filtered = entries.filter(entry => !query || [conversationTitle(entry), navigationState.frames.get(entry.frameId)?.title ?? entry.frameTitle,
+      conversationProgress(entry), ...entry.history.map(message => message.text)].some(text => text?.toLocaleLowerCase('ko').includes(query)));
+    const statusText = filtered.length ? '대화 ' + filtered.length.toLocaleString('ko-KR') + '개' :
+      query ? '검색 조건에 맞는 대화가 없습니다.' : '이 프로젝트에 저장된 대화가 없습니다.';
+    if (ui['conversation-library-status'].textContent !== statusText) ui['conversation-library-status'].textContent = statusText;
+    ui['conversation-library-filter'].disabled = !entries.length;
+    ui['conversation-library-new'].disabled = activity.busy || !navigationState.frames.size;
+    ui['conversation-library-retry'].hidden = true;
+    const items = filtered.map(entry => {
+      const row = document.createElement('li');
+      const link = document.createElement('a');
+      link.href = conversationLocation(entry);
+      link.dataset.conversationId = entry.id;
+      if (entry.id === conversationState.activeConversationId && workspace.hasAttribute('data-library-detail')) link.setAttribute('aria-current', 'page');
+      const heading = document.createElement('div');
+      heading.className = 'conversation-row-heading';
+      const title = document.createElement('strong');
+      title.textContent = conversationTitle(entry);
+      heading.append(title);
+      const date = new Date(entry.updatedAt);
+      if (Number.isFinite(date.getTime())) {
+        const time = document.createElement('time');
+        time.dateTime = date.toISOString();
+        time.textContent = conversationTimeFormat.format(date);
+        time.title = reviewTimeFormat.format(date);
+        heading.append(time);
+      }
+      link.append(heading);
+      link.addEventListener('click', event => {
+        if (event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+        event.preventDefault();
+        if (activateConversation(entry.id, true)) ui['conversation-library-detail-title'].focus({ preventScroll: true });
+      });
+      row.append(link);
+      return row;
     });
+    list.replaceChildren(...items);
+    if (focusId) Array.from(list.querySelectorAll('a')).find(link => link.dataset.conversationId === focusId)?.focus({ preventScroll: true });
+    ui['conversation-library-empty-title'].textContent = entries.length ? '대화를 선택하세요' : '첫 대화를 시작하세요';
+    ui['conversation-library-empty-copy'].textContent = entries.length ? '진행 중인 정책, 화면, 프로토타입을 이어서 확인할 수 있습니다.' :
+      '작업 기준 화면을 고르면 같은 프로젝트에서 대화를 시작합니다.';
   }
 
   function renderConversationLibraryDetail() {
     if (!conversationLibrary || !workspace.hasAttribute('data-library-detail')) return;
-    const entry = conversationEntries(workspaceState.state, navigationState.frames).find(item => item.id === conversationState.activeConversationId);
+    const entry = conversationEntries().find(item => item.id === conversationState.activeConversationId);
     if (!entry) return;
     const frame = navigationState.frames.get(entry.screenReceipt?.id) ?? navigationState.frames.get(entry.frameId) ?? navigationState.frames.get(workspaceState.conversationResumeFrames[entry.id]);
     ui['conversation-library-detail-title'].textContent = conversationTitle(entry);
@@ -116,7 +186,7 @@ export function createConversations({
   }
 
   function activateConversation(id, remember = false) {
-    const entry = conversationEntries(workspaceState.state, navigationState.frames).find(item => item.id === id);
+    const entry = conversationEntries().find(item => item.id === id);
     if (!entry) return false;
     if (isProjectPolicyConversation(entry) && !conversationLibrary) {
       location.assign(conversationLocation(entry));
@@ -151,7 +221,13 @@ export function createConversations({
   function rememberConversation(id, frameId) {
     const projectScoped = frameId === workspaceState.projectPolicyContext?.id;
     try { if (navigationState.lastConversationKey && !projectScoped) localStorage.setItem(navigationState.lastConversationKey, id); } catch { /* The current conversation remains usable. */ }
-    const url = conversationHistoryUrl(canvasHistory.currentUrl().href, id, frameId, workspaceState.projectPolicyContext?.id);
+    const url = canvasHistory.currentUrl();
+    url.searchParams.set('conversation', id);
+    if (projectScoped) url.searchParams.delete('screen');
+    else url.searchParams.set('screen', frameId);
+    url.searchParams.set('panel', 'ai');
+    url.searchParams.delete('draft');
+    url.searchParams.delete('policy-request');
     if (conversationLibrary && !workspace.hasAttribute('data-library-detail')) {
       canvasHistory.push(url, { fromConversationList: true });
       return;
@@ -292,6 +368,24 @@ export function createConversations({
         content.textContent = item.text;
         body.append(content);
       }
+      if (item.role === 'assistant' && item.sources?.length) {
+        const heading = document.createElement('small');
+        heading.className = 'message-sources-heading';
+        heading.textContent = '답변 근거';
+        const sources = document.createElement('ul');
+        sources.className = 'message-sources';
+        sources.setAttribute('aria-label', '답변에 사용한 근거');
+        sources.append(...item.sources.map(source => {
+          const entry = document.createElement('li');
+          entry.textContent = source.kind === 'web' ? '웹 화면 · ' + source.label : source.label + ' · 버전 ' + source.version;
+          if (source.kind === 'web' && (source.web || source.preview) && !editState.screenEditing) {
+            entry.className = 'web-source';
+            entry.replaceChildren(...webCommands.webEvidence(source, id));
+          }
+          return entry;
+        }));
+        body.append(heading, sources);
+      }
       if (item.role === 'assistant' && item.policyRequest) {
         const button = document.createElement('button');
         button.type = 'button';
@@ -352,7 +446,7 @@ export function createConversations({
     });
 
     if (conversationLibrary) window.addEventListener('popstate', () => {
-      const id = canvasHistory.requestedConversation();
+      const id = canvasHistory.search().get('conversation');
       if (!id || !activateConversation(id)) showConversationList();
       else ui['conversation-library-detail-title'].focus({ preventScroll: true });
     });
@@ -404,25 +498,6 @@ export function createConversations({
     });
   }
 
-  function openLibrary(snapshot, requestedScreen) {
-    workspaceState.conversationResumeFrames = snapshot.conversationResumeFrames ?? {};
-    navigationState.frames.clear();
-    for (const frame of snapshot.conversationFrames ?? []) navigationState.frames.set(frame.id, frame);
-    libraryLoaded = true;
-    ui['conversation-library-project'].textContent = snapshot.projects?.find(item => item.id === snapshot.activeProject)?.name ?? workspaceState.project?.name ?? '';
-    const params = canvasHistory.search();
-    const preferredScreen = requestedScreen ?? params.get('screen');
-    if (workspace.hasAttribute('data-library-detail')) {
-      renderConversationLibraryDetail();
-      shellCommands.renderWork();
-    } else {
-      if (navigationState.frames.has(preferredScreen)) navigationState.selected = preferredScreen;
-      const id = params.get('conversation');
-      if (id && !activateConversation(id)) notice('이 프로젝트에서 해당 대화를 찾지 못했습니다.', true);
-    }
-    renderConversationLibrary();
-  }
-
   return {
     activateConversation,
     captureChatScroll,
@@ -432,8 +507,7 @@ export function createConversations({
     conversationKey,
     conversationLocation,
     currentConversation,
-    resetHistoryPosition: key => historyPositions.set(key, null),
-    hasHistoryPosition: key => historyPositions.get(key) != null,
+    historyPositions,
     isProjectPolicyConversation,
     mount,
     rememberConversation,
@@ -446,6 +520,5 @@ export function createConversations({
     restoreConversation,
     restoreHistoryPosition,
     saveHistoryPosition,
-    openLibrary,
   };
 }

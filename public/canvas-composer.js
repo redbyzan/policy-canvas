@@ -1,4 +1,3 @@
-import { encodeAttachment } from './attachment-encoding.js';
 import {
   boardAction,
   conversationActive,
@@ -30,8 +29,8 @@ import {
 export function createComposer({
   areaCommands,
   attachmentsCommands,
+  authoringCommands,
   conversationsCommands,
-  creationCommands,
   navigationCommands,
   policyCommands,
   reviewCommands,
@@ -43,7 +42,7 @@ export function createComposer({
   let composing = false;
 
   function composerSuggestion() {
-    if (!conversationActive() || activity.busy || policyState.reviewFrame || editState.screenEditing || ui.message.value || attachmentsCommands.draftAttachments(conversationsCommands.conversationKey()).length) return;
+    if (!conversationActive() || activity.busy || policyState.reviewFrame || editState.screenEditing || ui.message.value || attachmentsCommands.attachmentDrafts.get(conversationsCommands.conversationKey())?.length) return;
     const id = dialogueTarget();
     const history = conversationsCommands.chatWork(id).history;
     if (acceptedSuggestions.get(conversationsCommands.conversationKey()) !== history.length) {
@@ -100,18 +99,18 @@ export function createComposer({
     send.setAttribute('aria-label', action);
     send.title = action;
     send.disabled = pending ? pending.cancelling : activity.busy || !conversationState.ready || !frame || Boolean(editState.openingAreaRequest) || (editState.screenEditing
-      ? !editState.screenEditing.selected || !ui.message.value.trim()
-      : !ui.message.value.trim() && !attachmentsCommands.draftAttachments(conversationsCommands.conversationKey(frameId, false)).length);
+      ? !editState.screenEditing.selected || editState.screenEditing.original || !ui.message.value.trim()
+      : !ui.message.value.trim() && !attachmentsCommands.attachmentDrafts.get(conversationsCommands.conversationKey(frameId, false))?.length);
     attachmentsCommands.renderAttachments(frameId, pending);
     ui.attach.hidden = Boolean(editState.screenEditing);
     if (editState.screenEditing) {
       ui['attachment-list'].hidden = true;
       ui['attachment-notice'].hidden = true;
     }
-    ui.history.toggleAttribute('data-has-draft', Boolean(ui.message.value) || (!editState.screenEditing && Boolean(attachmentsCommands.draftAttachments(conversationsCommands.conversationKey(frameId, false)).length)));
+    ui.history.toggleAttribute('data-has-draft', Boolean(ui.message.value) || (!editState.screenEditing && Boolean(attachmentsCommands.attachmentDrafts.get(conversationsCommands.conversationKey(frameId, false))?.length)));
     renderComposerSuggestion(composerSuggestion());
     areaCommands.renderScreenEdit();
-    creationCommands.renderScreenAuthoring(frameId);
+    authoringCommands.renderScreenAuthoring(frameId);
     ui['ai-progress'].hidden = !pending && !feedback;
     ui['ai-progress'].toggleAttribute('data-working', Boolean(pending && !pending.cancelError));
     ui['ai-progress'].classList.toggle('error', Boolean(pending?.cancelError || (feedback && !feedback.stopped)));
@@ -122,7 +121,7 @@ export function createComposer({
     conversationsCommands.renderLatestResponse();
     const workflowEntry = conversationsCommands.currentConversation(frameId);
     const workflowAllowed = Boolean(workflowEntry && frame && (workspaceState.screenAuthoring || conversationsCommands.isProjectPolicyConversation(workflowEntry)) && !editState.screenEditing && !reviewing &&
-      (!workflowEntry.screenReceipt || workflowEntry.workflowPolicy));
+      (!workflowEntry.screenReceipt || workflowEntry.workflowPolicy || workflowEntry.canvasFileId));
     workflowCommands.renderConversationWorkflow(workflowEntry, workflowAllowed);
     ui['talk-propose'].hidden = Boolean(editState.screenEditing || pending || workflowCommands.conversationWorkflow(workflowEntry)) || chat.history.at(-1)?.draftReady !== true;
     ui['talk-propose'].disabled = activity.busy || !conversationState.ready || !frame;
@@ -132,7 +131,8 @@ export function createComposer({
     ui['ai-recommendation-title'].textContent = recommendation?.title ?? '';
     ui['panel-ai'].toggleAttribute('data-reviewing', reviewing);
     if ((!conversationActive() || reviewing) && ui['model-picker'].matches(':popover-open')) ui['model-picker'].hidePopover();
-    ui['conversation-history'].hidden = ui.talk.hidden = reviewing;
+    ui['conversation-history'].hidden = reviewing || ui['panel-ai'].hasAttribute('data-area-manual');
+    ui.talk.hidden = reviewing;
     ui['ai-draft'].hidden = !reviewing;
     ui['open-ai-draft'].hidden = Boolean(editState.screenEditing || workflowCommands.conversationWorkflow(workflowEntry)) || !draft;
     ui['open-ai-draft'].disabled = activity.busy;
@@ -141,9 +141,8 @@ export function createComposer({
     const base = draft?.base ?? (record.previous ? { markdown: record.previous } : null);
     ui['ai-draft-title'].textContent = draft?.title ?? '';
     ui['ai-draft-version'].textContent = draft?.digest ? '정책 버전 ' + draft.digest.slice(0, 8) : '';
-    const rejected = policyCommands.declined(frameId);
-    const draftSource = inspected?.source ?? (confirmed || rejected || !valid ? draft?.source : undefined);
-    ui['ai-draft-status'].textContent = confirmed ? '정책 승인됨' : rejected ? '정책 거절됨' : valid ? '정책 초안' : '화면 버전 변경';
+    const draftSource = inspected?.source ?? (confirmed || !valid ? draft?.source : undefined);
+    ui['ai-draft-status'].textContent = confirmed ? '정책 승인됨' : valid ? '정책 초안' : '화면 버전 변경';
     ui['ai-draft-base'].hidden = !base;
     ui['ai-draft-base-title'].textContent = base?.title ? '수정 기준 · ' + base.title : '이전 정책';
     reviewCommands.setInlinePolicy('ai-draft-base-source', base?.markdown);
@@ -163,7 +162,7 @@ export function createComposer({
     }
     ui['ai-draft-changes'].hidden = policyState.reviewMode !== 'changes';
     const sourceSelected = policyState.reviewMode === 'source';
-    const sourceUnavailable = valid && !confirmed && !rejected && !inspected;
+    const sourceUnavailable = valid && !confirmed && !inspected;
     const failure = policyState.inspectionFailure?.frameId === frameId && policyState.inspectionFailure;
     const sourceFailed = failure?.digest === draft?.digest && failure?.revision === workspaceState.state.revision;
     ui['ai-draft-source'].hidden = !sourceSelected || sourceUnavailable;
@@ -182,11 +181,13 @@ export function createComposer({
     ui['ai-run-base'].dataset.scenario = baseScenario?.id ?? '';
     ui['ai-run-base'].dataset.frameId = baseScenario?.frameId ?? '';
     ui['ai-revise'].disabled = activity.busy || !frame;
-    ui['ai-approve'].hidden = !valid || confirmed || rejected;
+    ui['ai-send-development-request'].hidden = !confirmed;
+    ui['ai-send-development-request'].disabled = activity.busy;
+    ui['ai-approve'].hidden = !valid || confirmed;
     ui['ai-approve'].disabled = activity.busy || !inspected;
     ui['ai-send-development-request'].hidden = !confirmed;
     ui['ai-send-development-request'].disabled = activity.busy;
-    ui['ai-approval-hint'].hidden = !valid || confirmed || rejected || Boolean(inspected);
+    ui['ai-approval-hint'].hidden = !valid || confirmed || Boolean(inspected);
     ui['ai-approval-hint'].textContent = sourceFailed
       ? '정책을 다시 연 뒤 승인하세요.' : '승인하려면 정책 내용을 먼저 여세요.';
     const revisionBase = conversationsCommands.chatBase(frameId);
@@ -221,11 +222,33 @@ export function createComposer({
     boardAction('workspace:context', { target: conversationActive() ? id : null, references: conversationActive() ? refs : [] });
   }
 
+  let availableModels = [];
+  const effortLabels = new Map(Object.entries({
+    none: '없음', minimal: '최소', low: '낮음', medium: '중간', high: '높음', xhigh: '매우 높음', max: '최대', ultra: '울트라',
+  }));
+
+  function modelEffortKey() { return 'policy-canvas.reasoning-effort.' + ui.model.value; }
+
+  function renderModelLabel(label) {
+    const effort = ui['model-effort'].value;
+    const current = effort ? label + ' · ' + (effortLabels.get(effort) ?? effort) : label;
+    ui['model-label'].textContent = current;
+    ui.model.setAttribute('aria-label', '모델 선택 · ' + current);
+  }
+
   function selectModel(option, fallback = '모델 연결 필요') {
-    const label = option?.textContent ?? fallback;
     ui.model.value = option?.value ?? '';
-    ui['model-label'].textContent = label;
-    ui.model.setAttribute('aria-label', '모델 선택 · ' + label);
+    const model = availableModels.find(item => item.id === ui.model.value);
+    const supported = model?.reasoningEfforts ?? [];
+    const defaultEffort = model?.defaultReasoningEffort;
+    const defaultLabel = defaultEffort ? '모델 기본값 · ' + (effortLabels.get(defaultEffort) ?? defaultEffort) : '모델 기본값';
+    const select = ui['model-effort'];
+    select.replaceChildren(new Option(defaultLabel, ''),
+      ...supported.map(effort => new Option(effortLabels.get(effort) ?? effort, effort)));
+    ui['model-effort-setting'].hidden = supported.length === 0;
+    const saved = supported.length ? localStorage.getItem(modelEffortKey()) : null;
+    select.value = supported.includes(saved) ? saved : '';
+    renderModelLabel(option?.textContent ?? fallback);
     for (const button of ui['model-options'].children) {
       button.setAttribute('aria-pressed', String(button === option));
       button.autofocus = button === option;
@@ -241,15 +264,16 @@ export function createComposer({
         'unsupported-account': 'ChatGPT 구독 로그인 필요', empty: '사용할 AI 모델 없음', unavailable: 'AI 연결 확인 필요',
       };
       conversationState.ready = data.status === 'ready' && data.models.length > 0;
+      availableModels = conversationState.ready ? data.models : [];
       const prior = localStorage.getItem('policy-canvas.model');
-      const preferred = data.models.find(item => item.id === prior) || data.models.find(item => item.default) || data.models[0];
-      const options = conversationState.ready ? data.models.map(model => {
+      const preferred = availableModels.find(item => item.id === prior) || availableModels.find(item => item.default) || availableModels[0];
+      const options = availableModels.map(model => {
         const button = document.createElement('button');
         button.type = 'button';
         button.value = model.id;
         button.textContent = model.label;
         return button;
-      }) : [];
+      });
       ui['model-options'].replaceChildren(...options);
       const status = statuses[data.status] || '모델 연결 필요';
       ui['model-status'].textContent = conversationState.ready ? '' : status;
@@ -302,6 +326,7 @@ export function createComposer({
   function sendDialogue(intent, areaRequest) {
     const frameId = dialogueTarget();
     const model = ui.model.value;
+    const effort = ui['model-effort'].value || undefined;
     const editing = intent === 'design';
     const editor = editing ? editState.screenEditing?.editor : undefined;
     const composingMessage = intent !== 'propose';
@@ -309,37 +334,44 @@ export function createComposer({
     const current = () => conversationsCommands.conversationKey() === key && conversationActive();
     const draft = areaRequest?.text ?? (composingMessage ? ui.message.value : '');
     const text = draft.trim();
-    const screenSelection = areaRequest?.area ?? areaCommands.areaForDialogue(frameId);
+    const area = areaRequest?.area ?? areaCommands.areaForDialogue(frameId);
+    const { htmlContext: areaContext, ...anchor } = area ?? {};
+    const screenSelection = area && anchor;
     const conversationId = editing ? undefined : conversationsCommands.currentConversation(frameId)?.id;
-    const files = intent === 'chat' && !areaRequest ? attachmentsCommands.draftAttachments(key) : [];
+    const files = intent === 'chat' && !areaRequest ? attachmentsCommands.attachmentDrafts.get(key) ?? [] : [];
     if (activity.busy || editState.openingAreaRequest || !conversationState.ready || !frameId || (composingMessage && !text && !files.length) ||
         (editing && (!editState.screenEditing?.selected || frameId !== editor?.frameId))) return;
     const dialogueId = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
     const pending = conversationState.dialoguePending = { id: dialogueId, key, frameId, conversationId, intent, text,
       createdAt: new Date().toISOString(), cancelling: false, attachments: files };
     conversationState.dialogueFeedback.delete(key);
-    if (!editing) attachmentsCommands.clearAttachmentNotice(key);
+    if (!editing) attachmentsCommands.attachmentNotices.delete(key);
     if (composingMessage) {
-      if (areaRequest) areaCommands.clearAreaDraft(areaRequest.area);
+      if (areaRequest) areaCommands.areaDrafts.delete(areaCommands.areaDraftKey(areaRequest.area));
       else {
         conversationState.messageDrafts.delete(key);
         ui.message.value = '';
       }
       conversationState.unreadResponses.delete(key);
-      conversationsCommands.resetHistoryPosition(key);
+      conversationsCommands.historyPositions.set(key, null);
       conversationsCommands.renderHistory();
       if (areaRequest && current()) ui.history.focus({ preventScroll: true });
     } else conversationsCommands.saveHistoryPosition();
     void shellCommands.perform('', async () => {
       conversationsCommands.restoreHistoryPosition();
       try {
-        const attachments = files.length ? await Promise.all(files.map(encodeAttachment)) : undefined;
+        const attachments = files.length ? await Promise.all(files.map(attachmentsCommands.encodeAttachment)) : undefined;
+        if (editing) await areaCommands.stageDirectEdit();
         let result = { cancelled: true };
         if (!pending.cancelledBeforeRequest) {
           pending.requestStarted = true;
           const context = editor ? { artifact: editor.artifact, component: editor.component, designRevision: editor.designRevision } :
             { attachments, references: conversationsCommands.chatReferences(frameId), basePolicyId: conversationsCommands.chatBase(frameId)?.id ?? null };
-          result = await request('/api/dialogue', { dialogueId, text, intent, model, frameId, conversationId, screenSelection, ...context });
+          const htmlContext = editing && areaContext
+            ? { ...areaContext, ...editState.screenEditing?.metrics }
+            : undefined;
+          result = await request('/api/dialogue', { dialogueId, text, intent, model, effort, frameId, conversationId,
+            screenSelection, htmlContext, ...context });
         }
         if (current()) conversationsCommands.saveHistoryPosition();
         if (result.cancelled) {
@@ -347,13 +379,18 @@ export function createComposer({
           conversationState.dialogueFeedback.set(key, { message: '응답을 중지했습니다.', stopped: true, unrestoredText });
           return;
         }
+        const edit = editing && current() ? editState.screenEditing : undefined;
+        const previousPatch = edit && areaCommands.areaPatch(edit);
         workspaceState.state = result;
-        if (editing && current() && editState.screenEditing) editState.screenEditing.original = false;
+        if (edit) {
+          edit.original = false;
+          if (edit.selection?.htmlContext && !areaCommands.sameAreaPatch(previousPatch, areaCommands.areaPatch(edit))) areaCommands.recordAreaStep(edit, previousPatch);
+        }
         if (files.length) {
-          attachmentsCommands.clearAttachmentDraft(key);
+          attachmentsCommands.attachmentDrafts.delete(key);
           for (const { preview } of files) if (preview) URL.revokeObjectURL(preview);
         }
-        if (composingMessage && conversationsCommands.hasHistoryPosition(key)) conversationState.unreadResponses.add(key);
+        if (composingMessage && conversationsCommands.historyPositions.get(key) != null) conversationState.unreadResponses.add(key);
         if (dialogueTarget() === frameId && intent === 'propose' && work(frameId).draft) {
           policyState.editingFrame = undefined;
           policyState.reviewMode = 'changes';
@@ -374,18 +411,32 @@ export function createComposer({
 
   function loadComposer() {
     ui.message.value = conversationState.messageDrafts.get(conversationsCommands.conversationKey()) ?? '';
-    conversationState.messageGuide = editState.screenEditing ? designPropertyLabel(editState.screenEditing.editor.property) + ' 변경을 설명해 주세요.' :
+    conversationState.messageGuide = editState.screenEditing ? (editState.screenEditing.editor.property === 'html-area' ? '선택한 영역에서 바꿀 내용을 적어 주세요.'
+      : designPropertyLabel(editState.screenEditing.editor.property) + ' 변경을 설명해 주세요.') :
       conversationsCommands.isProjectPolicyConversation(conversationsCommands.currentConversation()) ? '정할 정책이나 다음 작업을 AI에게 설명해 주세요.' : defaultMessageGuide;
   }
 
   function mount() {
     ui.refresh.addEventListener('click', () => loadModels(true).catch(error => notice(error.message, true)));
 
+    ui['model-effort'].addEventListener('change', () => {
+      const model = availableModels.find(item => item.id === ui.model.value);
+      if (!model) return;
+      const effort = ui['model-effort'].value;
+      if (effort) localStorage.setItem(modelEffortKey(), effort);
+      else localStorage.removeItem(modelEffortKey());
+      renderModelLabel(model.label);
+    });
+
     ui['model-options'].addEventListener('click', event => {
       const option = event.target.closest('button');
       if (!option) return;
       selectModel(option);
       localStorage.setItem('policy-canvas.model', option.value);
+      if (!ui['model-effort-setting'].hidden) {
+        ui['model-effort'].focus({ preventScroll: true });
+        return;
+      }
       ui['model-picker'].hidePopover();
       ui.model.focus({ preventScroll: true });
     });
@@ -405,9 +456,9 @@ export function createComposer({
     });
 
     ui.message.addEventListener('input', () => {
-      conversationState.messageDrafts.set(conversationsCommands.conversationKey(), ui.message.value);
       const entry = conversationsCommands.currentConversation();
-      if (ui.message.value.trim() && workflowCommands.conversationWorkflow(entry)) workflowCommands.collapseWorkflow(entry.id);
+      if (ui.message.value.trim() && workflowCommands.conversationWorkflow(entry)) workflowCommands.workflowPanels.set(entry.id, false);
+      conversationState.messageDrafts.set(conversationsCommands.conversationKey(), ui.message.value);
       renderComposer();
     });
 
@@ -473,6 +524,7 @@ export function createComposer({
   }
 
   return {
+    defaultMessageGuide,
     loadComposer,
     loadModels,
     mount,

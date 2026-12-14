@@ -14,6 +14,10 @@ import { createShell } from './canvas-workspace-view.js';
 import { createDelivery } from './canvas-development.js';
 import { createTests } from './canvas-implementation-panel.js';
 import { createFiles } from './canvas-file-actions.js';
+import { createBridge } from './canvas-review-import.js';
+import { createAuthoring } from './canvas-screen-authoring.js';
+import { createOutbox } from './canvas-development-outbox.js';
+import { createWeb } from './canvas-web-evidence.js';
 
 // Connect feature commands before mounting listeners. Some flows call back into navigation or the workspace view.
 const startupCommands = {};
@@ -31,14 +35,18 @@ const shellCommands = {};
 const deliveryCommands = {};
 const testsCommands = {};
 const filesCommands = {};
+const bridgeCommands = {};
+const authoringCommands = {};
+const outboxCommands = {};
+const webCommands = {};
 
 Object.assign(startupCommands, createStartup({
   composerCommands,
   conversationsCommands,
   creationCommands,
+  deliveryCommands,
   navigationCommands,
   policyCommands,
-  previewCommands,
   reviewCommands,
   shellCommands,
 }));
@@ -57,16 +65,16 @@ Object.assign(conversationsCommands, createConversations({
   policyCommands,
   shellCommands,
   startupCommands,
+  webCommands,
   workflowCommands,
 }));
 Object.assign(creationCommands, createCreation({
   conversationsCommands,
   navigationCommands,
+  outboxCommands,
   policyCommands,
   reviewCommands,
   shellCommands,
-  startupCommands,
-  workflowCommands,
 }));
 Object.assign(policyCommands, createPolicy({
   areaCommands,
@@ -86,7 +94,6 @@ Object.assign(reviewCommands, createReview({
   policyCommands,
   previewCommands,
   shellCommands,
-  workflowCommands,
 }));
 Object.assign(workflowCommands, createWorkflow({
   composerCommands,
@@ -98,8 +105,8 @@ Object.assign(workflowCommands, createWorkflow({
 Object.assign(composerCommands, createComposer({
   areaCommands,
   attachmentsCommands,
+  authoringCommands,
   conversationsCommands,
-  creationCommands,
   navigationCommands,
   policyCommands,
   reviewCommands,
@@ -123,11 +130,9 @@ Object.assign(previewCommands, createPreview({
   workflowCommands,
 }));
 Object.assign(shellCommands, createShell({
-  areaCommands,
   composerCommands,
   conversationsCommands,
   creationCommands,
-  deliveryCommands,
   navigationCommands,
   policyCommands,
   previewCommands,
@@ -135,14 +140,19 @@ Object.assign(shellCommands, createShell({
   testsCommands,
   workflowCommands,
 }));
-Object.assign(deliveryCommands, createDelivery({
-  policyCommands,
-  reviewCommands,
-  shellCommands,
-  workflowCommands,
-}));
+Object.assign(deliveryCommands, createDelivery({ policyCommands, reviewCommands, shellCommands, workflowCommands }));
 Object.assign(testsCommands, createTests({ policyCommands }));
 Object.assign(filesCommands, createFiles({ conversationsCommands, shellCommands }));
+Object.assign(bridgeCommands, createBridge({ areaCommands, shellCommands }));
+Object.assign(authoringCommands, createAuthoring({
+  conversationsCommands,
+  creationCommands,
+  reviewCommands,
+  startupCommands,
+  workflowCommands,
+}));
+Object.assign(outboxCommands, createOutbox({ creationCommands, deliveryCommands }));
+Object.assign(webCommands, createWeb({ conversationsCommands }));
 
 startupCommands.mount();
 navigationCommands.mount();
@@ -158,6 +168,9 @@ previewCommands.mount();
 deliveryCommands.mount();
 testsCommands.mount();
 filesCommands.mount();
+bridgeCommands.mount();
+authoringCommands.mount();
+outboxCommands.mount();
 
 boardTransport.listen({
   ...startupCommands.boardMessages,

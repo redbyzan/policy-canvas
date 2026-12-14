@@ -1,22 +1,23 @@
+import { boardTransport } from './canvas-context.js';
 import {
   board,
   boardAction,
-  boardTransport,
   conversationLibrary,
   policyTarget,
   projectUrl,
   ui,
   workspace,
 } from './canvas-context.js';
-import { editState, navigationState, policyState, previewState, workspaceState } from './canvas-state.js';
+import {
+  bridgeState,
+  editState,
+  navigationState,
+  policyState,
+  previewState,
+  workspaceState,
+} from './canvas-state.js';
 
-export function createNavigation({
-  areaCommands,
-  composerCommands,
-  conversationsCommands,
-  shellCommands,
-  testsCommands,
-}) {
+export function createNavigation({ areaCommands, composerCommands, conversationsCommands, shellCommands, testsCommands }) {
   const chatResize = ui['chat-resize'];
   const chatWidthKey = 'policy-canvas.tablet-chat-width';
   const minChatWidth = 320;
@@ -75,7 +76,7 @@ export function createNavigation({
     if (navigationState.tab === 'ai' && next !== 'ai') conversationsCommands.saveHistoryPosition();
     if (next !== 'ai' && editState.screenEditing) areaCommands.exitScreenEdit(true, false);
     const openingConversation = next === 'ai' && navigationState.tab !== 'ai';
-    if (navigationState.tab !== next && next === 'screen') testsCommands.refreshOverview();
+    if (navigationState.tab !== next && next === 'screen') testsCommands.refreshProductTestOverview();
     navigationState.tab = next;
     if (conversationLibrary) ui['conversation-library-return-chat'].hidden = next === 'ai';
     if (openingConversation) {
@@ -101,6 +102,7 @@ export function createNavigation({
   function select(id) {
     if (!navigationState.frames.has(id) || id === navigationState.selected) return;
     navigationState.selected = id;
+    bridgeState.pendingBridgeReview = undefined;
     if (!conversationLibrary) {
       const libraryUrl = projectUrl('/conversations?' + new URLSearchParams({ screen: id }));
       ui['conversation-library-full'].href = libraryUrl;

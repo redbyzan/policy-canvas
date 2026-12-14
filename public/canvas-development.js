@@ -10,11 +10,63 @@ import {
   work,
 } from './canvas-context.js';
 import { activity, navigationState, workspaceState } from './canvas-state.js';
+import { mountDevelopmentInbox } from './development-inbox.js';
+import { developmentBriefText, developmentRequestMessage } from './development-request-message.mjs';
 
 export function createDelivery({ policyCommands, reviewCommands, shellCommands, workflowCommands }) {
   let developmentRequestSession;
   let handoffSession;
   let handoffReviewSession;
+  const developmentStatuses = {
+    draft: '전송 전', sent: '수신함에 전송됨', queued: 'Codex 알림 등록됨', awaiting: '개발 승인 대기',
+    approved: '개발 승인', completed: '개발 완료', declined: '반려', stale: '새 버전 필요',
+  };
+
+  const openDevelopmentInbox = mountDevelopmentInbox({ ui, request, projectUrl, statuses: developmentStatuses });
+
+  async function openDevelopmentApproval(requestId) {
+    const dialog = ui['development-approval'];
+    const status = ui['development-approval-status'];
+    const actions = ui['development-approval-actions'];
+    const inbox = ui['development-approval-inbox'];
+    const token = new URLSearchParams(location.hash.slice(1)).get('token');
+    inbox.href = projectUrl('/?' + new URLSearchParams({ inbox: requestId }));
+    dialog.addEventListener('close', () => location.replace(inbox.href), { once: true });
+    dialog.showModal();
+    const decide = (action, version) => request('/api/browser-development-decision', { requestId, token, action, version });
+    const showStatus = entry => { status.textContent = entry.codexContinuationPending
+      ? '개발 승인 완료 · Codex 대화에 지시서를 전달합니다.' : developmentStatuses[entry.status] ?? entry.status; };
+    try {
+      const { request: entry, brief, version } = await decide('open');
+      ui['development-approval-brief'].textContent = brief.title;
+      ui['development-approval-target'].textContent = [brief.project.name, brief.repository, brief.build.commit].filter(Boolean).join(' · ');
+      const scope = ui['development-approval-scope'];
+      scope.textContent = developmentBriefText(brief);
+      scope.hidden = false;
+      showStatus(entry);
+      if (entry.status !== 'awaiting') return;
+      actions.hidden = false;
+      const buttons = [ui['development-approval-accept'], ui['development-approval-decline']];
+      for (const button of buttons) {
+        button.addEventListener('click', async () => {
+          for (const control of buttons) control.disabled = true;
+          try {
+            const result = await decide(button.value, version);
+            showStatus(result.request);
+            actions.hidden = true;
+            inbox.focus();
+          } catch (error) {
+            status.textContent = error.message;
+          } finally {
+            for (const control of buttons) control.disabled = false;
+          }
+        });
+      }
+    } catch (error) {
+      status.textContent = error.message;
+    }
+  }
+
   const developmentDialog = ui['development-request-dialog'];
 
   function developmentStatus(message, error = false) {
@@ -228,9 +280,7 @@ export function createDelivery({ policyCommands, reviewCommands, shellCommands, 
     ui['development-request-copy'].addEventListener('click', async event => {
       const session = developmentRequestSession;
       if (!session?.receipt) return;
-      const prompt = 'Policy Canvas의 ' + session.projectId + ' 프로젝트에서 개발지시서 ' + session.receipt.id +
-        (session.codexEnabled ? '의 개발 승인을 policy_canvas_confirm_development_request 도구로 요청해 주세요.' :
-          '를 열고, 승인 정책과 화면 버전을 확인해 주세요.');
+      const prompt = developmentRequestMessage({ projectId: session.projectId, requestId: session.receipt.id });
       try {
         await copyText(prompt, event.currentTarget);
         if (developmentRequestSession === session) developmentStatus('에이전트에 붙여넣을 문구를 복사했습니다.');
@@ -472,10 +522,10 @@ export function createDelivery({ policyCommands, reviewCommands, shellCommands, 
     });
   }
 
-  function renderRequestButton() {
-    ui['send-development-request'].hidden = !navigationState.frames.has(policyTarget());
-    ui['send-development-request'].disabled = activity.busy;
-  }
-
-  return { mount, renderRequestButton };
+  return {
+    developmentStatuses,
+    mount,
+    openDevelopmentApproval,
+    openDevelopmentInbox,
+  };
 }

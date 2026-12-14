@@ -2,20 +2,24 @@ import { test } from 'node:test';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { buildOnboarding } from '../lib/onboard.mjs';
+import { hash } from '../lib/policy.mjs';
 
 const cli = resolve(fileURLToPath(new URL('..', import.meta.url)), 'scripts/policy-canvas.mjs');
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const COMMIT = 'a'.repeat(40);
+const CODEX_THREAD = '01234567-0123-0123-0123-0123456789ab';
+const handoffTokenFor = (key, requestId, version, thread = CODEX_THREAD) => createHmac('sha256', key)
+  .update(JSON.stringify(['development-approval', thread, 'acme-web', requestId, version])).digest('hex');
 const png = (() => { const b = Buffer.alloc(40); Buffer.from('89504e470d0a1a0a', 'hex').copy(b); b.writeUInt32BE(13, 8); b.write('IHDR', 12); b.writeUInt32BE(320, 16); b.writeUInt32BE(200, 20); return b; })();
 const webp = (() => { const b = Buffer.alloc(40); b.write('RIFF', 0); b.writeUInt32LE(32, 4); b.write('WEBPVP8 ', 8); b.writeUInt16LE(300, 26); b.writeUInt16LE(150, 28); return b; })();
 const feature = '# language: ko\n기능: 로그인\n  시나리오: 성공\n    조건 로그인 화면이다\n    만일 올바른 정보를 낸다\n    그러면 홈으로 이동한다\n';
@@ -45,6 +49,15 @@ function fixture() {
   };
   write(root, manifest);
   return { root, manifest };
+}
+// Registers one scenario of an approved draft so the server can derive request-scoped verification targets.
+function registerVerification(root, source, scenario) {
+  writeFileSync(join(root, 'policies/gate.feature'), source);
+  writeFileSync(join(root, 'gate.test.mjs'), "import test from 'node:test';\ntest('gate check', () => {});\n");
+  writeFileSync(join(root, 'policies/implementations.json'), JSON.stringify({ version: 1, projects: { 'acme-web': [{
+    policyFile: 'policies/gate.feature', policySha256: hash(source), scenario,
+    implementation: [{ path: 'src/login.tsx', anchor: 'export', lines: 1 }], checks: [{ path: 'gate.test.mjs', test: 'gate check' }] }] } }));
+  return [{ policyFile: 'policies/gate.feature', scenario, checks: [{ path: 'gate.test.mjs', test: 'gate check' }] }];
 }
 const write = (root, manifest) => writeFileSync(join(root, 'manifest.json'), JSON.stringify(manifest));
 const run = (root, args) => spawnSync(process.execPath, [cli, ...args], { cwd: root, encoding: 'utf8' });
@@ -163,12 +176,6 @@ test('onboard registers isolated HTML-only screens with explicit and automatic s
     assert.equal(frameEditors.length, 1);
     assert.equal(frameEditors[0].artifact, manifest.frames[0].html.sha256);
     const frame = await fetch(origin + '/frame?html=preferences&inspect=1');
-    const previewPath = origin + '/api/agent-screen-preview?screen=preferences&artifact=';
-    const htmlPreview = await (await fetch(previewPath + manifest.frames[1].html.sha256)).json();
-    assert.equal(htmlPreview.kind, 'html');
-    assert.match(htmlPreview.html, /<main id="content">Screen 1<\/main>/);
-    assert.deepEqual([htmlPreview.width, htmlPreview.height], [1200, 800]);
-    assert.equal((await fetch(previewPath + '0'.repeat(64))).status, 409);
     assert.equal(frame.status, 200);
     assert.match(frame.headers.get('content-security-policy'), /default-src 'none'.*sandbox allow-scripts allow-forms/);
     const source = await frame.text();
@@ -234,7 +241,7 @@ test('onboard preserves a foreign config and the real server shows labelled fram
     assert.deepEqual(workspace.state.screens, {});
     const canvas = await (await fetch(base + '/canvas-board')).text();
     for (const label of ['제품 화면', '디자인 토큰', '컴포넌트 미리보기', '리비전 aaaaaaaa', '출처 src/login.tsx', '캡처 공백']) assert.ok(canvas.includes(label), label);
-    await t.test('MCP approves only an exact draft confirmed by the client', async () => {
+    await t.test('MCP records only the exact draft approved interactively or in chat', async () => {
       const transport = () => new StdioClientTransport({
         command: process.execPath, args: [cli, 'mcp'], cwd: root,
       });
@@ -260,22 +267,10 @@ test('onboard preserves a foreign config and the real server shows labelled fram
         const tools = (await client.listTools()).tools;
         const modelTools = tools.filter(tool => !tool._meta?.ui?.visibility?.includes('app') ||
           tool._meta.ui.visibility.includes('model'));
-        assert.equal(modelTools.length, 6);
+        assert.equal(modelTools.length, 8);
         assert.deepEqual(modelTools.filter(tool => !tool.annotations.readOnlyHint).map(tool => tool.name).sort(),
-          ['policy_canvas_approve', 'policy_canvas_confirm_development_request']);
-        const policyApprovalUri = tools.find(tool => tool.name === 'policy_canvas_approve')._meta?.ui?.resourceUri;
-        const savePolicyApproval = (token, decision) => call('save_policy_approval', { token, decision });
-        if (policyApprovalUri) {
-          const saveApproval = tools.find(tool => tool.name === 'policy_canvas_save_policy_approval');
-          assert.deepEqual(saveApproval._meta.ui.visibility, ['app']);
-          assert.equal(saveApproval._meta.ui.resourceUri, policyApprovalUri);
-          assert.equal((await savePolicyApproval('0'.repeat(64))).isError, true);
-          const openReview = tools.find(tool => tool.name === 'policy_canvas_open_review');
-          assert.deepEqual(openReview._meta.ui.visibility, ['app']);
-          assert.equal(openReview._meta.ui.resourceUri, policyApprovalUri);
-          assert.equal((await call('open_review', { ...args, screenId: 'missing' })).isError, true);
-          assert.equal((await call('open_review', { ...args, digest: 'https://example.invalid/' })).isError, true);
-        }
+          ['policy_canvas_approve', 'policy_canvas_attach_development_evidence', 'policy_canvas_complete_development_request',
+            'policy_canvas_confirm_development_request']);
         const approvalCard = tools.find(tool => tool.name === 'policy_canvas_confirm_development_request')._meta?.ui?.resourceUri;
         if (approvalCard) {
           const saveDecision = tools.find(tool => tool.name === 'policy_canvas_save_development_decision');
@@ -291,40 +286,28 @@ test('onboard preserves a foreign config and the real server shows labelled fram
         const input = { title: '검수 시범', scenario: '검수 화면을 연다', given: '기존 프로젝트가 있다',
           when: '검수 링크를 연다', then: '프로젝트 설정 화면을 표시한다' };
         assert.equal((await post('draft', { input })).status, 200);
-        const reviewCard = await call('review', args);
-        const pending = reviewCard.structuredContent;
+        const pending = (await call('review', args)).structuredContent;
         assert.equal(pending.review.status, 'pending');
-        if (policyApprovalUri) {
-          assert.equal(reviewCard._meta.policyApproval.digest, pending.review.digest);
-          const previewTool = tools.find(tool => tool.name === 'policy_canvas_screen_preview');
-          assert.deepEqual(previewTool._meta.ui.visibility, ['app']);
-          const preview = await call('screen_preview', { ...args, artifact: pending.screen.artifact });
-          assert.equal(preview._meta.screenPreview.kind, 'image');
-          assert.equal(preview._meta.screenPreview.src, 'data:image/png;base64,' + png.toString('base64'));
-        }
         const { source, digest } = pending.review;
         assert.equal((await post('development-request-preview', { digest })).status, 409);
         assert.equal((await post('development-request-send', { digest, version: digest })).status, 409);
         assert.equal(new URL(pending.reviewUrl).searchParams.get('draft'), digest);
         const approvalArgs = { ...args, digest };
         assert.equal((await call('review_status', approvalArgs)).structuredContent.approved, false);
-        const unavailable = await call('approve', approvalArgs);
-        const unsupported = unavailable.structuredContent;
+        const withoutForm = await call('approve', approvalArgs);
+        const unsupported = withoutForm.structuredContent;
         assert.equal(unsupported.approved, false);
         assert.equal(unsupported.reviewUrl, pending.reviewUrl);
         assert.match(unsupported.confirmation, /캔버스에서 정책을 열어 승인해 주세요/);
-        if (policyApprovalUri) {
-          assert.equal(unsupported.review.source, source);
-          assert.equal(unavailable._meta.policyApproval.digest, digest);
-          assert.equal(unsupported.token, undefined);
-        }
+        assert.match(unsupported.confirmation, /explicit-user-approval/);
+        assert.ok(withoutForm.content[0].text.includes(source));
         assert.equal((await post('approve', { digest })).status, 409);
 
         let confirmationCount = 0;
         let decision = { action: 'decline' };
         let expectedReview = pending.review;
         let reviseDuringConfirmation = false;
-        approvingClient.setRequestHandler(ElicitRequestSchema, async ({ params }) => {
+        const confirmPolicy = async ({ params }) => {
           confirmationCount++;
           assert.equal(params.mode, 'form');
           assert.ok(params.message.includes(expectedReview.source));
@@ -333,24 +316,11 @@ test('onboard preserves a foreign config and the real server shows labelled fram
             assert.equal((await post('draft', { input: { ...input, then: '새 초안에서 프로젝트 권한을 표시한다' } })).status, 200);
           }
           return decision;
-        });
+        };
+        approvingClient.setRequestHandler(ElicitRequestSchema, confirmPolicy);
         await approvingClient.connect(transport());
-        const cardRequest = await approve(approvalArgs);
-        assert.equal(cardRequest.structuredContent.status, 'pending');
-        assert.match(cardRequest.structuredContent.confirmation, /never/);
-        if (policyApprovalUri) {
-          assert.match(cardRequest._meta.policyApproval.token, /^[a-f0-9]{64}$/);
-          assert.equal(cardRequest._meta.policyApproval.digest, digest);
-        }
-        for (const [answer, message] of [
-          [{ action: 'cancel' }, /취소/],
-          [{ action: 'accept', content: { approve: false } }, /선택되지/],
-        ]) {
-          decision = answer;
-          const result = await approve(approvalArgs);
-          assert.equal(result.structuredContent.status, 'pending');
-          assert.match(result.structuredContent.confirmation, message);
-          assert.equal(result._meta?.policyApproval, undefined);
+        for (decision of [{ action: 'decline' }, { action: 'cancel' }, { action: 'accept', content: { approve: false } }]) {
+          assert.equal((await approve(approvalArgs)).structuredContent.status, 'pending');
         }
         assert.equal(confirmationCount, 3);
         assert.equal((await call('review_status', approvalArgs)).structuredContent.approved, false);
@@ -383,11 +353,54 @@ test('onboard preserves a foreign config and the real server shows labelled fram
         assert.equal((await post('development-request-decision', { requestId: delivered.id, action: 'approved' })).status, 403);
         assert.deepEqual((await call('development_requests', inbox)).structuredContent.requests, [delivered]);
         const openBrief = () => call('development_requests', { ...inbox, requestId: delivered.id });
+        const developmentArgs = { ...inbox, requestId: delivered.id };
+        assert.equal((await openBrief()).isError, true);
+        const opened = await call('confirm_development_request', developmentArgs);
+        assert.equal(opened.structuredContent.status, 'awaiting');
+        assert.equal(new URL(opened.structuredContent.approvalUrl).searchParams.get('developmentApproval'), delivered.id);
+        let developerChoice = { action: 'cancel' };
+        approvingClient.setRequestHandler(ElicitRequestSchema, ({ params }) => {
+          assert.match(params.message, /이 개발지시서의 구현을 승인하시겠습니까/);
+          assert.ok(params.message.includes(delivered.id));
+          assert.ok(params.message.includes(source));
+          return developerChoice;
+        });
+        const confirmDevelopment = () => approvingClient.callTool({ name: 'policy_canvas_confirm_development_request', arguments: developmentArgs });
+        assert.equal((await confirmDevelopment()).structuredContent.status, 'awaiting');
+        assert.equal((await openBrief()).isError, true);
+        developerChoice = { action: 'accept', content: { approve: true } };
+        assert.equal((await confirmDevelopment()).structuredContent.status, 'approved');
+        approvingClient.setRequestHandler(ElicitRequestSchema, confirmPolicy);
         const received = await openBrief();
-        assert.deepEqual(received.structuredContent, { request: delivered, brief: preview.data.brief });
+        assert.deepEqual(received.structuredContent, { request: delivered, brief: preview.data.brief, approvalStatus: 'approved' });
         assert.ok(received.content[0].text.includes(source));
+        const targets = registerVerification(root, source, input.scenario);
+        assert.deepEqual((await openBrief()).structuredContent.verificationTargets, targets);
+        const ordinaryRead = await (await fetch(scope + 'development-requests?id=' + delivered.id)).json();
+        assert.deepEqual(ordinaryRead.verificationTargets, targets);
+        assert.equal(ordinaryRead.brief.digest, digest, 'targets stay outside the hashed brief');
         assert.equal((await call('development_requests', { projectId: 'missing', requestId: delivered.id })).isError, true);
         assert.equal((await call('development_requests', { ...inbox, requestId: 'dev-' + '0'.repeat(32) })).isError, true);
+
+        const evidenceTarget = { ...inbox, requestId: delivered.id };
+        writeFileSync(join(root, 'review.html'), '<!doctype html><h1>검수 완료</h1>');
+        const attached = await call('attach_development_evidence', { ...evidenceTarget, filePath: 'review.html' });
+        assert.equal(attached.isError, undefined);
+        const [evidence] = attached.structuredContent.files;
+        assert.equal(evidence.name, 'review.html');
+        const report = await fetch(evidence.url);
+        assert.equal(report.status, 200);
+        assert.match(report.headers.get('content-security-policy'), /sandbox/);
+        assert.match(await report.text(), /검수 완료/);
+        assert.deepEqual((await openBrief()).structuredContent.request.evidence, [evidence]);
+        const cliInbox = run(root, ['development-requests', '--project', inbox.projectId, '--request', delivered.id]);
+        assert.equal(cliInbox.status, 0, cliInbox.stderr);
+        assert.deepEqual(JSON.parse(cliInbox.stdout).request.evidence, [evidence]);
+        const duplicate = run(root, ['attach-evidence', '--project', inbox.projectId, '--request', delivered.id, '--file', 'review.html']);
+        assert.equal(duplicate.status, 0, duplicate.stderr);
+        assert.deepEqual(JSON.parse(duplicate.stdout).files, [evidence]);
+        assert.equal((await call('complete_development_request', evidenceTarget)).isError, true);
+
 
         assert.equal((await post('draft', { input: { ...input, then: '설정과 현재 언어를 표시한다' } })).status, 200);
         assert.deepEqual((await outbox()).map(({ id, status }) => [id, status]), [[delivered.id, 'stale']]);
@@ -395,17 +408,9 @@ test('onboard preserves a foreign config and the real server shows labelled fram
         assert.equal((await openBrief()).isError, true);
         assert.equal((await post('development-request-send', fields)).status, 409);
         assert.equal((await call('review_status', approvalArgs)).structuredContent.status, 'changed');
-        const authorized = { authorization: 'explicit-user-approval' };
-        const obsolete = (await approve({ ...approvalArgs, ...authorized })).structuredContent;
-        assert.equal(obsolete.status, 'changed');
-        assert.equal(obsolete.approved, false);
-        if (policyApprovalUri) {
-          const staleToken = unavailable._meta.policyApproval.token;
-          const stale = await savePolicyApproval(staleToken);
-          assert.equal(stale.structuredContent.status, 'changed');
-          assert.equal((await savePolicyApproval(staleToken)).isError, true);
-        }
         assert.equal((await approve(approvalArgs)).structuredContent.status, 'changed');
+        const authorization = 'explicit-user-approval';
+        assert.equal((await call('approve', { ...approvalArgs, authorization })).structuredContent.status, 'changed');
         assert.equal(confirmationCount, 4);
         assert.equal((await call('review', args)).structuredContent.previousApproval.digest, digest);
         assert.equal((await post('approve', { digest, inspection: inspection.data.inspection })).status, 409);
@@ -418,57 +423,25 @@ test('onboard preserves a foreign config and the real server shows labelled fram
         assert.notEqual(changed.currentDigest, expectedReview.digest);
         assert.equal(confirmationCount, 5);
         assert.equal((await call('review_status', { ...args, digest: changed.currentDigest })).structuredContent.status, 'pending');
-        if (policyApprovalUri) {
-          const pendingCard = await call('approve', { ...args, digest: changed.currentDigest });
-          assert.equal(pendingCard.structuredContent.status, 'pending');
-          const { token, digest: cardDigest } = pendingCard._meta.policyApproval;
-          assert.equal(cardDigest, changed.currentDigest);
-          assert.equal((await savePolicyApproval(token)).structuredContent.status, 'approved');
-          assert.equal((await savePolicyApproval(token)).isError, true);
-        } else {
-          const revisedInspection = await post('inspect-draft', { digest: changed.currentDigest });
-          assert.equal((await post('approve', { digest: changed.currentDigest, inspection: revisedInspection.data.inspection })).status, 200);
-        }
-        assert.equal((await call('review_status', { ...args, digest: changed.currentDigest })).structuredContent.approved, true);
+        expectedReview = (await call('review', args)).structuredContent.review;
+        assert.equal(expectedReview.digest, changed.currentDigest);
+        const reviewedTarget = { ...args, digest: expectedReview.digest };
+        reviseDuringConfirmation = false;
+        decision = { action: 'decline' };
+        const declined = await approve(reviewedTarget);
+        assert.equal(declined.structuredContent.status, 'pending');
+        assert.ok(declined.content[0].text.includes(expectedReview.source));
+        assert.equal((await call('approve', { ...reviewedTarget, authorization: 'inferred' })).isError, true);
+        assert.equal((await call('review_status', reviewedTarget)).structuredContent.approved, false);
 
-        const home = { ...args, screenId: 'home' };
-        assert.equal((await post('draft', { frameId: home.screenId, input })).status, 200);
-        const onScreen = (await call('review', home)).structuredContent.review;
-        const chatApproval = { ...home, digest: onScreen.digest };
-        assert.equal((await call('approve', { ...chatApproval, authorization: 'inferred' })).isError, true);
-        assert.equal((await call('review_status', chatApproval)).structuredContent.status, 'pending');
-        const fromChat = (await approve({ ...chatApproval, ...authorized })).structuredContent;
-        assert.equal(fromChat.status, 'approved');
-        assert.equal(fromChat.currentDigest, onScreen.digest);
-        assert.equal(confirmationCount, 5);
-        assert.equal((await call('review_status', chatApproval)).structuredContent.approved, true);
-        assert.equal((await approve({ ...chatApproval, ...authorized })).structuredContent.approvedAt, fromChat.approvedAt);
-
-        if (policyApprovalUri) {
-          assert.equal((await post('draft', { input: { ...input, then: '새 문구를 거절하는 경우를 검토한다' } })).status, 200);
-          const decisionCard = await call('review', args);
-          const rejectVersion = { ...args, digest: decisionCard.structuredContent.review.digest };
-          const declineToken = decisionCard._meta.policyApproval.token;
-          const secondCard = await call('review', args);
-          assert.equal((await post('decline', { digest: rejectVersion.digest })).status, 409);
-          const declined = (await savePolicyApproval(declineToken, 'declined')).structuredContent;
-          assert.equal(declined.status, 'declined');
-          assert.equal(declined.approved, false);
-          assert.ok(declined.declinedAt);
-          assert.equal((await savePolicyApproval(declineToken, 'approved')).isError, true);
-          assert.equal((await savePolicyApproval(secondCard._meta.policyApproval.token, 'approved')).structuredContent.status, 'declined');
-          assert.equal((await approve({ ...rejectVersion, ...authorized })).structuredContent.status, 'declined');
-          assert.equal((await call('review_status', rejectVersion)).structuredContent.declinedAt, declined.declinedAt);
-          const reviewed = await call('review', args);
-          assert.equal(reviewed.structuredContent.review.status, 'declined');
-          assert.equal(reviewed._meta?.policyApproval, undefined);
-          const inspection = (await post('inspect-draft', { digest: rejectVersion.digest })).data.inspection;
-          assert.equal((await post('approve', { digest: rejectVersion.digest, inspection })).status, 409);
-          assert.equal((await post('draft', { input: { ...input, then: '거절된 문구를 수정한다' } })).status, 200);
-          const revised = await call('review', args);
-          assert.equal(revised.structuredContent.review.status, 'pending');
-          assert.ok(revised._meta.policyApproval.token);
-        }
+        const fromChat = (await call('approve', { ...reviewedTarget, authorization })).structuredContent;
+        const status = (await call('review_status', reviewedTarget)).structuredContent;
+        assert.equal(fromChat.approved, true);
+        assert.equal(status.approved, true);
+        assert.equal(status.currentDigest, reviewedTarget.digest);
+        assert.equal(status.approvedAt, fromChat.approvedAt);
+        assert.equal((await approve({ ...reviewedTarget, authorization })).structuredContent.approvedAt, fromChat.approvedAt);
+        assert.equal(confirmationCount, 6);
       } finally {
         await approvingClient.close();
         await client.close();
@@ -477,5 +450,406 @@ test('onboard preserves a foreign config and the real server shows labelled fram
   } finally {
     dev.kill('SIGTERM');
     await exit;
+  }
+});
+
+test('restarting without Codex cannot replace a declined development request for the same brief', async t => {
+  const { root } = fixture();
+  t.after(clean(root));
+  const probe = createServer();
+  await once(probe.listen(0, '127.0.0.1'), 'listening');
+  const { port } = probe.address();
+  await new Promise(resolveClose => probe.close(resolveClose));
+  assert.equal(run(root, ['onboard', '--manifest', 'manifest.json']).status, 0);
+  const configPath = join(root, '.policy-canvas/config.json');
+  const config = JSON.parse(readFileSync(configPath, 'utf8'));
+  writeFileSync(configPath, JSON.stringify({ ...config, port }));
+  writeFileSync(join(root, 'codex'), '#!/bin/sh\ncase "$1" in\n --version) printf "codex-cli 999.0.0\\n" ;;\n queue) printf "%s\\n" "--thread --message" ;;\nesac\n', { mode: 0o700 });
+  const origin = 'http://127.0.0.1:' + port;
+  const api = origin + '/p/acme-web/api/';
+  const get = endpoint => fetch(api + endpoint);
+  async function post(endpoint, fields, authorization) {
+    const { requestKey, state } = await (await get('workspace')).json();
+    return fetch(api + endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: origin, 'X-Policy-Session': requestKey,
+        ...(authorization && { Authorization: authorization }) },
+      body: JSON.stringify({ frameId: 'login', revision: state.revision, ...fields }),
+    });
+  }
+  async function setRepository(value) {
+    const settingsUrl = origin + '/api/projects/acme-web/settings';
+    const { requestKey, revision } = await (await fetch(settingsUrl)).json();
+    const response = await fetch(settingsUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: origin, 'X-Policy-Session': requestKey },
+      body: JSON.stringify({ revision, field: 'repository', value }),
+    });
+    assert.equal(response.status, 200);
+  }
+  async function withDev(args, check) {
+    const env = { ...process.env, PATH: root + delimiter + process.env.PATH };
+    const dev = spawn(process.execPath, [cli, 'dev', ...args], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const exit = once(dev, 'exit');
+    try {
+      await Promise.race([once(dev.stdout, 'data'), exit.then(() => { throw new Error('dev exited'); })]);
+      await check();
+    } finally {
+      dev.kill('SIGTERM');
+      await exit;
+    }
+  }
+  let digest, requestId;
+  await withDev(['--codex-thread', CODEX_THREAD], async () => {
+    await setRepository('team/original');
+    const input = { title: '검수 시범', scenario: '검수 화면을 연다', given: '기존 프로젝트가 있다',
+      when: '검수 링크를 연다', then: '프로젝트 설정 화면을 표시한다' };
+    const draft = await (await post('draft', { input })).json();
+    digest = draft.screens.login.draft.digest;
+    const { inspection } = await (await post('inspect-draft', { digest })).json();
+    assert.equal((await post('approve', { digest, inspection })).status, 200);
+    const { version } = await (await post('development-request-preview', { digest })).json();
+    const { request } = await (await post('development-request-send', { digest, version })).json();
+    requestId = request.id;
+    const key = readFileSync(join(root, '.policy-canvas/state/codex-handoff.key'), 'utf8');
+    const auth = 'Bearer ' + key;
+    const handoffToken = handoffTokenFor(key, requestId, version);
+    registerVerification(root, draft.screens.login.draft.source, input.scenario);
+    const opened = await post('development-request-decision', { requestId, action: 'open', handoffToken }, auth);
+    assert.equal(opened.status, 200);
+    assert.equal((await opened.json()).verificationTargets, undefined);
+    assert.equal((await get('development-requests?id=' + requestId)).status, 409);
+    const declined = await post('development-request-decision', { requestId, version, action: 'declined', handoffToken }, auth);
+    assert.equal(declined.status, 200);
+    assert.equal((await declined.json()).verificationTargets, undefined);
+  });
+  await withDev([], async () => {
+    const { version, request } = await (await post('development-request-preview', { digest })).json();
+    assert.equal(request.id, requestId);
+    const response = await post('development-request-send', { digest, version });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).request.id, requestId);
+    assert.equal((await get('development-requests?id=' + requestId)).status, 409);
+    const served = await fetch(origin + '/development-request-message.mjs');
+    assert.equal(served.status, 200);
+    assert.match(await served.text(), /policy_canvas_confirm_development_request/);
+    const { requests } = await (await get('development-outbox')).json();
+    assert.deepEqual(requests.map(item => [item.id, item.status]), [[requestId, 'declined']]);
+
+    await setRepository('team/alternate');
+    const alternate = await (await post('development-request-preview', { digest })).json();
+    const alternateSend = await post('development-request-send', { digest, version: alternate.version });
+    assert.equal(alternateSend.status, 201);
+    const alternateId = (await alternateSend.json()).request.id;
+    assert.notEqual(alternateId, requestId);
+    await setRepository('team/original');
+    const returnToOriginal = await (await post('development-request-preview', { digest })).json();
+    const restored = await post('development-request-send', { digest, version: returnToOriginal.version });
+    assert.equal(restored.status, 200);
+    assert.equal((await restored.json()).request.id, requestId);
+    assert.equal((await get('development-requests?id=' + requestId)).status, 409);
+    const restoredOutbox = (await (await get('development-outbox')).json()).requests;
+    assert.equal(restoredOutbox.length, 2);
+    assert.equal(restoredOutbox.find(item => item.id === requestId).status, 'declined');
+    assert.equal(restoredOutbox.find(item => item.id === alternateId).current, false);
+  });
+});
+
+test('a connected request exposes verification targets only after the developer approves it', async t => {
+  const { root } = fixture();
+  t.after(clean(root));
+  const probe = createServer();
+  await once(probe.listen(0, '127.0.0.1'), 'listening');
+  const { port } = probe.address();
+  await new Promise(resolveClose => probe.close(resolveClose));
+  assert.equal(run(root, ['onboard', '--manifest', 'manifest.json']).status, 0);
+  const configPath = join(root, '.policy-canvas/config.json');
+  writeFileSync(configPath, JSON.stringify({ ...JSON.parse(readFileSync(configPath, 'utf8')), port }));
+  writeFileSync(join(root, 'codex'), '#!/bin/sh\ncase "$1" in\n --version) printf "codex-cli 999.0.0\\n" ;;\n queue) printf "%s\\n" "--thread --message" ;;\nesac\n', { mode: 0o700 });
+  const origin = 'http://127.0.0.1:' + port;
+  const api = origin + '/p/acme-web/api/';
+  const env = { ...process.env, PATH: root + delimiter + process.env.PATH };
+  const dev = spawn(process.execPath, [cli, 'dev', '--codex-thread', CODEX_THREAD],
+    { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const exit = once(dev, 'exit');
+  try {
+    await Promise.race([once(dev.stdout, 'data'), exit.then(() => { throw new Error('dev exited'); })]);
+    async function post(endpoint, fields, authorization) {
+      const { requestKey, state } = await (await fetch(api + 'workspace')).json();
+      return fetch(api + endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin,
+        'X-Policy-Session': requestKey, ...(authorization && { Authorization: authorization }) },
+      body: JSON.stringify({ frameId: 'login', revision: state.revision, ...fields }) });
+    }
+    const input = { title: '검수 시범', scenario: '검수 화면을 연다', given: '기존 프로젝트가 있다',
+      when: '검수 링크를 연다', then: '프로젝트 설정 화면을 표시한다' };
+    const { source, digest } = (await (await post('draft', { input })).json()).screens.login.draft;
+    const { inspection } = await (await post('inspect-draft', { digest })).json();
+    assert.equal((await post('approve', { digest, inspection })).status, 200);
+    const targets = registerVerification(root, source, input.scenario);
+    const { version } = await (await post('development-request-preview', { digest })).json();
+    const { request } = await (await post('development-request-send', { digest, version })).json();
+    const key = readFileSync(join(root, '.policy-canvas/state/codex-handoff.key'), 'utf8');
+    const auth = 'Bearer ' + key;
+    const handoffToken = handoffTokenFor(key, request.id, version);
+    const exact = api + 'development-requests?id=' + request.id;
+    assert.equal((await fetch(exact)).status, 409);
+    const differentThread = handoffTokenFor(key, request.id, version, '00000000-0000-0000-0000-000000000001');
+    assert.equal((await post('development-request-decision', { requestId: request.id, action: 'open', handoffToken: differentThread }, auth)).status, 403);
+    const opened = await post('development-request-decision', { requestId: request.id, action: 'open', handoffToken }, auth);
+    assert.equal(opened.status, 200);
+    assert.equal((await opened.json()).verificationTargets, undefined);
+    assert.equal((await fetch(exact)).status, 409);
+    const approved = await post('development-request-decision', { requestId: request.id, version, action: 'approved', handoffToken }, auth);
+    assert.equal(approved.status, 200);
+    const data = await approved.json();
+    assert.deepEqual(data.verificationTargets, targets);
+    assert.equal(data.request.codexContinuationPending, false);
+    const read = await (await fetch(exact)).json();
+    assert.deepEqual(read.verificationTargets, targets);
+    assert.equal(read.brief.digest, digest);
+
+    const updatedSource = (await (await post('draft', { input: { ...input, then: '프로젝트 설정 화면과 저장 버튼을 표시한다' } })).json()).screens.login.draft;
+    const next = (await (await post('inspect-draft', { digest: updatedSource.digest })).json()).inspection;
+    assert.equal((await post('approve', { digest: updatedSource.digest, inspection: next })).status, 200);
+    const newer = await (await post('development-request-preview', { digest: updatedSource.digest })).json();
+    const sent = await (await post('development-request-send', { digest: updatedSource.digest, version: newer.version })).json();
+    const nextToken = handoffTokenFor(key, sent.request.id, newer.version);
+    assert.equal((await post('development-request-decision', { requestId: sent.request.id, action: 'open', handoffToken: nextToken }, auth)).status, 200);
+    const card = await post('development-request-decision', { requestId: sent.request.id, version: newer.version,
+      action: 'approved', resumeCodex: true, handoffToken: nextToken }, auth);
+    assert.equal((await card.json()).request.codexContinuationPending, true);
+  } finally {
+    dev.kill('SIGTERM');
+    await exit;
+  }
+});
+
+test('a saved screen change can notify the configured Codex thread once after reconnecting', async t => {
+  const { root } = fixture();
+  t.after(clean(root));
+  const probe = createServer();
+  await once(probe.listen(0, '127.0.0.1'), 'listening');
+  const { port } = probe.address();
+  await new Promise(resolveClose => probe.close(resolveClose));
+  assert.equal(run(root, ['onboard', '--manifest', 'manifest.json']).status, 0);
+  const configPath = join(root, '.policy-canvas/config.json');
+  const config = { ...JSON.parse(readFileSync(configPath, 'utf8')), port };
+  writeFileSync(configPath, JSON.stringify(config));
+  const target = '01234567-0123-0123-0123-0123456789ab';
+  const queueLog = join(root, 'queue.log');
+  writeFileSync(join(root, 'codex'), `#!/bin/sh
+case "$1" in
+  --version) printf "codex-cli 999.0.0\\n" ;;
+  queue)
+    if [ "$2" = "--help" ]; then printf "%s\\n" "--thread --message --resume"; exit 0; fi
+    printf '%s\\n' "$@" >> "$PC_TEST_QUEUE_LOG"
+    ;;
+esac
+`, { mode: 0o700 });
+  const origin = 'http://127.0.0.1:' + port;
+  const api = origin + '/p/acme-web/api/';
+  const outbox = async () => (await fetch(api + 'development-outbox')).json();
+  async function post(endpoint, fields) {
+    const { requestKey, state } = await (await fetch(api + 'workspace')).json();
+    return fetch(api + endpoint, { method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: origin, 'X-Policy-Session': requestKey },
+      body: JSON.stringify({ frameId: 'login', revision: state.revision, ...fields }) });
+  }
+  async function withDev(check) {
+    const env = { ...process.env, PATH: root + delimiter + process.env.PATH, PC_TEST_QUEUE_LOG: queueLog };
+    const dev = spawn(process.execPath, [cli, 'dev'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const exit = once(dev, 'exit');
+    try {
+      await Promise.race([once(dev.stdout, 'data'), exit.then(() => { throw new Error('dev exited'); })]);
+      await check();
+    } finally {
+      dev.kill('SIGTERM');
+      await exit;
+    }
+  }
+  let original;
+  await withDev(async () => {
+    const review = await (await post('screen-change-preview', { operation: '/api/delete-screen' })).json();
+    assert.equal((await post('delete-screen', { reviewVersion: review.version })).status, 200);
+    const draft = (await outbox()).requests[0];
+    const sent = await post('screen-change-request-send', { requestId: draft.id, version: draft.version });
+    assert.equal(sent.status, 200);
+    original = (await sent.json()).request;
+    assert.equal(original.status, 'sent');
+    assert.equal(original.canNotifyCodex, false);
+    assert.equal(original.canReviewApproval, true);
+    assert.equal((await fetch(api + 'development-requests?id=' + original.id)).status, 409);
+    const url = api + 'manual-development-approval-link';
+    const unauthorized = await fetch(url, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ requestId: original.id }) });
+    assert.equal(unauthorized.status, 403);
+    const { approvalUrl } = await (await post('manual-development-approval-link', { requestId: original.id })).json();
+    assert.equal(new URL(approvalUrl).searchParams.get('developmentApproval'), original.id);
+    original.manualToken = new URLSearchParams(new URL(approvalUrl).hash.slice(1)).get('token');
+    assert.equal(existsSync(queueLog), false);
+  });
+  writeFileSync(configPath, JSON.stringify({ ...config, codexThread: target }));
+  await withDev(async () => {
+    const connected = await outbox();
+    assert.equal(connected.codexEnabled, true);
+    assert.equal(connected.requests[0].canNotifyCodex, true);
+    assert.equal(existsSync(queueLog), false);
+    const fields = { requestId: original.id, version: original.version, notifyCodex: true };
+    const response = await post('screen-change-request-send', fields);
+    assert.equal(response.status, 200);
+    const { request } = await response.json();
+    assert.equal(request.id, original.id);
+    assert.equal(request.version, original.version);
+    assert.equal(request.sentAt, original.sentAt);
+    assert.equal(request.codexNotificationPending, true);
+    assert.equal(request.canReviewApproval, false);
+    assert.equal((await post('manual-development-approval-link', { requestId: request.id })).status, 409);
+    assert.equal((await post('browser-development-decision', { requestId: request.id, action: 'open', token: original.manualToken })).status, 403);
+    assert.equal((await fetch(api + 'development-requests?id=' + request.id)).status, 409);
+    for (let attempt = 0; attempt < 50 && (await outbox()).requests[0].status !== 'queued'; attempt++) {
+      await new Promise(resolveWait => setTimeout(resolveWait, 100));
+    }
+    const queued = (await outbox()).requests;
+    assert.equal(queued.length, 1);
+    assert.equal(queued[0].status, 'queued');
+    assert.equal(queued[0].canNotifyCodex, false);
+    const args = readFileSync(queueLog, 'utf8').trim().split('\n');
+    assert.deepEqual(args.slice(0, 5), ['queue', '--resume', '--thread', target, '--message']);
+    assert.ok(args[5].includes(origin + '/p/acme-web/?inbox=' + original.id));
+    assert.ok(args[5].includes('policy_canvas_confirm_development_request'));
+    assert.equal((await post('screen-change-request-send', fields)).status, 200);
+    assert.equal((await outbox()).requests[0].status, 'queued');
+    assert.equal(readFileSync(queueLog, 'utf8').trim().split('\n').length, 6);
+
+    const approval = new URL(args[5].match(/http:\/\/\S+\?developmentApproval=\S+/)[0]);
+    assert.equal(approval.origin, origin);
+    assert.equal(approval.searchParams.get('developmentApproval'), request.id);
+    const token = new URLSearchParams(approval.hash.slice(1)).get('token');
+    assert.match(token, /^[a-f0-9]{64}$/);
+    assert.ok(args[5].includes('open_in_codex'));
+    const page = await fetch(approval);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /<dialog id="development-approval"/);
+    const decide = (action, patch) => post('browser-development-decision', { requestId: request.id, token, action, ...patch });
+    assert.equal((await decide('open', { token: '0'.repeat(64) })).status, 403);
+    assert.equal((await decide('approved', { version: request.version })).status, 409);
+    const { request: awaiting, brief, version } = await (await decide('open')).json();
+    assert.equal(awaiting.status, 'awaiting');
+    assert.equal(brief.screen.id, 'login');
+    assert.equal(version, request.version);
+    assert.equal((await fetch(api + 'development-requests?id=' + request.id)).status, 409);
+    assert.equal((await decide('approved', { version: '0'.repeat(64) })).status, 409);
+    const { request: approved } = await (await decide('approved', { version })).json();
+    assert.equal(approved.status, 'approved');
+    assert.equal(approved.codexContinuationPending, true);
+    assert.equal((await decide('approved', { version })).status, 200);
+    assert.equal((await decide('declined', { version })).status, 409);
+    assert.equal((await fetch(api + 'development-requests?id=' + request.id)).status, 200);
+
+    for (let attempt = 0; attempt < 50 && (await outbox()).requests[0].codexContinuationPending; attempt++) {
+      await new Promise(resolveWait => setTimeout(resolveWait, 100));
+    }
+    assert.equal((await outbox()).requests[0].codexContinuationPending, false);
+    const notifications = readFileSync(queueLog, 'utf8').trim().split('\nqueue\n');
+    assert.equal(notifications.length, 2);
+    const [resume, threadFlag, destination, messageFlag, ...message] = notifications[1].split('\n');
+    assert.deepEqual([resume, threadFlag, destination, messageFlag], ['--resume', '--thread', target, '--message']);
+    assert.match(message.join('\n'), /개발을 승인했습니다/);
+    assert.ok(message.join('\n').includes(version));
+    assert.ok(message.join('\n').includes(request.id));
+    assert.doesNotMatch(message.join('\n'), /token=|developmentApproval/);
+    const received = run(root, ['development-requests', '--url', origin, '--project', 'acme-web', '--request', request.id]);
+    assert.equal(received.status, 0, received.stderr);
+    const briefFromCli = JSON.parse(received.stdout);
+    assert.equal(briefFromCli.request.status, 'approved');
+    assert.equal(briefFromCli.version, version);
+  });
+});
+
+test('unopened policy requests can switch to manual approval after the Codex recipient changes or is disabled', async t => {
+  const { root } = fixture();
+  t.after(clean(root));
+  assert.equal(run(root, ['onboard', '--manifest', 'manifest.json']).status, 0);
+  const probe = createServer();
+  await once(probe.listen(0, '127.0.0.1'), 'listening');
+  const { port } = probe.address();
+  await new Promise(done => probe.close(done));
+  const configPath = join(root, '.policy-canvas/config.json');
+  writeFileSync(configPath, JSON.stringify({ ...JSON.parse(readFileSync(configPath, 'utf8')), port }));
+  writeFileSync(join(root, 'codex'), '#!/bin/sh\ncase "$1:$2" in\n --version:) printf "codex-cli 999.0.0\\n" ;;\n queue:--help) printf "%s\\n" "--thread --message" ;;\n *) exit 1 ;;\nesac\n',
+    { mode: 0o700 });
+  const env = { ...process.env, PATH: root + delimiter + process.env.PATH };
+  const origin = 'http://127.0.0.1:' + port;
+  const api = origin + '/p/acme-web/api/';
+  const workspace = () => fetch(api + 'workspace').then(res => res.json());
+  const outbox = () => fetch(api + 'development-outbox').then(res => res.json());
+  async function post(route, fields, authorization) {
+    const { requestKey, state } = await workspace();
+    return fetch(api + route, { method: 'POST',
+      headers: { Origin: origin, 'X-Policy-Session': requestKey, 'Content-Type': 'application/json',
+        ...(authorization && { Authorization: authorization }) },
+      body: JSON.stringify({ revision: state.revision, ...fields }),
+    });
+  }
+  async function withThread(thread, verify) {
+    const dev = spawn(process.execPath, [cli, 'dev', '--codex-thread', thread], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const exited = once(dev, 'exit');
+    try {
+      await Promise.race([once(dev.stdout, 'data'), exited.then(() => { throw new Error('dev exited'); })]);
+      await verify();
+    } finally {
+      dev.kill('SIGTERM');
+      await exited;
+    }
+  }
+  async function makeRequest(frameId) {
+    const input = { title: frameId + ' 정책', scenario: '화면을 확인한다', given: '프로젝트가 있다',
+      when: '화면을 연다', then: '저장 버튼을 보여준다' };
+    const draft = await post('draft', { frameId, input });
+    assert.equal(draft.status, 200, await draft.clone().text());
+    const { digest } = (await draft.json()).screens[frameId].draft;
+    const { inspection } = await (await post('inspect-draft', { frameId, digest })).json();
+    assert.equal((await post('approve', { frameId, digest, inspection })).status, 200);
+    const { version } = await (await post('development-request-preview', { frameId, digest })).json();
+    const delivery = await post('development-request-send', { frameId, digest, version });
+    assert.equal(delivery.status, 201);
+    const { request } = await delivery.json();
+    return { requestId: request.id, version };
+  }
+  let key;
+  const requests = [];
+  await withThread(CODEX_THREAD, async () => {
+    key = readFileSync(join(root, '.policy-canvas/state/codex-handoff.key'), 'utf8');
+    for (const frameId of ['login', 'home', 'tokens']) requests.push(await makeRequest(frameId));
+    const opened = requests[2];
+    assert.equal((await post('development-request-decision', { ...opened, action: 'open',
+      handoffToken: handoffTokenFor(key, opened.requestId, opened.version) }, 'Bearer ' + key)).status, 200);
+  });
+  const restartModes = ['00000000-0000-0000-0000-000000000001', 'off'];
+  for (const [index, thread] of restartModes.entries()) {
+    await withThread(thread, async () => {
+      const target = requests[index];
+      const entries = (await outbox()).requests;
+      const entry = entries.find(row => row.id === target.requestId);
+      assert.equal(entry.codexNotificationPending, false);
+      assert.equal(entry.canSwitchToManualApproval, true);
+      assert.equal(entries.find(row => row.id === requests[2].requestId).canSwitchToManualApproval, false);
+      assert.equal((await post('manual-development-approval-link', { ...requests[2], switchToManual: true })).status, 409);
+      assert.equal((await post('manual-development-approval-link', { ...target, version: '0'.repeat(64), switchToManual: true })).status, 409);
+      const switched = await post('manual-development-approval-link', { ...target, switchToManual: true });
+      assert.equal(switched.status, 200);
+      const { approvalUrl } = await switched.json();
+      const token = new URLSearchParams(new URL(approvalUrl).hash.slice(1)).get('token');
+      const oldToken = handoffTokenFor(key, target.requestId, target.version);
+      assert.equal((await post('browser-development-decision', { ...target, token: oldToken, action: 'open' })).status, 403);
+      assert.equal((await post('development-request-decision', { ...target, handoffToken: oldToken, action: 'open' }, 'Bearer ' + key)).status, 403);
+      assert.equal((await post('browser-development-decision', { ...target, token, action: 'open' })).status, 200);
+      const read = () => fetch(api + 'development-requests?id=' + target.requestId);
+      assert.equal((await read()).status, 409);
+      const approved = await post('browser-development-decision', { ...target, token, action: 'approved' });
+      assert.equal(approved.status, 200);
+      assert.equal((await approved.json()).request.codexContinuationPending, false);
+      assert.equal((await read()).status, 200);
+    });
   }
 });

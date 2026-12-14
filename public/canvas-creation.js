@@ -1,31 +1,23 @@
 import {
   board,
   boardAction,
-  dialogueTarget,
   notice,
   projectUrl,
+  refreshWorkspaceSession,
   request,
   reviewTimeFormat,
   ui,
   work,
 } from './canvas-context.js';
-import {
-  activity,
-  conversationState,
-  editState,
-  navigationState,
-  policyState,
-  workspaceState,
-} from './canvas-state.js';
+import { activity, conversationState, navigationState, policyState, workspaceState } from './canvas-state.js';
 
 export function createCreation({
   conversationsCommands,
   navigationCommands,
+  outboxCommands,
   policyCommands,
   reviewCommands,
   shellCommands,
-  startupCommands,
-  workflowCommands,
 }) {
   let screenRegistrationId;
   let policyRegistrationId;
@@ -207,28 +199,37 @@ export function createCreation({
     container.append(findings);
   }
 
-  function reviewCanvasChange(path, payload, afterSave, sourceError) {
+  function renderScreenChangeReview({ title, change }, keepInstruction = false) {
+    ui['screen-change-title'].textContent = changeActions[change.action] + ' 전 정책 검토';
+    ui['screen-change-name'].textContent = title;
+    ui['screen-change-description'].textContent = outboxCommands.screenChangeDescription(change);
+    ui['screen-change-error'].hidden = true;
+    const elementEdit = Boolean(change.elementEdit);
+    ui['screen-change-instruction-field'].hidden = !elementEdit;
+    if (!keepInstruction) ui['screen-change-instruction'].value = '';
+    ui['apply-and-open-development'].hidden = !elementEdit;
+    const confirm = ui['confirm-screen-change'];
+    confirm.textContent = '범위 확인 후 ' + changeActions[change.action];
+    confirm.classList.toggle('screen-delete-button', change.action === 'delete');
+    confirm.classList.toggle('primary', change.action !== 'delete' && !elementEdit);
+    confirm.classList.toggle('secondary', change.action === 'delete' || elementEdit);
+    renderChangeScope(ui['screen-change-scope'], change);
+  }
+
+  function reviewCanvasChange(path, payload, afterSave, sourceError, prepare) {
     return shellCommands.perform('정책과의 충돌을 확인하고 있습니다.', async () => {
       if (sourceError) sourceError.hidden = true;
       try {
-        const preview = await request('/api/screen-change-preview', { ...payload, operation: path });
+        await prepare?.();
+        const revision = workspaceState.state.revision;
+        const preview = await request('/api/screen-change-preview', { ...payload, revision, operation: path });
         notice('');
-        const { version, title, change } = preview;
-        if (!change) {
+        if (!preview.change) {
           await afterSave(preview);
           return;
         }
-        pendingScreenChange = { path, payload, version, afterSave };
-        ui['screen-change-title'].textContent = changeActions[change.action] + ' 전 정책 검토';
-        ui['screen-change-name'].textContent = title;
-        ui['screen-change-description'].textContent = change.description;
-        ui['screen-change-error'].hidden = true;
-        const confirm = ui['confirm-screen-change'];
-        confirm.textContent = '범위 확인 후 ' + changeActions[change.action];
-        confirm.classList.toggle('screen-delete-button', change.action === 'delete');
-        confirm.classList.toggle('primary', change.action !== 'delete');
-        confirm.classList.toggle('secondary', change.action === 'delete');
-        renderChangeScope(ui['screen-change-scope'], change);
+        pendingScreenChange = { path, payload, revision, preview, afterSave };
+        renderScreenChangeReview(preview);
         screenChangeDialog.showModal();
       } catch (error) {
         if (!sourceError) throw error;
@@ -237,6 +238,23 @@ export function createCreation({
         sourceError.hidden = false;
       }
     });
+  }
+
+  async function confirmScreenChange(review, instruction) {
+    const { path, payload } = review;
+    const submit = ({ revision, preview }) => request(path, { ...payload, revision, reviewVersion: preview.version, instruction });
+    try { return await submit(review); }
+    catch (error) {
+      if (error.code !== 'workspace_session_changed') throw error;
+      const revision = await refreshWorkspaceSession();
+      const preview = await request('/api/screen-change-preview', { ...payload, revision, operation: path });
+      if (!preview.change) throw new Error('변경할 시안이 바뀌었습니다. 현재 시안을 다시 열어 확인해 주세요.');
+      const refreshed = { ...review, revision, preview };
+      pendingScreenChange = refreshed;
+      if (preview.fingerprint && preview.fingerprint === review.preview.fingerprint) return submit(refreshed);
+      renderScreenChangeReview(preview, true);
+      throw new Error('세션이 갱신되는 동안 검토 내용이 변경되었습니다. 새 범위를 확인한 뒤 적용해 주세요.');
+    }
   }
 
   function renderDeletedScreensOpener(count) {
@@ -324,35 +342,6 @@ export function createCreation({
     unlinkedPoliciesDialog.showModal();
   }
 
-  function renderScreenAuthoring(frameId) {
-    const entry = conversationsCommands.currentConversation(frameId);
-    const { screenProposal, screenReceipt } = conversationsCommands.chatWork(frameId);
-    const canAuthor = Boolean((workspaceState.screenAuthoring || entry?.canvasFileId) && !editState.screenEditing && !policyState.reviewFrame &&
-      (navigationState.frames.has(frameId) || conversationsCommands.isProjectPolicyConversation(entry)));
-    ui['author-screen'].hidden = !canAuthor || workflowCommands.conversationWorkflow(entry);
-    ui['author-screen'].disabled = activity.busy;
-    const staleProposal = screenProposal?.policyDigest && screenProposal.policyDigest !== entry?.workflowPolicy?.digest;
-    const showProposal = canAuthor && screenProposal && !staleProposal;
-    ui['screen-authoring-card'].hidden = !showProposal;
-    ui['register-authored-screen'].disabled = activity.busy;
-    const preview = ui['authored-screen-preview'];
-    if (showProposal) {
-      ui['authored-screen-title'].textContent = screenProposal.spec.title;
-      const params = new URLSearchParams({ screen: frameId, proposal: screenProposal.id });
-      if (conversationsCommands.currentConversation(frameId)) params.set('conversation', conversationState.activeConversationId);
-      const url = projectUrl('/frame?' + params);
-      if (preview.getAttribute('src') !== url) preview.src = url;
-      ui['authored-screen-policy'].hidden = !screenProposal.policySource;
-      reviewCommands.setInlinePolicy('authored-screen-source', screenProposal.policySource);
-    } else if (preview.hasAttribute('src')) preview.removeAttribute('src');
-    ui['authored-screen-receipt'].hidden = Boolean(editState.screenEditing || !screenReceipt);
-    if (screenReceipt) {
-      const link = ui['open-authored-screen'];
-      link.href = projectUrl('/?' + new URLSearchParams({ screen: screenReceipt.id }));
-      link.textContent = screenReceipt.title + ' 화면 열기';
-    }
-  }
-
   function startProjectPolicy(event) {
     const fromEmptyState = event.currentTarget === ui['frame-start-policy'];
     const errorElement = ui['frame-start-error'];
@@ -392,12 +381,15 @@ export function createCreation({
     ui['screen-change-form'].addEventListener('submit', event => {
       event.preventDefault();
       if (!pendingScreenChange) return;
-      const { path, payload, version, afterSave } = pendingScreenChange;
+      const review = pendingScreenChange;
+      const openOutbox = event.submitter === ui['apply-and-open-development'];
+      const instruction = ui['screen-change-instruction-field'].hidden ? undefined : ui['screen-change-instruction'].value.trim();
       withCreationFeedback(async () => {
-        const result = await request(path, { ...payload, reviewVersion: version });
+        const result = await confirmScreenChange(review, instruction);
         screenChangeDialog.close();
-        await afterSave(result);
-      }, ui['screen-change-error'], ui['confirm-screen-change'], ui['cancel-screen-change']);
+        await review.afterSave(result);
+        if (openOutbox) location.assign(projectUrl('/work#requests'));
+      }, ui['screen-change-error'], event.submitter ?? ui['confirm-screen-change'], ui['cancel-screen-change']);
     });
 
     ui['delete-screen'].addEventListener('click', () => {
@@ -539,29 +531,6 @@ export function createCreation({
       }, ui['unlinked-policy-error'], ui['attach-unlinked-policy-submit'], ui['close-unlinked-policies']);
     });
 
-    ui['author-screen'].addEventListener('click', () => {
-      if (!ui.message.value.trim()) {
-        ui.message.value = '새 화면을 만들어 주세요. ';
-        ui.message.dispatchEvent(new Event('input', { bubbles: true }));
-      }
-      ui.message.focus();
-    });
-
-    ui['register-authored-screen'].addEventListener('click', () => {
-      const frameId = dialogueTarget();
-      const proposalId = conversationsCommands.chatWork(frameId).screenProposal?.id;
-      if (!frameId || !proposalId) return;
-      const payload = { frameId, proposalId, conversationId: conversationsCommands.currentConversation(frameId)?.id,
-        policyDigest: conversationsCommands.chatWork(frameId).screenProposal?.policyDigest };
-      void reviewCanvasChange('/api/register-screen', payload, async result => {
-        workspaceState.state = result.state;
-        await startupCommands.start(true, navigationState.selected);
-        notice('화면을 등록하고 전송함에 개발 요청 초안을 저장했습니다.');
-        renderScreenAuthoring(frameId);
-        ui['open-authored-screen'].focus({ preventScroll: true });
-      });
-    });
-
     ui['frame-start-policy'].addEventListener('click', startProjectPolicy);
 
     ui['frame-create-screen'].addEventListener('click', () => ui['new-canvas-screen'].click());
@@ -569,8 +538,8 @@ export function createCreation({
 
   return {
     mount,
+    renderChangeScope,
     renderCreationControls,
-    renderScreenAuthoring,
     reviewCanvasChange,
     singleLine,
   };

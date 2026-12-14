@@ -1,18 +1,23 @@
-import type { Draft, Frame, Message, Policy } from '../../../lib/policy.mjs';
-import type { DesignEditRule } from '../../../lib/composer-edit.mjs';
-import type { ScreenDesign, ScreenSpec, WorkflowForm } from '../../../lib/screen-authoring.mjs';
 import type { CanvasFile } from '../../../lib/canvas-files.mjs';
+import type { Draft, Frame, Message, Policy } from '../../../lib/policy.mjs';
+import type { DesignEditRule, ScreenEditValue } from '../../../lib/composer-edit.mjs';
+import type { ScreenDesign, ScreenSpec, WorkflowForm } from '../../../lib/screen-authoring.mjs';
 interface ScreenEdit {
   artifact: string;
   designRevision?: string;
   history: Message[];
-  applied?: string;
-  preview?: string;
+  applied?: ScreenEditValue;
+  preview?: ScreenEditValue;
 }
 
 interface Decision {
   digest: string;
   at: string;
+  /** Audit details assigned by the server for authenticated channels; absent on earlier records. */
+  actor?: string;
+  channel?: 'cli';
+  projectId?: string;
+  screenId?: string;
 }
 
 interface ApprovalRecord {
@@ -42,6 +47,8 @@ export interface ConversationContent {
   screenProposal?: { id: string; catalog: string; build: string; artifact: string; spec: ScreenSpec; policySource?: string;
     policyDigest?: string; sourcePolicy?: SourcePolicyReference };
   screenReceipt?: { id: string; title: string };
+  canvasFileId?: string;
+  canvasFilePurpose?: 'screen' | 'policy';
   workflowPolicy?: { title: string; source: string; digest: string };
   prototypeProposal?: { id: string; title: string; form: WorkflowForm; screenId: string; draftDigest: string; artifact: string };
   prototypeReceipt?: { id: string; title: string; frameId: string };
@@ -67,8 +74,6 @@ export interface Conversation extends ConversationContent {
   updatedAt: string;
   references?: string[];
   basePolicyId?: string;
-  canvasFileId?: string;
-  canvasFilePurpose?: 'screen' | 'policy';
   /** Snapshot-only: the registered runtime belongs to the current approved screen. */
   prototypeCurrent?: boolean;
   prototypeProposalCurrent?: boolean;
@@ -134,20 +139,40 @@ export interface DevelopmentBrief {
   };
 }
 
+export interface DevelopmentCompletion {
+  commit: string;
+  files: string[];
+  at: string;
+  actor: string;
+}
+
+export interface DevelopmentEvidence {
+  id: string;
+  name: string;
+  mime: 'text/html' | 'image/png' | 'image/jpeg' | 'image/webp';
+  size: number;
+}
+
 export interface AgentDevelopmentRequest {
   id: string;
   sentAt: string;
   version: string;
   brief: DevelopmentBrief & { repository: string | null };
+  approvalRequired?: boolean;
+  codexRecipient?: string | null;
   pending?: boolean;
+  changeTarget?: string;
   queuedAt?: string;
+  queuedWithApprovalLink?: boolean;
   openedAt?: string;
-  decision?: { value: 'approved' | 'declined'; at: string };
+  decision?: { value: 'approved' | 'declined'; at: string; codexHandoff?: { threadId: string; queuedAt?: string } };
+  completion?: DevelopmentCompletion;
+  evidence?: DevelopmentEvidence[];
 }
 
 export interface Workspace {
-  revision: number;
   canvasFiles?: Record<string, CanvasFile>;
+  revision: number;
   screens: Record<string, ScreenWork>;
   operations?: Record<string, OperationWork>;
   createdScreens?: Record<string, CreatedScreen>;

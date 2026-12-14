@@ -1,6 +1,6 @@
+import { canvasHistory } from './canvas-context.js';
 import {
   boardAction,
-  canvasHistory,
   conversationActive,
   dialogueTarget,
   formatReviewTime,
@@ -427,40 +427,6 @@ export function createPolicy({
     });
   }
 
-  function renderPolicyOverview() {
-    const selectedWork = work(navigationState.selected);
-    const selectedRules = framePolicies(navigationState.selected);
-    const accepted = activePolicy(navigationState.selected);
-    const policyCount = selectedRules.length + Number(Boolean(accepted));
-    ui['overview-policy-status'].textContent = policyCount ? policyCount + '개 연결' : selectedWork.draft ? '초안' : '미연결';
-    ui['overview-policy-status'].toggleAttribute('data-available', Boolean(policyCount));
-    ui['overview-policy-summary'].textContent = accepted?.title ?? selectedRules[0]?.title ?? selectedWork.draft?.title ??
-      '이 화면에 적용할 정책을 작성하거나 기존 정책을 연결합니다.';
-    ui['open-policy'].textContent = policyCount ? '정책 보기' : selectedWork.draft ? '정책 초안 보기' : '이 화면의 정책 만들기';
-  }
-
-  function renderPolicyEditorState() {
-    const id = policyTarget();
-    const frame = navigationState.frames.get(id);
-    const record = work();
-    const draft = record.draft;
-    const editing = Boolean(frame && policyState.editingFrame === id);
-    const confirmed = approved();
-    const selectedWork = work(navigationState.selected);
-    ui['no-linked-policy'].hidden = Boolean(framePolicies(id).length || activePolicy(id) || record.sourcePolicy || editing || draft || selectedWork.draft);
-    ui['policy-editor'].hidden = !editing;
-    ui['save-policy-draft'].disabled = activity.busy;
-    ui['edit-policy-draft'].hidden = !draft?.input || confirmed || editing;
-    ui['write-with-ai'].disabled = !frame || activity.busy;
-    ui['write-manually'].disabled = !frame || activity.busy;
-  }
-
-  function updateBoardTags() {
-    boardAction('workspace:state', { tags: Object.fromEntries(Object.entries(workspaceState.state.screens)
-      .filter(([, item]) => item.draft || item.links?.length).map(([id, item]) => [id, approved(id) ? '정책 승인' :
-        item.active || framePolicies(id).length ? '정책 연결' : '정책 초안'])) });
-  }
-
   return {
     activePolicy,
     approved,
@@ -478,8 +444,5 @@ export function createPolicy({
     setPolicy,
     syncPolicyDraft,
     viewableDraftSource,
-    renderPolicyOverview,
-    renderPolicyEditorState,
-    updateBoardTags,
   };
 }

@@ -62,8 +62,10 @@ function renderSettingValues() {
     const details = element('details');
     const date = new Date(record.at);
     const approvedAt = Number.isNaN(date.valueOf()) ? '' : ' · ' + date.toLocaleString('ko-KR');
+    const audit = [record.channel === 'cli' ? 'CLI' : record.channel, record.actor].filter(Boolean).join(' · ');
     details.append(element('summary', record.title + ' · ' + record.frameId),
-      element('p', (record.currentBuild ? '현재 화면 버전' : '이전 화면 버전') + ' · ' + record.commit + approvedAt),
+      element('p', (record.currentBuild ? '현재 화면 버전' : '이전 화면 버전') + ' · ' + record.commit + approvedAt + (audit ? ' · ' + audit : '')),
+      element('code', record.digest),
       element('pre', record.source));
     return details;
   }) : [element('p', '저장된 승인 기록이 없습니다.')]));

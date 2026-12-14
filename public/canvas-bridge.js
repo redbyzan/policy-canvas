@@ -289,6 +289,32 @@
     wheel({ ctrlKey: true, deltaY, clientX, clientY });
   }
 
+  function panBy(dx, dy) {
+    focusRequest++;
+    wheel({ deltaX: -dx, deltaY: -dy });
+  }
+
+  let touchPan;
+  viewport.addEventListener('touchstart', event => {
+    const touch = event.touches[0];
+    touchPan = event.touches.length === 1 ? { id: touch.identifier, x: touch.screenX, y: touch.screenY } : undefined;
+  }, { passive: true });
+  viewport.addEventListener('touchmove', event => {
+    const touch = event.touches[0];
+    if (!touchPan || event.touches.length !== 1 || touch.identifier !== touchPan.id) return;
+    const dx = touch.screenX - touchPan.x;
+    const dy = touch.screenY - touchPan.y;
+    if (!touchPan.started && Math.hypot(dx, dy) < 6) return;
+    touchPan.started = true;
+    event.preventDefault();
+    touchPan.x = touch.screenX;
+    touchPan.y = touch.screenY;
+    panBy(dx, dy);
+  }, { passive: false });
+  for (const type of ['touchend', 'touchcancel']) {
+    viewport.addEventListener(type, () => { touchPan = undefined; }, { passive: true });
+  }
+
   // Imported boards already accept Ctrl-wheel. Normalize the shortcut before
   // their camera handles it so existing build artifacts need no change.
   viewport.addEventListener('wheel', event => {
@@ -398,6 +424,7 @@
 
     const arrowMovement = { ArrowLeft: [-48, 0], ArrowRight: [48, 0], ArrowUp: [0, -48], ArrowDown: [0, 48] };
     visible.addEventListener('keydown', event => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       const delta = Object.hasOwn(arrowMovement, event.key) && arrowMovement[event.key];
       if (!delta) return;
       event.preventDefault();
@@ -565,6 +592,16 @@
     node.dataset.live = 'true';
     media.append(frame);
     preview = { frameId, frame, node, image, hit, controls, status };
+    frame.addEventListener('load', () => {
+      if (preview?.frame !== frame) return;
+      preview.loaded = true;
+      if (!firstVisible && frames.get(frameId)?.html) {
+        firstVisible = true;
+        notify('board:visible', { id: frameId });
+        updateImages();
+      }
+      selectImportedArea();
+    });
     select(frameId);
     focus(frameId, true);
     return preview;
@@ -599,8 +636,14 @@
     const query = new URLSearchParams({ html: frameId });
     if (inspect) query.set('inspect', '1');
     const result = mountPreview(frameId, projectPath + '/frame?' + query, 'HTML 화면', 'HTML 닫기',
-      inspect ? '수정할 섹션을 선택하세요.' : '등록된 HTML 화면');
+      inspect ? '수정할 요소를 선택하세요.' : '등록된 HTML 화면');
     result.htmlMode = mode;
+  }
+
+  function selectImportedArea() {
+    if (!preview?.loaded || !preview.reviewImport) return;
+    preview.frame.contentWindow?.postMessage({ ...preview.reviewImport, type: 'policy-canvas:review-import' }, '*');
+    preview.reviewImport = undefined;
   }
 
   function showDesign(frameId, designRevision) {
@@ -736,7 +779,7 @@
     if (layout.hasAttribute('data-screens-open') && !navigationPane.contains(event.target)) setNavigation(false);
   });
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && layout.hasAttribute('data-screens-open')) {
+    if (event.key === 'Escape' && !event.isComposing && layout.hasAttribute('data-screens-open')) {
       event.preventDefault();
       setNavigation(false, true);
     }
@@ -764,10 +807,15 @@
   });
 
   addEventListener('message', event => {
-    if (event.data?.type === 'policy-canvas:zoom-wheel') {
+    if (['policy-canvas:zoom-wheel', 'policy-canvas:touch-pan'].includes(event.data?.type)) {
       const embedded = event.origin === 'null' ? preview?.frame :
         event.origin === location.origin ? nodes.get(activeExample)?.querySelector('iframe.inline-frame') : undefined;
       if (!embedded || event.source !== embedded.contentWindow) return;
+      if (event.data.type === 'policy-canvas:touch-pan') {
+        const { dx, dy } = event.data;
+        if ([dx, dy].every(delta => Number.isFinite(delta) && Math.abs(delta) <= 4096)) panBy(dx, dy);
+        return;
+      }
       const { deltaY, x, y } = event.data;
       if (!Number.isFinite(deltaY) || !deltaY || ![x, y].every(value => Number.isFinite(value) && value >= 0 && value <= 1)) return;
       const bounds = embedded.getBoundingClientRect();
@@ -778,10 +826,14 @@
       if (event.data?.type === 'policy-canvas:area') {
         if (preview.pmMode !== 'inspect' && !preview.htmlMode && !preview.editing &&
             !(preview.designView && frames.get(preview.frameId)?.html)) return;
-        const { anchor, section, label, point, automaticEdit } = event.data;
+        const { anchor, section, label, point, htmlContext, reviewImportId } = event.data;
         preview.areaPoint = [point?.x, point?.y].every(value => Number.isFinite(value) && value >= 0 && value <= 1)
           ? point : { x: .5, y: .5 };
-        notify('board:area', { frameId: preview.frameId, anchor, section, label, automaticEdit, point: areaPosition() });
+        notify('board:area', { frameId: preview.frameId, anchor, section, label, htmlContext, reviewImportId,
+          inspectHtml: preview.htmlMode === 'inspect' || (preview.editing && Boolean(frames.get(preview.frameId)?.html)),
+          point: areaPosition() });
+      } else if (preview.htmlMode === 'inspect' && event.data?.type === 'policy-canvas:review-import-miss') {
+        notify('board:review-import-miss', { frameId: preview.frameId, reviewImportId: event.data.reviewImportId });
       } else if (preview.pmMode) {
         const { type, step, version } = event.data ?? {};
         const comparison = preview.pmMode === 'compare';
@@ -805,8 +857,16 @@
       } else if (preview.editing && event.data?.type === 'policy-canvas:edit-ready') {
         preview.status.textContent = '수정할 컴포넌트를 선택하세요.';
       } else if (preview.editing && event.data?.type === 'policy-canvas:edit-selected') {
-        preview.status.textContent = '등록 컴포넌트 선택됨';
+        preview.status.textContent = '수정할 영역 선택됨';
         notify('board:edit-selected', { frameId: preview.frameId, designRevision: preview.designRevision, component: event.data.component });
+      } else if (preview.editing && event.data?.type === 'policy-canvas:edit-resize') {
+        notify('board:edit-resize', { designRevision: preview.designRevision, width: event.data.width, height: event.data.height });
+      } else if (preview.editing && event.data?.type === 'policy-canvas:edit-move') {
+        notify('board:edit-move', { designRevision: preview.designRevision, translate: event.data.translate });
+      } else if (preview.editing && event.data?.type === 'policy-canvas:edit-order') {
+        notify('board:edit-order', { designRevision: preview.designRevision, component: event.data.component, childOrder: event.data.childOrder });
+      } else if (preview.editing && event.data?.type === 'policy-canvas:edit-metrics') {
+        notify('board:edit-metrics', { designRevision: preview.designRevision, component: event.data.component, metrics: event.data.metrics });
       } else if (preview.editing && event.data?.type === 'policy-canvas:edit-unavailable') {
         notify('board:edit-unavailable', { frameId: preview.frameId, designRevision: preview.designRevision });
         closePreviewFromControl();
@@ -843,6 +903,13 @@
         break;
       case 'workspace:pm-open': openPmPilot(action.id, action.mode); break;
       case 'workspace:html-open': openHtmlScreen(action.id, action.inspect === true); break;
+      case 'workspace:review-import':
+        openHtmlScreen(action.id, true);
+        if (preview?.frameId === action.id && preview.htmlMode === 'inspect') {
+          preview.reviewImport = { reviewImportId: action.reviewImportId, anchor: action.anchor };
+          selectImportedArea();
+        }
+        break;
       case 'workspace:pm-close':
         if (preview?.pmMode) closePreview();
         break;
@@ -853,6 +920,9 @@
         break;
       case 'workspace:run': startReview(action.run, action.sample); break;
       case 'workspace:edit-open': startEdit(action.frameId, action.designRevision, action.preselected); break;
+      case 'workspace:area-parent':
+        preview?.frame.contentWindow?.postMessage({ type: 'policy-canvas:area-parent' }, '*');
+        break;
       case 'workspace:area-clear':
         if (preview) preview.areaPoint = undefined;
         preview?.frame.contentWindow?.postMessage({ type: 'policy-canvas:area-clear' }, '*');
@@ -861,6 +931,12 @@
       case 'workspace:edit-spacing':
         if (preview?.editing && preview.frameId === action.frameId && preview.designRevision === action.designRevision) {
           preview.frame.contentWindow?.postMessage({ type: 'policy-canvas:edit-spacing', spacing: action.spacing }, '*');
+        }
+        break;
+      case 'workspace:edit-patch':
+        if (preview?.editing && preview.frameId === action.frameId && preview.designRevision === action.designRevision) {
+          preview.frame.contentWindow?.postMessage({ type: 'policy-canvas:edit-patch', patch: action.patch, resizable: action.resizable,
+            reorderable: action.reorderable }, '*');
         }
         break;
       case 'workspace:state': draftTags = action.tags; refreshTags(); refreshSelection(); break;

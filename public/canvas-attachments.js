@@ -164,9 +164,9 @@ export function createAttachments({ composerCommands, conversationsCommands }) {
 
   return {
     attachmentChip,
-    draftAttachments: key => attachmentDrafts.get(key) ?? [],
-    clearAttachmentDraft: key => attachmentDrafts.delete(key),
-    clearAttachmentNotice: key => attachmentNotices.delete(key),
+    attachmentDrafts,
+    attachmentNotices,
+    encodeAttachment,
     mount,
     renderAttachments,
   };

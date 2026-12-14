@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -21,7 +21,7 @@ test('저장소의 구현 근거는 실제 소스에서 한 곳을 가리킨다'
   }
 });
 
-test('공용 브라우저 입력이 바뀌면 연결된 Cucumber 결과 버전만 갱신한다', t => {
+test('공용 브라우저 입력이 바뀌면 연결된 Cucumber 결과 버전만 갱신한다', async t => {
   const root = mkdtempSync(join(tmpdir(), 'canvas-browser-version-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, 'policies'));
@@ -40,19 +40,19 @@ test('공용 브라우저 입력이 바뀌면 연결된 Cucumber 결과 버전�
   write('policies/implementations.json', JSON.stringify({
     version: 1, projects: { canvas: [entry] }, cucumberInputGroups: { browser: ['transport.js'] },
   }));
-  const tests = () => policyImplementation(root, 'canvas', source, true)[0].productTests;
-  const [beforeNode, beforeCucumber] = tests();
+  const tests = async () => (await policyImplementation(root, 'canvas', source, true))[0].productTests;
+  const [beforeNode, beforeCucumber] = await tests();
   assert.ok(beforeCucumber.version);
   write('transport.js', 'export const ready = true;\n');
-  const [afterNode, afterCucumber] = tests();
+  const [afterNode, afterCucumber] = await tests();
   assert.equal(afterNode.version, beforeNode.version);
   assert.notEqual(afterCucumber.version, beforeCucumber.version);
   assert.equal(afterCucumber.runnable, true);
   rmSync(join(root, 'transport.js'));
-  assert.equal(tests()[1].status, 'unavailable');
+  assert.equal((await tests())[1].status, 'unavailable');
 });
 
-test('구현 검사 결과는 연결된 정책과 실제 소스 버전에만 적용한다', () => {
+test('구현 검사 결과는 연결된 정책과 실제 소스 버전에만 적용한다', async () => {
   const root = mkdtempSync(join(tmpdir(), 'canvas-implementation-'));
   try {
     mkdirSync(join(root, 'policies'));
@@ -66,21 +66,22 @@ test('구현 검사 결과는 연결된 정책과 실제 소스 버전에만 적
       checks:[{path:'login.test.mjs', test:'the form is visible'}] };
     writeFileSync(join(root, 'policies/implementations.json'), JSON.stringify({ version:1, projects:{ login:[entry] } }));
     const lookup = (project = 'login', text = policy) => policyImplementation(root, project, text);
-    assert.equal(lookup()[0].status, 'unverified');
+    assert.equal((await lookup())[0].status, 'unverified');
     assert.equal(verifyPolicyImplementation(root, 'login'), true);
-    assert.equal(lookup()[0].status, 'passed');
-    assert.equal(lookup()[0].implementation[0].excerpt, source.trim());
-    assert.deepEqual(lookup('other'), []);
-    assert.deepEqual(lookup('login', policy.replace('is visible','is concealed')), []);
+    const [verified] = await lookup();
+    assert.equal(verified.status, 'passed');
+    assert.equal(verified.implementation[0].excerpt, source.trim());
+    assert.deepEqual(await lookup('other'), []);
+    assert.deepEqual(await lookup('login', policy.replace('is visible','is concealed')), []);
     writeFileSync(join(root, 'product.mjs'), source.replace('true', 'false'));
-    assert.equal(lookup()[0].status, 'unverified');
+    assert.equal((await lookup())[0].status, 'unverified');
     writeFileSync(join(root, 'login.test.mjs'), "import { test } from 'node:test';\ntest('another test', () => {});\n");
     assert.equal(verifyPolicyImplementation(root, 'login'), false);
     // A missing selected test is an execution error, not a verdict.
-    assert.equal(lookup()[0].status, 'unverified');
-    assert.match(lookup()[0].productTests[0].lastAttempt.message, /찾지 못/);
+    assert.equal((await lookup())[0].status, 'unverified');
+    assert.match((await lookup())[0].productTests[0].lastAttempt.message, /찾지 못/);
     rmSync(join(root, 'product.mjs'));
-    assert.equal(lookup()[0].status, 'unavailable');
+    assert.equal((await lookup())[0].status, 'unavailable');
   } finally {
     rmSync(root, { recursive:true, force:true });
   }
@@ -132,22 +133,23 @@ Given('접수 화면이 열려 있다', function () { assert.equal(typeof submit
 When('접수를 제출한다', function () { this.result = submit(); });
 Then('등록 완료를 표시한다', function () { assert.equal(this.result, '등록 완료'); });
 `);
-    const precedingScenarios = Array.from({ length: 100 }, (_, index) => `기존 접수 ${index + 1}`);
-    const precedingPolicy = 'Feature: 기존 접수\n' + precedingScenarios.map(scenario =>
-      `  Scenario: ${scenario}\n    Given 접수 화면이 열려 있다\n    When 접수를 제출한다\n    Then 등록 완료를 표시한다\n`).join('');
-    await writeFile(join(root, 'policies/existing-registration.feature'), precedingPolicy);
-    const entry = {
+    const mapping = {
       policyFile: 'policies/registration.feature', policySha256: hash(policy.source), scenario: input.scenario, baseCommit: baseline,
       implementation: [{ path: 'product.mjs', anchor: 'export function submit', lines: 1 }], checks: [],
       cucumber: { support: ['registration.steps.mjs'] },
     };
+    const precedingScenarios = Array.from({ length: 100 }, (_, index) => '기존 접수 ' + (index + 1));
+    const precedingPolicy = 'Feature: 기존 접수\n' + precedingScenarios.map(scenario =>
+      '  Scenario: ' + scenario + '\n    Given 접수 화면이 열려 있다\n').join('');
+    const precedingFile = 'policies/existing-registration.feature';
+    await writeFile(join(root, precedingFile), precedingPolicy);
     const precedingDigest = hash(precedingPolicy);
     const precedingEntries = precedingScenarios.map(scenario => ({
-      ...entry, policyFile: 'policies/existing-registration.feature', policySha256: precedingDigest, scenario,
+      ...mapping, policyFile: precedingFile, policySha256: precedingDigest, scenario,
     }));
-    await writeFile(join(root, 'policies/implementations.json'), JSON.stringify({
-      version: 1, projects: { [product.id]: [...precedingEntries, entry] },
-    }));
+    const writeMapping = entry => writeFile(join(root, 'policies/implementations.json'),
+      JSON.stringify({ version: 1, projects: { [product.id]: [...precedingEntries, entry] } }));
+    await writeMapping(mapping);
     const run = () => api(server, '/api/policy-implementation/run', selector);
     view = await api(server, '/api/policy-implementation', selector);
     assert.deepEqual(view.evidence.map(record => record.scenario), [input.scenario]);
@@ -156,9 +158,21 @@ Then('등록 완료를 표시한다', function () { assert.equal(this.result, '�
     assert.equal(view.evidence[0].cucumber.runnable, false);
     await assert.rejects(run, /개발 완료가 기록된 뒤/);
 
+    const implementationFiles = ['policies/registration.feature', precedingFile, 'product.mjs',
+      'registration.steps.mjs', 'policies/implementations.json'];
+    git(['add', '--', ...implementationFiles]);
+    git(['-c', 'user.name=Canvas Test', '-c', 'user.email=canvas@example.test', '-c', 'commit.gpgsign=false',
+      'commit', '--quiet', '-m', '신규 접수 화면의 정책, 구현과 테스트']);
+    assert.deepEqual(git(['diff', '--name-only', baseline, 'HEAD']).split('\n').sort(), implementationFiles.sort());
+
     const cli = fileURLToPath(new URL('../scripts/policy-canvas.mjs', import.meta.url));
-    const complete = spawnSync(process.execPath, [cli, 'complete-implementation', '--project', product.id,
-      '--policy', 'policies/registration.feature'], { cwd: root, encoding: 'utf8' });
+    const markComplete = () => spawnSync(process.execPath, [cli, 'complete-implementation', '--project', product.id,
+      '--screen', receipt.id, '--policy', 'policies/registration.feature'], { cwd: root, encoding: 'utf8' });
+    await writeFile(join(root, 'registration[steps].mjs'), 'export {};\n');
+    await writeMapping({ ...mapping, cucumber: { support: ['registration[steps].mjs'] } });
+    assert.equal(markComplete().status, 1);
+    await writeMapping(mapping);
+    const complete = markComplete();
     assert.equal(complete.status, 0, complete.stderr);
     view = await api(server, '/api/policy-implementation', selector);
     assert.equal(view.evidence[0].cucumber.runnable, true);
@@ -166,6 +180,17 @@ Then('등록 완료를 표시한다', function () { assert.equal(this.result, '�
     assert.equal(checked.status, 'passed');
     assert.equal(checked.cases, 1);
     assert.equal(checked.outcomes.PASSED, 3);
+
+    const secondDraftId = 'draft-' + '3'.repeat(32);
+    await api(server, '/api/create-unlinked-policy', { policyDraftId: secondDraftId, input });
+    const secondRequest = { ...request, screenId: 'manual-' + '4'.repeat(32), policyDraftId: secondDraftId };
+    const secondPreview = await api(server, '/api/screen-change-preview', { ...secondRequest, operation: '/api/create-screen' });
+    const second = await api(server, '/api/create-screen', { ...secondRequest, reviewVersion: secondPreview.version });
+    const secondSelector = { ...selector, frameId: second.receipt.id, digest: second.policyDigest };
+    const secondView = await api(server, '/api/policy-implementation', secondSelector);
+    assert.equal(secondView.evidence[0].cucumber.blocked, true);
+    assert.equal(secondView.evidence[0].cucumber.result, null);
+    await assert.rejects(() => api(server, '/api/policy-implementation/run', secondSelector), /개발 완료가 기록된 뒤/);
 
     await writeFile(join(root, 'product.mjs'), implementation.replace('등록 완료', '접수 오류'));
     view = await api(server, '/api/policy-implementation', selector);
@@ -177,7 +202,7 @@ Then('등록 완료를 표시한다', function () { assert.equal(this.result, '�
   }
 });
 
-test('Node 판정과 실행 오류를 분리하고 이전 판정은 같은 정책·시나리오 계보만 보여 준다', () => {
+test('Node 판정과 실행 오류를 분리하고 이전 판정은 같은 정책·시나리오 계보만 보여 준다', async () => {
   const root = mkdtempSync(join(tmpdir(), 'canvas-product-tests-'));
   try {
     mkdirSync(join(root, 'policies'));
@@ -191,13 +216,13 @@ test('Node 판정과 실행 오류를 분리하고 이전 판정은 같은 정�
       implementation: [{ path: 'product.mjs', anchor: 'export const form', lines: 1 }], checks: [{ path: 'login.test.mjs', test: 'visible' }] };
     const registry = entries => writeFileSync(join(root, 'policies/implementations.json'), JSON.stringify({ version: 1, projects: { login: entries } }));
     registry([entry]);
-    const view = (text = policy, completion = false) => policyImplementationResponse(root, 'login', text, false, completion);
+    const view = (text = policy, screenId) => policyImplementationResponse(root, 'login', text, false, screenId);
     const store = join(root, '.policy-canvas/implementation-receipts.json');
     mkdirSync(join(root, '.policy-canvas'));
     const legacy = 'f'.repeat(64);
     writeFileSync(store, JSON.stringify({ version: 1, projects: { login: { [legacy]: { checkedAt: '2020-01-01T00:00:00.000Z', status: 'passed' } } } }));
     assert.equal(verifyPolicyImplementation(root, 'login'), true);
-    let node = view().evidence[0].productTests[0];
+    let node = (await view()).evidence[0].productTests[0];
     assert.equal(node.kind, 'node');
     assert.equal(node.runnable, false);
     assert.equal(node.status, 'passed');
@@ -207,7 +232,7 @@ test('Node 판정과 실행 오류를 분리하고 이전 판정은 같은 정�
     // A failed assertion is a verdict.
     suite("test('visible', () => assert.equal(1, 2));\n");
     assert.equal(verifyPolicyImplementation(root, 'login'), false);
-    const failed = view().evidence[0].productTests[0];
+    const failed = (await view()).evidence[0].productTests[0];
     assert.equal(failed.status, 'failed');
     assert.equal(failed.lastAttempt, undefined);
     assert.deepEqual(failed.previous.map(item => item.status), ['passed']);
@@ -216,41 +241,41 @@ test('Node 판정과 실행 오류를 분리하고 이전 판정은 같은 정�
     // A syntax error is an execution error; the existing verdict for the same input survives it.
     suite("test('visible', () => assert.equal(1, 2));\nthis is not javascript(\n");
     assert.equal(verifyPolicyImplementation(root, 'login'), false);
-    assert.equal(view().evidence[0].productTests[0].status, 'unverified');
+    assert.equal((await view()).evidence[0].productTests[0].status, 'unverified');
     suite("test('visible', () => assert.equal(1, 2));\n");
-    assert.equal(view().evidence[0].productTests[0].status, 'failed');
-    assert.equal(view().evidence[0].productTests[0].lastAttempt, undefined);
+    assert.equal((await view()).evidence[0].productTests[0].status, 'failed');
+    assert.equal((await view()).evidence[0].productTests[0].lastAttempt, undefined);
     suite("test('visible', () => {});\n");
     assert.equal(verifyPolicyImplementation(root, 'login'), true);
     suite("test('visible', () => assert.equal(1, 2));\n");
     writeFileSync(join(root, 'product.mjs'), 'export const form = true;\nexport const noise = 1;\n');
-    assert.equal(view().evidence[0].productTests[0].status, 'unverified');
+    assert.equal((await view()).evidence[0].productTests[0].status, 'unverified');
     writeFileSync(join(root, 'product.mjs'), 'export const form = true;\n');
     writeFileSync(join(root, 'login.test.mjs'), "import { test } from 'node:test';\ntest('visible', () => {});\nthrow new Error('boom');\n");
     assert.equal(verifyPolicyImplementation(root, 'login'), false);
-    const errored = view().evidence[0].productTests[0];
+    const errored = (await view()).evidence[0].productTests[0];
     assert.equal(errored.status, 'unverified');
     assert.ok(errored.lastAttempt.message);
 
     // Same scenario title in a different policy file never supplies history.
     writeFileSync(join(root, 'policies/other.feature'), other);
     registry([entry, { ...entry, policyFile: 'policies/other.feature', policySha256: hash(other), scenario: 'Other form' }]);
-    assert.deepEqual(view(other).evidence[0].productTests[0].previous, []);
+    assert.deepEqual((await view(other)).evidence[0].productTests[0].previous, []);
 
     // A changed policy without a mapping keeps history only when the policy file is a known source of the selection.
     const revised = policy.replace('is visible', 'is shown');
-    const without = view(revised);
+    const without = await view(revised);
     assert.deepEqual(without.evidence, []);
     assert.equal(without.needsReconnection, undefined);
     writeFileSync(join(root, 'policies/login.feature'), revised);
     registry([entry]);
-    const reconnect = view(revised);
+    const reconnect = await view(revised);
     assert.equal(reconnect.needsReconnection, true);
     assert.equal(reconnect.evidence[0].historical, true);
     assert.equal(reconnect.evidence[0].productTests[0].status, 'unavailable');
     assert.equal(reconnect.evidence[0].productTests[0].version, undefined);
     assert.ok(reconnect.evidence[0].productTests[0].previous.length > 0);
-    assert.equal(policyImplementation(root, 'login', revised).length, 1);
+    assert.equal((await policyImplementation(root, 'login', revised)).length, 1);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

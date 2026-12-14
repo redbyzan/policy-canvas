@@ -48,12 +48,12 @@ export async function handlePolicyRoute(req: Request, res: Response, path: Polic
   if (!policy) reject('정책 버전이 바뀌었습니다. 정책 탭을 다시 열어 주세요.', 409);
   const root = process.env.POLICY_CANVAS_IMPLEMENTATION_ROOT;
   const enabled = process.env.POLICY_CANVAS_CUCUMBER === '1';
-  const needsCompletion = deps.developmentRequired(frame.id);
+  const developmentScreen = deps.developmentRequired(frame.id) ? frame.id : undefined;
   if (path === '/api/policy-implementation/run') {
     if (!enabled) reject('이 프로젝트에서 로컬 Cucumber 실행이 꺼져 있습니다.', 403);
     if (!deps.isCurrent()) reject('프로젝트 연결이 바뀌었습니다. 다시 열어 주세요.', 409);
     try {
-      await runPolicyCucumber(root, deps.projectId, policy.source, scenario, needsCompletion);
+      await runPolicyCucumber(root, deps.projectId, policy.source, scenario, developmentScreen);
     } catch (error) {
       reject(error instanceof Error ? error.message : '테스트를 실행하지 못했습니다.', 409);
     }
@@ -61,6 +61,6 @@ export async function handlePolicyRoute(req: Request, res: Response, path: Polic
   const previousSources = policyId === 'workspace:draft' || policyId === 'workspace:approved'
     ? [work.previous, work.active?.draft?.source, ...(work.approvalHistory ?? []).map(record => record.draft?.source)]
       .filter(item => typeof item === 'string' && item !== policy.source) : [];
-  return respond(res, 200, { title: policy.title, needsCompletion,
-    ...policyImplementationResponse(root, deps.projectId, policy.source, enabled, needsCompletion, previousSources) });
+  return respond(res, 200, { title: policy.title, needsCompletion: Boolean(developmentScreen),
+    ...await policyImplementationResponse(root, deps.projectId, policy.source, enabled, developmentScreen, previousSources) });
 }

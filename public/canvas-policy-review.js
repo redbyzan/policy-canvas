@@ -1,3 +1,4 @@
+import { setupPolicyReader } from './policy-reader.js';
 import {
   boardAction,
   conversationLibrary,
@@ -5,7 +6,6 @@ import {
   dialogueTarget,
   notice,
   policyTarget,
-  projectPath,
   projectUrl,
   request,
   reviewLinkDigest,
@@ -15,7 +15,6 @@ import {
 } from './canvas-context.js';
 import { activity, conversationState, navigationState, policyState, workspaceState } from './canvas-state.js';
 import { renderPolicyDocument } from './policy-document.js';
-import { setupPolicyReader } from './policy-reader.js';
 
 export function createReview({
   composerCommands,
@@ -24,7 +23,6 @@ export function createReview({
   policyCommands,
   previewCommands,
   shellCommands,
-  workflowCommands,
 }) {
   function changedReviewLink(id) {
     return id === reviewLinkScreen && /^[a-f0-9]{64}$/.test(reviewLinkDigest ?? '') &&
@@ -32,8 +30,9 @@ export function createReview({
   }
 
   let policyDocuments;
-  const openPolicyDocument = (...args) => policyDocuments.open(...args);
-  const setInlinePolicy = (id, source) => policyDocuments.setInline(ui[id], source);
+
+  function openPolicyDocument(...args) { return policyDocuments.open(...args); }
+  function setInlinePolicy(id, source) { return policyDocuments.setInline(ui[id], source); }
 
   function setDraftReview(open) {
     if (open) conversationsCommands.saveHistoryPosition();
@@ -54,7 +53,7 @@ export function createReview({
   function openLinkedReview(frameId) {
     if (!/^[a-f0-9]{64}$/.test(reviewLinkDigest ?? '') || changedReviewLink(frameId)) return;
     const { draft } = work(frameId);
-    if (!draft || draft.digest !== reviewLinkDigest || !policyCommands.currentDraft(frameId) || policyCommands.approved(frameId) || policyCommands.declined(frameId)) return;
+    if (!draft || draft.digest !== reviewLinkDigest || !policyCommands.currentDraft(frameId) || (policyCommands.approved(frameId) || policyCommands.declined(frameId))) return;
     queueMicrotask(() => inspectDraft(frameId, false, ui['read-draft']));
   }
 
@@ -86,7 +85,7 @@ export function createReview({
   function approveDraft(frameId) {
     const digest = work(frameId).draft?.digest;
     const viewed = inspectionFor(frameId);
-    if (!digest || !viewed || policyCommands.declined(frameId) || changedReviewLink(frameId)) return;
+    if (!digest || !viewed || changedReviewLink(frameId)) return;
     void shellCommands.perform('선택한 화면의 정책을 승인하고 있습니다.', async () => {
       workspaceState.state = await request('/api/approve', { digest, frameId, inspection: viewed.inspection });
       notice('이 화면에 승인한 정책을 연결했습니다.');
@@ -180,36 +179,6 @@ export function createReview({
     ui['ai-approve'].addEventListener('click', () => approveDraft(dialogueTarget()));
   }
 
-  function renderReviewStatus() {
-    const id = policyTarget();
-    const frame = navigationState.frames.get(id);
-    const record = work();
-    const draft = record.draft;
-    const valid = policyCommands.currentDraft();
-    const editing = Boolean(frame && policyState.editingFrame === id);
-    const confirmed = policyCommands.approved();
-    const rejected = policyCommands.declined();
-    const staleLink = changedReviewLink(id);
-    ui['read-draft'].hidden = !valid || confirmed || rejected || editing || staleLink;
-    ui['read-draft'].disabled = activity.busy;
-    ui['draft-policy-title'].textContent = draft?.title ?? '';
-    ui['policy-status'].textContent = confirmed ? '승인된 정책' : rejected ? '거절됨' : valid ? '승인 대기 · ' + draft.digest.slice(0, 12) : '화면 버전 변경';
-    ui['policy-status'].toggleAttribute('data-approved', confirmed);
-    ui.previous.hidden = !record.previous;
-    setInlinePolicy('previous-source', record.previous);
-    ui['review-note'].textContent = draft && !valid ? '화면 버전이 변경됐습니다. 현재 정책을 다시 검토해 주세요.' : '';
-    ui['policy-link-change'].hidden = !staleLink;
-    ui['current-version-link'].hidden = !staleLink || !valid;
-    if (staleLink && valid) {
-      ui['current-version-link'].href = workflowCommands.workflowDraftLink(id);
-      ui['current-version-link'].textContent = '현재 버전 검토 · ' + draft.digest.slice(0, 12);
-    }
-    const historyLink = ui['review-history'];
-    historyLink.hidden = !(record.approved || record.active?.approved || record.approvalHistory?.length);
-    historyLink.href = '/p/' + (projectPath.split('/')[2] || 'unad-agent') + '/settings#project-approvals';
-    ui['policy-records'].hidden = historyLink.hidden && !confirmed && !record.previous;
-  }
-
   return {
     changedReviewLink,
     inspectionFor,
@@ -217,6 +186,5 @@ export function createReview({
     openLinkedReview,
     openPolicyDocument,
     setInlinePolicy,
-    renderReviewStatus,
   };
 }

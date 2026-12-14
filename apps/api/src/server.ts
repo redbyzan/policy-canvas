@@ -1,6 +1,7 @@
 import express, { type ErrorRequestHandler } from 'express';
-import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { userInfo } from 'node:os';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createProjectHandler } from './project.js';
 import { HttpError, json, respond } from './http.js';
@@ -10,6 +11,7 @@ import { lockStateDirectory } from './state/lock.js';
 import { snapshotKey } from './state/snapshots.js';
 import { openSnapshots } from './state/sqlite.js';
 import { codexHandoffQueue } from '../../../lib/codex.mjs';
+import { readCliProof } from '../../../lib/policy-review-client.mjs';
 
 const port = Number(process.env.POLICY_CANVAS_PORT || 18473);
 const origin = 'http://127.0.0.1:' + port;
@@ -28,14 +30,24 @@ const settingsKey = randomBytes(24).toString('hex');
 const codexTarget = process.env.POLICY_CANVAS_CODEX_THREAD;
 const handoffProjectId = projects[0]?.id;
 const configuredDevelopmentKey = process.env.POLICY_CANVAS_CODEX_DEVELOPMENT_KEY ?? '';
-const developmentKey = codexTarget && /^[a-f0-9]{64}$/.test(configuredDevelopmentKey) ? configuredDevelopmentKey : undefined;
+const developmentKey = /^[a-f0-9]{64}$/.test(configuredDevelopmentKey) ? configuredDevelopmentKey : undefined;
+// Local single-operator authority: whoever can read this 0600 file in the tracked state directory is the server's OS account.
+const cliProofFile = process.env.POLICY_CANVAS_CLI_PROOF ? resolve(process.env.POLICY_CANVAS_CLI_PROOF) : undefined;
+function cliAuthority(message: string, mac: string): string | undefined {
+  if (!cliProofFile || dirname(cliProofFile) !== stateDirectory || !/^[a-f0-9]{64}$/.test(mac)) return undefined;
+  try {
+    const proof = readCliProof(cliProofFile);
+    const expected = createHmac('sha256', Buffer.from(proof, 'hex')).update(message).digest();
+    return timingSafeEqual(expected, Buffer.from(mac, 'hex')) ? userInfo().username : undefined;
+  } catch { return undefined; }
+}
 const handlers = new Map<string, ReturnType<typeof instantiate>>();
 function instantiate(location: ProjectLocation, strictBuild = false) {
   const generation: symbol = Symbol();
   const runtime = createProjectHandler(location, settings.list, origin,
     (): boolean => handlers.get(location.id)?.generation === generation,
     store, snapshotKey(stateDirectory, resolve(location.stateDirectory, 'workspace.json')), strictBuild,
-    location.id === handoffProjectId ? developmentKey : undefined);
+    developmentKey, cliAuthority, location.id === handoffProjectId ? codexTarget : undefined);
   return { generation, ...runtime };
 }
 for (const { id } of settings.list()) handlers.set(id, instantiate(settings.location(settings.settings(id))));
@@ -136,7 +148,10 @@ if (codexTarget && developmentKey && handoffProjectId) {
     if (delivering) return;
     delivering = true;
     try {
-      queue ??= await codexHandoffQueue({ cwd: process.cwd(), threadId: codexTarget, remote: process.env.POLICY_CANVAS_CODEX_REMOTE });
+      if (!queue) {
+        queue = await codexHandoffQueue({ cwd: process.cwd(), threadId: codexTarget, origin, remote: process.env.POLICY_CANVAS_CODEX_REMOTE });
+        console.log('Codex 개발 요청 알림을 이 세션에 연결했습니다.');
+      }
       await handlers.get(handoffProjectId)?.notifyDevelopmentRequests(queue);
       warned = false;
     } catch (error) {
