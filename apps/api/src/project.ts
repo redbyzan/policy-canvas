@@ -165,6 +165,29 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
   mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
   try { state = readWorkspace(JSON.parse(readFileSync(statePath, 'utf8'))); }
   catch (error) { if (errorCode(error) !== 'ENOENT') throw error; }
+  // Explicit, user-maintained relations for Auto Arrange. Read-only here; unreadable or malformed input means no relations.
+  function readCanvasRelations() {
+    const ids = (value: unknown, pattern: RegExp) => Array.isArray(value)
+      ? value.filter((item): item is string => typeof item === 'string' && pattern.test(item)).slice(0, 200) : [];
+    const frame = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+    const file = /^file-[a-f0-9]{32}$/;
+    try {
+      if (!projectRoot) return {};
+      const saved = JSON.parse(readFileSync(resolve(projectRoot, 'canvas-relations.json'), 'utf8'));
+      if (saved?.version !== 1) return {};
+      const list = (value: unknown) => Array.isArray(value)
+        ? value.slice(0, 100).filter((item): item is Record<string, unknown> =>
+          Boolean(item) && typeof item === 'object' && !Array.isArray(item))
+        : [];
+      return {
+        flows: list(saved.flows).map(item => ({ title: typeof item.title === 'string' ? item.title.slice(0, 80) : '', steps: ids(item.steps, frame) })),
+        variants: list(saved.variants).filter(item => typeof item.of === 'string' && frame.test(item.of))
+          .map(item => ({ of: item.of, frames: ids(item.frames, frame) })),
+        materials: list(saved.materials).filter(item => typeof item.for === 'string' && frame.test(item.for))
+          .map(item => ({ for: item.for, files: ids(item.files, file) })),
+      };
+    } catch { return {}; }
+  }
   const screenshots = createScreenshotStore(stateDirectory);
   screenshots.sweep(referencedScreenshots(state), 10 * 60_000);
 
@@ -1502,8 +1525,11 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         JSON.stringify(deleted).replaceAll('<', '\\u003c') + '</script>' : '';
       const fileCatalog = '<script type="application/json" id="policy-canvas-files">' +
         JSON.stringify(Object.values(state.canvasFiles ?? {})).replaceAll('<', '\\u003c') + '</script>';
+      const relationCatalog = '<script type="application/json" id="policy-canvas-relations">' +
+        JSON.stringify(readCanvasRelations()).replaceAll('<', '\\u003c') + '</script>';
+      const arrange = readFileSync(resolve(publicRoot, 'canvas-arrange.js'), 'utf8');
       const styled = liveBoard.slice(0, scriptEnd) + '<style>' + css + '</style>' + createdCatalog + deletedCatalog + fileCatalog +
-        '<script>' +
+        relationCatalog + '<script>' + arrange.replace(/<\/script/gi, '<\\/script') + '</script><script>' +
         script.replace(/<\/script/gi, '<\\/script') + '</script>' + liveBoard.slice(scriptEnd);
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return res.end(styled);
