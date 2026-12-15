@@ -16,7 +16,8 @@
     },
     "@policy-canvas/api#build": {
       "dependsOn": [
-        "^build"
+        "^build",
+        "@policy-canvas/web#build"
       ],
       "outputs": [
         "dist/**"

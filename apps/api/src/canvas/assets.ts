@@ -7,6 +7,7 @@ import { errorCode } from '../state/snapshots.js';
 
 export const publicRoot = fileURLToPath(new URL('../../../../public/', import.meta.url));
 const reviewRoot = fileURLToPath(new URL('../../../web/dist/', import.meta.url));
+const canvasReactRoot = fileURLToPath(new URL('../../../web/dist/canvas/', import.meta.url));
 const browserRoot = fileURLToPath(new URL('../browser/', import.meta.url));
 const contractsRoot = fileURLToPath(new URL('../../../../packages/contracts/dist/', import.meta.url));
 
@@ -62,6 +63,7 @@ const staticFiles = new Map<string, [file: string, type: string, directory?: str
   ['/work', ['work.html', 'text/html']],
   ['/work.js', ['work.js', 'text/javascript']],
   ['/work.css', ['work.css', 'text/css']],
+  ['/canvas-react/canvas.js', ['canvas.js', 'text/javascript', canvasReactRoot]],
   ['/review-pilot', ['index.html', 'text/html', reviewRoot]],
   ['/review-pilot-assets/main.js', ['review-pilot-assets/main.js', 'text/javascript', reviewRoot]],
   ['/review-pilot-assets/main.css', ['review-pilot-assets/main.css', 'text/css', reviewRoot]],
@@ -79,6 +81,9 @@ export function serveCanvasAsset(res: Response, path: string) {
     let content;
     try { content = readFileSync(resolve(directory, file)); }
     catch (error) {
+      if (directory === canvasReactRoot && errorCode(error) === 'ENOENT') {
+        reject('캔버스 화면을 먼저 빌드해 주세요.', 404);
+      }
       if (directory === reviewRoot && errorCode(error) === 'ENOENT') {
         reject('읽기 전용 검토 패널을 먼저 빌드해 주세요.', 404);
       }

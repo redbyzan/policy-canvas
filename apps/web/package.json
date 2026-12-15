@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc --noEmit && vite build && vite build --config vite.mcp.config.ts",
+    "build": "tsc --noEmit && vite build && vite build --config vite.mcp.config.ts && vite build --config vite.canvas.config.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

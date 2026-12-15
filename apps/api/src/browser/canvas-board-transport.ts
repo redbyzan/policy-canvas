@@ -29,11 +29,23 @@ export function createBoardTransport({
   return {
     post: (type: string, detail: Record<string, unknown> = {}) =>
       board.contentWindow?.postMessage({ type, ...detail }, location.origin),
-    listen: (handlers: Handlers) => addEventListener('message', (event: MessageEvent) => {
-      if (event.source !== board.contentWindow || event.origin !== location.origin) return;
-      const item = event.data;
-      if (typeof item?.type === 'string' && Object.hasOwn(handlers, item.type)) handlers[item.type]?.(item);
-    }),
+    /** Registers handler groups; a message type present twice is rejected. Returns a disposer. */
+    listen(...groups: Handlers[]) {
+      const handlers: Handlers = Object.create(null);
+      for (const group of groups) {
+        for (const [type, handler] of Object.entries(group)) {
+          if (Object.hasOwn(handlers, type)) throw new Error('Duplicate board message handler: ' + type);
+          handlers[type] = handler;
+        }
+      }
+      const onMessage = (event: MessageEvent) => {
+        if (event.source !== board.contentWindow || event.origin !== location.origin) return;
+        const item = event.data;
+        if (typeof item?.type === 'string' && Object.hasOwn(handlers, item.type)) handlers[item.type]?.(item);
+      };
+      addEventListener('message', onMessage);
+      return () => removeEventListener('message', onMessage);
+    },
     clearTimer: clear,
     isVisible: () => visible,
     markVisible: (value: boolean) => { visible = value; },

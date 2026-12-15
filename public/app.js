@@ -175,13 +175,14 @@ authoringCommands.mount();
 outboxCommands.mount();
 batchCommands.mount();
 
-boardTransport.listen({
-  ...startupCommands.boardMessages,
-  ...navigationCommands.boardMessages,
-  ...areaCommands.boardMessages,
-  ...previewCommands.boardMessages,
-  ...filesCommands.boardMessages,
-  ...batchCommands.boardMessages,
-});
+// The page registers handlers once, including when restored from the back-forward cache.
+boardTransport.listen(
+  startupCommands.boardMessages,
+  navigationCommands.boardMessages,
+  areaCommands.boardMessages,
+  previewCommands.boardMessages,
+  filesCommands.boardMessages,
+  batchCommands.boardMessages,
+);
 
 void startupCommands.start();
