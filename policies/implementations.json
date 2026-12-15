@@ -38,7 +38,17 @@
       "apps/api/src/browser/policy-reader.ts",
       "apps/api/src/policies/authoring.ts",
       "lib/frame-area-view.mjs",
-      "lib/frame-inline-edit.mjs"
+      "lib/frame-inline-edit.mjs",
+      "apps/web/src/canvas/batch-view.ts",
+      "apps/web/src/canvas/batch.ts",
+      "apps/web/src/canvas/index.ts",
+      "apps/web/src/canvas/mount-batch.tsx",
+      "apps/web/src/canvas/toolbar.tsx",
+      "apps/web/vite.canvas.config.ts",
+      "packages/contracts/src/canvas.mts",
+      "public/canvas-batch-work.js",
+      "public/index.html",
+      "public/styles.css"
     ]
   },
   "projects": {

@@ -185,4 +185,4 @@ boardTransport.listen(
   batchCommands.boardMessages,
 );
 
-void startupCommands.start();
+void startupCommands.start().finally(() => batchCommands.refresh());

@@ -65,7 +65,7 @@
           <output id="zoom" aria-label="캔버스 배율">—</output>
           <button id="zoom-in" type="button" class="tool" aria-label="확대">+</button>
         </div>
-        <button id="batch-select-toggle" type="button" class="tool" aria-pressed="false" title="드래그로 선택하고 Shift를 누른 채 드래그하면 선택에 추가합니다." disabled>여러 화면 선택</button>
+        <span id="batch-select-slot" class="react-slot"></span>
         <button id="auto-arrange" type="button" class="tool" title="연결 정보에 따라 화면과 자료를 정렬합니다. 위치만 이 브라우저에 저장됩니다.">자동 정렬</button>
         <div class="fit">
           <button id="fit-menu-toggle" type="button" class="tool top-menu-toggle" popovertarget="fit-menu">화면 맞춤<span class="top-menu-caret" aria-hidden="true"></span></button>
@@ -139,14 +139,7 @@
           <button type="submit" class="tool" id="canvas-selection-question" hidden>AI에게 질문</button>
         </div>
       </form>
-      <section class="canvas-batch" id="canvas-batch" aria-label="선택한 화면 작업" hidden>
-        <p id="canvas-batch-status" role="status" aria-atomic="true"></p>
-        <button type="button" id="batch-review-requests" class="secondary" aria-haspopup="dialog">개발 요청 보기</button>
-        <button type="button" id="batch-create-request" class="primary" aria-haspopup="dialog">개발 요청</button>
-        <button type="button" id="batch-review-policies" class="secondary" aria-haspopup="dialog">정책 확인</button>
-        <button type="button" id="batch-write-policy" class="secondary" aria-haspopup="dialog">정책 작성</button>
-        <button type="button" id="batch-clear" class="tool">선택 해제</button>
-      </section>
+      <div id="canvas-batch-slot" class="react-slot"></div>
       <p class="canvas-area-progress" id="canvas-area-progress" role="status" aria-atomic="true" hidden></p>
       <div class="canvas-status" id="notice" role="status" hidden></div>
     </section>

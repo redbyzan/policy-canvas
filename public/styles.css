@@ -1361,6 +1361,7 @@ button { min-height: var(--control-h); padding: 0 10px; border-radius: var(--con
 
 #conversation-list-items button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+.react-slot { display: contents; }
 #batch-select-toggle[aria-pressed="true"] { color: var(--pc-accent-strong); background: var(--tint); border-color: var(--pc-accent-line); }
 .canvas-batch {
   position: absolute; z-index: 3; bottom: 16px; left: 50%; transform: translateX(-50%);

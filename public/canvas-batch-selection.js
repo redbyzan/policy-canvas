@@ -1,19 +1,16 @@
+import { mountBatchSelection } from './canvas-react/canvas.js';
 import { board, boardAction, ui, work } from './canvas-context.js';
 import { activity, navigationState } from './canvas-state.js';
 import { createBatchWork } from './canvas-batch-work.js';
 
 export function createBatchSelection({ deliveryCommands, navigationCommands, outboxCommands, policyCommands, reviewCommands }) {
-  const toggle = ui['batch-select-toggle'];
-  const policyButton = ui['batch-review-policies'];
-  const requestsButton = ui['batch-review-requests'];
-  const createRequest = ui['batch-create-request'];
-  const writePolicy = ui['batch-write-policy'];
   const dialog = ui['batch-policy-dialog'];
   const list = ui['batch-policy-list'];
   const batchWork = createBatchWork();
-  let frames = [];
-  let mode = false;
+  let react;
   let dialogTrigger;
+  const currentFrames = () => react?.frames() ?? [];
+  const trigger = name => react.elements[name];
 
   function button(text, className) {
     const control = document.createElement('button');
@@ -23,20 +20,8 @@ export function createBatchSelection({ deliveryCommands, navigationCommands, out
     return control;
   }
 
-  function renderBatch() {
-    const count = frames.length;
-    toggle.disabled = !navigationState.frames.size;
-    toggle.setAttribute('aria-pressed', String(mode));
-    ui['canvas-batch'].hidden = !mode && !count;
-    ui['canvas-batch-status'].textContent = count
-      ? count.toLocaleString('ko-KR') + '개 화면 선택'
-      : '화면을 둘러싸도록 드래그하거나 화면을 눌러 선택하세요.';
-    for (const control of [policyButton, requestsButton, createRequest, writePolicy]) control.hidden = !count;
-    ui['batch-clear'].textContent = count ? '선택 해제' : '취소';
-  }
-
   function openTarget(frame) {
-    if (mode) boardAction('workspace:batch-mode', { enabled: false });
+    if (react.mode()) react.stopSelectionMode();
     navigationCommands.select(frame.id);
     boardAction('workspace:show-screen', { id: frame.id, keepBatch: true });
     navigationCommands.openTab('policy');
@@ -49,7 +34,7 @@ export function createBatchSelection({ deliveryCommands, navigationCommands, out
   }
 
   function requestDevelopment(frame) {
-    void deliveryCommands.openDevelopmentRequest(frame.id, createRequest, {
+    void deliveryCommands.openDevelopmentRequest(frame.id, trigger('createRequest'), {
       openPolicy() {
         if (!work(frame.id).draft) {
           authorPolicy(frame);
@@ -90,9 +75,9 @@ export function createBatchSelection({ deliveryCommands, navigationCommands, out
     return row;
   }
 
-  function showDialog(title, trigger, rows) {
-    dialogTrigger = trigger;
-    ui['batch-policy-common-actions'].hidden = trigger !== policyButton || frames.length < 2;
+  function showDialog(title, opener, rows, frames) {
+    dialogTrigger = opener;
+    ui['batch-policy-common-actions'].hidden = opener !== trigger('reviewPolicies') || frames.length < 2;
     ui['batch-policy-title'].textContent = title;
     list.replaceChildren(...rows);
     dialog.showModal();
@@ -103,10 +88,11 @@ export function createBatchSelection({ deliveryCommands, navigationCommands, out
   }
 
   function showActions(kind) {
+    const frames = currentFrames();
     if (!frames.length) return;
     const development = kind === 'request';
     if (frames.length > 1) {
-      batchWork.open(frames, kind, development ? createRequest : writePolicy);
+      batchWork.open(frames, kind, development ? trigger('createRequest') : trigger('writePolicy'));
       return;
     }
     const rows = frames.map(frame => {
@@ -135,10 +121,11 @@ export function createBatchSelection({ deliveryCommands, navigationCommands, out
       return row;
     });
     showDialog(development ? '개발 요청할 화면 선택' : '정책을 작성할 화면 선택',
-      development ? createRequest : writePolicy, rows);
+      development ? trigger('createRequest') : trigger('writePolicy'), rows, frames);
   }
 
   function showPolicies() {
+    const frames = currentFrames();
     if (!frames.length) return;
     const rows = frames.map(frame => {
       const openPolicy = rowAction(frame, '정책 화면 열기', openTarget);
@@ -180,26 +167,22 @@ export function createBatchSelection({ deliveryCommands, navigationCommands, out
       row.append(policyList.childElementCount ? policyList : empty);
       return row;
     });
-    showDialog('선택한 화면 ' + frames.length.toLocaleString('ko-KR') + '개의 정책', policyButton, rows);
+    showDialog('선택한 화면 ' + frames.length.toLocaleString('ko-KR') + '개의 정책', trigger('reviewPolicies'), rows, frames);
   }
 
   function mount() {
-    toggle.addEventListener('click', () => {
-      if (mode) boardAction('workspace:batch-clear');
-      else {
-        boardAction('workspace:batch-mode', { enabled: true });
-        board.focus({ preventScroll: true });
-      }
-    });
-    policyButton.addEventListener('click', showPolicies);
-    requestsButton.addEventListener('click', () => {
-      if (frames.length) outboxCommands.open({ frames, trigger: requestsButton, openBatchAction: showActions });
-    });
-    createRequest.addEventListener('click', () => showActions('request'));
-    writePolicy.addEventListener('click', () => showActions('policy'));
-    ui['batch-clear'].addEventListener('click', () => {
-      boardAction('workspace:batch-clear');
-      toggle.focus({ preventScroll: true });
+    react = mountBatchSelection({
+      toggleSlot: ui['batch-select-slot'],
+      toolbarSlot: ui['canvas-batch-slot'],
+      post: boardAction,
+      catalog: navigationState.frames,
+      actions: {
+        reviewRequests(frames, opener) { outboxCommands.open({ frames, trigger: opener, openBatchAction: showActions }); },
+        createRequest: () => showActions('request'),
+        writePolicy: () => showActions('policy'),
+        reviewPolicies: showPolicies,
+        focusBoard: () => board.focus({ preventScroll: true }),
+      },
     });
     ui['batch-policy-close'].addEventListener('click', () => dialog.close());
     ui['batch-policy-common'].addEventListener('click', () => {
@@ -213,19 +196,13 @@ export function createBatchSelection({ deliveryCommands, navigationCommands, out
     });
     document.addEventListener('keydown', event => {
       if (event.key !== 'Escape' || event.isComposing || document.querySelector('dialog[open]')) return;
-      if (mode || frames.length) boardAction('workspace:batch-clear');
+      if (react.active()) react.clear();
     });
   }
 
   return {
     mount,
-    boardMessages: {
-      'board:batch'(message) {
-        if (!Array.isArray(message.ids)) return;
-        frames = [...new Set(message.ids)].map(id => navigationState.frames.get(id)).filter(Boolean);
-        mode = message.mode === true;
-        renderBatch();
-      },
-    },
+    get boardMessages() { return react.boardMessages; },
+    refresh: () => react?.refresh(),
   };
 }
