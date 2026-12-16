@@ -1,11 +1,6 @@
 import type { ReactNode } from 'react';
-export type AttachmentEntry = {
-  name: string;
-  kind: 'image' | 'document';
-  preview?: string;
-  file?: File;
-  previewId?: string;
-};
+import type { AttachmentEntry } from '@policy-canvas/contracts/canvas';
+export type { AttachmentEntry } from '@policy-canvas/contracts/canvas';
 
 /** One attachment chip. Previewable entries (draft file or previewId) render a button when `onOpen` is given. */
 export function AttachmentChip({ entry, onOpen, children }: {

@@ -2,29 +2,13 @@ import { useRef, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { createStore } from '../view-store.ts';
-import { AttachmentChip, type AttachmentEntry } from './chip.tsx';
+import type { AttachmentDraftsView, AttachmentViewHost, AttachmentViews } from '@policy-canvas/contracts/canvas';
+import { AttachmentChip } from './chip.tsx';
 import { createPreview } from './preview.tsx';
 
-type DraftListState = {
-  key: string;
-  files: readonly AttachmentEntry[];
-  busy: boolean;
-};
-type Options = {
-  pickerSlot: HTMLElement;
-  list: HTMLElement;
-  notice: HTMLElement;
-  dialog: HTMLDialogElement;
-  accept: string;
-  onPick: (files: File[]) => void;
-  onRemove: (key: string, entry: AttachmentEntry) => void;
-  onPreview: (entry: AttachmentEntry, trigger: HTMLButtonElement) => void;
-  fallbackFocus: () => HTMLElement;
-};
-
-export function mountAttachmentViews({ pickerSlot, list, notice, dialog, accept, onPick, onRemove, onPreview, fallbackFocus }: Options) {
+export function mountAttachmentViews({ pickerSlot, list, notice, dialog, accept, onPick, onRemove, onPreview, fallbackFocus }: AttachmentViewHost): AttachmentViews {
   const preview = createPreview({ dialog, fallbackFocus });
-  const drafts = createStore<DraftListState>({ key: '', files: [], busy: false });
+  const drafts = createStore<AttachmentDraftsView>({ key: '', files: [], busy: false });
   const feedback = createStore({ text: '' });
   const picker = createStore({ disabled: true, hidden: false });
   let button: HTMLButtonElement | null = null;

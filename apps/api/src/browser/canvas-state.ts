@@ -99,7 +99,7 @@ export interface PreviewState {
 export interface Activity { busy: boolean }
 
 export interface BridgeState {
-  pendingBridgeReview: { frameId: string; reviewImportId: string; text: string } | undefined;
+  pendingBridgeReview: { frameId: string; reviewImportId: number | undefined; text: string } | undefined;
   bridgeImportSequence: number;
 }
 

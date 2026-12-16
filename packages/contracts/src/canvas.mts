@@ -27,3 +27,43 @@ export function boardBatchCommandDetail(command: BoardBatchCommand): [type: stri
   const { type, ...detail } = command;
   return [type, detail];
 }
+
+export type AttachmentEntry = {
+  name: string;
+  kind: 'image' | 'document';
+  preview?: string;
+  file?: File;
+  previewId?: string;
+};
+
+export type AttachmentPreview =
+  | { kind: 'image'; blob: Blob }
+  | { kind: 'image'; data: string; mediaType: string }
+  | { kind: 'document'; text: string; truncated: boolean };
+
+export type AttachmentDraftsView = {
+  key: string;
+  files: readonly AttachmentEntry[];
+  busy: boolean;
+};
+
+export type AttachmentViewHost = {
+  pickerSlot: HTMLElement;
+  list: HTMLElement;
+  notice: HTMLElement;
+  dialog: HTMLDialogElement;
+  accept: string;
+  onPick: (files: File[]) => void;
+  onRemove: (key: string, entry: AttachmentEntry) => void;
+  onPreview: (entry: AttachmentEntry, trigger: HTMLButtonElement) => void;
+  fallbackFocus: () => HTMLElement;
+};
+
+export type AttachmentViews = {
+  setPicker: (state: Partial<{ hidden: boolean; disabled: boolean }>) => void;
+  focusPicker: () => void;
+  setDrafts: (state: Partial<AttachmentDraftsView>) => void;
+  setNotice: (text: string) => void;
+  openPreview: (name: string, kind: AttachmentEntry['kind'], trigger: HTMLElement,
+    load: (signal: AbortSignal) => Promise<AttachmentPreview>) => Promise<void>;
+};

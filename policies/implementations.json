@@ -2,7 +2,6 @@
   "version": 1,
   "cucumberInputGroups": {
     "canvas-browser": [
-      "public/canvas-attachments.js",
       "public/canvas-batch-selection.js",
       "public/canvas-bridge.css",
       "public/canvas-bridge.js",
@@ -11,7 +10,6 @@
       "public/canvas-creation.js",
       "public/canvas-development-outbox.js",
       "public/canvas-development.js",
-      "public/canvas-file-actions.js",
       "public/canvas-implementation-panel.js",
       "public/canvas-navigation.js",
       "public/canvas-policy-panel.js",
@@ -28,6 +26,8 @@
       "apps/api/src/canvas/assets.ts",
       "apps/api/src/browser/attachment-encoding.ts",
       "apps/api/src/browser/canvas-board-transport.ts",
+      "apps/api/src/browser/canvas-attachments.ts",
+      "apps/api/src/browser/canvas-file-actions.ts",
       "apps/api/src/browser/canvas-context.ts",
       "apps/api/src/browser/canvas-state.ts",
       "apps/api/src/browser/canvas-routes.ts",
@@ -350,8 +350,8 @@
             "description": "실제 파일 미리보기와 작성 버튼 표시"
           },
           {
-            "path": "public/canvas-file-actions.js",
-            "anchor": "function startCanvasFileDraft(id, purpose)",
+            "path": "apps/api/src/browser/canvas-file-actions.ts",
+            "anchor": "function startCanvasFileDraft(id: string, purpose: string)",
             "lines": 8,
             "description": "파일을 연결한 새 화면 또는 정책 대화 열기"
           },

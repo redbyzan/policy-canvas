@@ -1,8 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { createStore } from '../view-store.ts';
 
-type PreviewResult = { kind: 'image'; blob: Blob } | { kind: 'image'; data: string; mediaType: string }
-  | { kind: 'document'; text: string; truncated: boolean };
+import type { AttachmentPreview } from '@policy-canvas/contracts/canvas';
 
 type View = {
   name: string; status: string; url: string; imageReady: boolean;
@@ -58,7 +57,7 @@ export function createPreview({ dialog, fallbackFocus }: {
     </>;
   }
 
-  async function open(name: string, kind: 'image' | 'document', trigger: HTMLElement, load: (signal: AbortSignal) => Promise<PreviewResult>) {
+  async function open(name: string, kind: 'image' | 'document', trigger: HTMLElement, load: (signal: AbortSignal) => Promise<AttachmentPreview>) {
     release(current);
     const controller = new AbortController();
     const session: Session = { controller, trigger };
