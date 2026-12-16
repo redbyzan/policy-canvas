@@ -1,4 +1,4 @@
-import { mountWorkspaceSummary } from './canvas-react/canvas.js';
+import { mountPmReview, mountPreviewOverview, mountPrototypePanel, mountWorkspaceSummary } from './canvas-react/canvas.js';
 import { boardAction, boardTransport, ui } from './canvas-context.js';
 import { createStartup } from './canvas-startup.js';
 import { createNavigation } from './canvas-navigation.js';
@@ -124,6 +124,7 @@ Object.assign(areaCommands, createArea({
 }));
 Object.assign(attachmentsCommands, createAttachments({ composerCommands, conversationsCommands }));
 Object.assign(previewCommands, createPreview({
+  views: { mountPmReview, mountPreviewOverview, mountPrototypePanel },
   areaCommands,
   deliveryCommands,
   navigationCommands,

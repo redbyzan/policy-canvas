@@ -2,33 +2,8 @@ import { useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { createStore } from '../view-store.ts';
-
-export type PrototypeScenario = { id: string; title: string };
-export type WorkflowPrototypeView = { title: string; summary: string; disabled: boolean; chatHref: string };
-export type PrototypeView = {
-  /** Scenarios of the selected screen; the selection resets to the first one whenever this list is replaced. */
-  scenarios: readonly PrototypeScenario[];
-  scenarioId: string;
-  policyTitle: string;
-  running: boolean;
-  runHidden: boolean;
-  busy: boolean;
-  available: boolean;
-  workflow?: WorkflowPrototypeView;
-  registered?: { label: string; status: string; detail: string };
-  approved?: { status: string };
-  handoff?: { record: string };
-};
-export type PrototypeActions = {
-  selectScenario: (id: string) => void;
-  run: () => void;
-  closeRun: () => void;
-  showPolicy: () => void;
-  openRegistered: () => void;
-  startReview: () => void;
-  openWorkflow: () => void;
-  openHandoff: (trigger: HTMLButtonElement) => void;
-};
+import type { PrototypeActions, PrototypeView } from '../../../../../lib/canvas-preview.mjs';
+export type { PrototypeActions, PrototypeScenario, PrototypeView, WorkflowPrototypeView } from '../../../../../lib/canvas-preview.mjs';
 
 const empty: PrototypeView = { scenarios: [], scenarioId: '', policyTitle: '', running: false, runHidden: false, busy: false, available: false };
 

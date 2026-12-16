@@ -1,12 +1,7 @@
 import type { ImplementationEvidence, ProductTestEvidence } from '../../../../../lib/policy-implementation.mjs';
+import type { ProductTestReport } from '@policy-canvas/contracts/canvas';
 
-export type ProductTestReport = {
-  title: string;
-  evidence: ImplementationEvidence[];
-  scenarios?: string[];
-  needsReconnection?: boolean;
-  needsCompletion?: boolean;
-};
+export type { ProductTestReport };
 type Status = 'passed' | 'failed' | 'unverified' | 'unavailable' | 'error';
 
 export const productTestNames = { node: 'Node.js 연결 검증', cucumber: 'Cucumber' } as const;

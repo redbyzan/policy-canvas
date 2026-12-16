@@ -1,5 +1,11 @@
-import type { AttachmentViewHost, AttachmentViews } from '@policy-canvas/contracts/canvas';
+import type { AttachmentViewHost, AttachmentViews, ProductTestOverviewState, ProductTestReport, ProductTestViewHost, ProductTestViews } from '@policy-canvas/contracts/canvas';
 
 export function mountAttachmentViews(options: AttachmentViewHost): AttachmentViews;
 
 export const areaMessageLimit: number;
+
+export function mountProductTests(options: ProductTestViewHost): ProductTestViews;
+export function mountProductTestOverview(slot: HTMLElement, onOpen: () => void): (state: ProductTestOverviewState) => void;
+export function productTestSummary(reports: readonly ProductTestReport[]): string;
+export const productTestLabels: Record<'passed' | 'failed' | 'unverified' | 'unavailable' | 'error', string>;
+export const noProductTest: string;

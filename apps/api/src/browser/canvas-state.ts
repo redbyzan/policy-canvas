@@ -1,3 +1,4 @@
+import type { PmMode, PmStep, PmVersion } from '../../../../lib/canvas-preview.mjs';
 import type { Frame, Policy, Project } from '../../../../lib/policy.mjs';
 import type { ReviewPrototype } from '../../../../lib/review-prototype.mjs';
 import type { DesignEditRule } from '../../../../lib/composer-edit.mjs';
@@ -13,9 +14,7 @@ type Pending = { id?: string; [key: string]: unknown };
 export type CanvasPolicy = Omit<Policy, 'scenarios'> & { scenarios: { id: string; title: string }[] };
 export type CanvasFrame = Frame & { policies: CanvasPolicy[]; gap?: string; designRefs?: string[] };
 export type FrameEditor = DesignEditRule & { artifact: string; designRevision: string; design: ScreenDesign };
-export type PmMode = 'send' | 'no-reply' | 'compare';
-export type PmStep = 'loading' | 'ready' | 'sent' | 'answered' | 'missing' | 'unavailable';
-export type PmVersion = 'before' | 'after';
+export type PrototypeRun = { frame: string; token: string; frameId: string };
 type PmReview = {
   frameId: string; commit: string; source: string; policyRevision: string; comparison?: string; reviewBridge: boolean;
 };
@@ -88,7 +87,7 @@ export interface PolicyState {
 }
 
 export interface PreviewState {
-  currentRun: Payload | undefined;
+  currentRun: PrototypeRun | undefined;
   activeExample: { frameId: string; scenario: string } | undefined;
   activeDesign: string | undefined;
   designPreviewRevision: string | undefined;

@@ -10,12 +10,12 @@
       "public/canvas-creation.js",
       "public/canvas-development-outbox.js",
       "public/canvas-development.js",
-      "public/canvas-implementation-panel.js",
+      "apps/api/src/browser/canvas-implementation-panel.ts",
       "public/canvas-navigation.js",
       "public/canvas-policy-panel.js",
       "public/canvas-policy-review.js",
       "public/canvas-policy-workflow.js",
-      "public/canvas-preview.js",
+      "apps/api/src/browser/canvas-preview.ts",
       "apps/api/src/browser/canvas-review-import.ts",
       "public/canvas-screen-editing.js",
       "public/canvas-startup.js",
@@ -1210,15 +1210,15 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/canvas-preview.js",
+            "path": "apps/api/src/browser/canvas-preview.ts",
             "anchor": "function renderPrototype()",
             "lines": 48,
             "description": "실행 프로토타입과 편집 시안 표시"
           },
           {
-            "path": "public/canvas-implementation-panel.js",
+            "path": "apps/api/src/browser/canvas-implementation-panel.ts",
             "anchor": "function renderProductTestOverview()",
-            "lines": 19,
+            "lines": 13,
             "description": "제품 테스트 요약"
           },
           {
@@ -1440,7 +1440,7 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/canvas-preview.js",
+            "path": "apps/api/src/browser/canvas-preview.ts",
             "anchor": "function renderPm()",
             "lines": 23,
             "description": "합성 검토 시범"

@@ -3,20 +3,13 @@ import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { createStore } from '../view-store.ts';
 import { EvidenceView, TextView, type ProductTestsViewState } from './view.tsx';
-import { noProductTest, type ProductTestReport } from './summary.ts';
+import { noProductTest } from './summary.ts';
+import type { ProductTestOverviewState, ProductTestReport, ProductTestViewHost, ProductTestViews } from '@policy-canvas/contracts/canvas';
 
 export { productTestSummary, noProductTest, productTestLabels } from './summary.ts';
 
-type Options = {
-  status: HTMLElement;
-  runStatus: HTMLElement;
-  evidence: HTMLElement;
-  formatTime: (value: string | undefined) => string;
-  onRun: (policyIndex: number, scenario: string) => void;
-};
-
 /** Mounts React views into the dialog's existing status, run-status and evidence slots. */
-export function mountProductTests({ status, runStatus, evidence, formatTime, onRun }: Options) {
+export function mountProductTests({ status, runStatus, evidence, formatTime, onRun }: ProductTestViewHost): ProductTestViews {
   const text = createStore({ text: '' });
   const run = createStore({ text: '' });
   const view = createStore<ProductTestsViewState>({ reports: [], running: false, projectId: '' });
@@ -40,7 +33,7 @@ export function mountProductTests({ status, runStatus, evidence, formatTime, onR
   };
 }
 
-export function mountProductTestOverview(slot: HTMLElement, onOpen: () => void) {
+export function mountProductTestOverview(slot: HTMLElement, onOpen: () => void): (state: ProductTestOverviewState) => void {
   const store = createStore({ status: noProductTest, available: false });
 
   function Overview() {
@@ -53,5 +46,5 @@ export function mountProductTestOverview(slot: HTMLElement, onOpen: () => void) 
   }
 
   flushSync(() => createRoot(slot).render(<Overview />));
-  return store.set;
+  return state => store.set(state);
 }

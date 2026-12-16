@@ -2,22 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { createStore } from '../view-store.ts';
-
-type Mode = 'send' | 'no-reply' | 'compare';
-type Version = 'before' | 'after';
-type Step = 'loading' | 'ready' | 'sent' | 'answered' | 'missing' | 'unavailable';
-type ReviewView = {
-  visible: boolean;
-  buildVersion: string;
-  policyVersion: string;
-  spacing?: { before: number; after: number };
-  session?: { mode: Mode; step: Step; version: Version };
-};
-type ReviewActions = {
-  launch: (mode: Mode) => void;
-  close: () => void;
-  compare: (version: Version) => void;
-};
+import type { ReviewActions, ReviewView } from '../../../../../lib/canvas-preview.mjs';
 
 const initial: ReviewView = { visible: false, buildVersion: '', policyVersion: '' };
 

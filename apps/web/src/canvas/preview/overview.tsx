@@ -2,28 +2,8 @@ import { useSyncExternalStore } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { createStore } from '../view-store.ts';
+import type { OverviewActions, OverviewHosts, PreviewOverview } from '../../../../../lib/canvas-preview.mjs';
 
-type OverviewHosts = { design: HTMLElement; prototype: HTMLElement; policy: HTMLElement };
-type PreviewOverview = {
-  choices: readonly { revision: string; label: string }[];
-  revision: string;
-  designStatus: string;
-  designDescription: string;
-  hasDesign: boolean;
-  designOpen: boolean;
-  showingPausedDraft: boolean;
-  busy: boolean;
-  available: boolean;
-  prototypeSummary: string;
-  registered: boolean;
-};
-type OverviewActions = {
-  selectDesign: (revision: string) => void;
-  openDesign: (revision: string) => void;
-  closeDesign: () => void;
-  editDesign: (revision: string) => void;
-  openPrototype: (focusRegistered: boolean) => void;
-};
 const initial: PreviewOverview = {
   choices: [], revision: '', designStatus: '', designDescription: '', hasDesign: false,
   designOpen: false, showingPausedDraft: false, busy: false,

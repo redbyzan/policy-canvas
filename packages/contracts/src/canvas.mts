@@ -1,3 +1,5 @@
+import type { ImplementationEvidence } from '../../../lib/policy-implementation.mjs';
+
 // Strict Canvas board contracts. Only messages with a narrow typed contract live here;
 // every other board message keeps flowing through the generic transport path.
 
@@ -90,3 +92,30 @@ export type WorkspaceSummaryFeed = {
   setPolicy: (policy: PolicySummary) => void;
   setSpecifications: (rows: readonly SpecificationRow[]) => void;
 };
+
+export type ProductTestReport = {
+  title: string;
+  evidence: ImplementationEvidence[];
+  scenarios?: string[];
+  needsReconnection?: boolean;
+  needsCompletion?: boolean;
+};
+
+export type ProductTestViewHost = {
+  status: HTMLElement;
+  runStatus: HTMLElement;
+  evidence: HTMLElement;
+  formatTime: (value: string | undefined) => string;
+  onRun: (policyIndex: number, scenario: string) => void;
+};
+
+export type ProductTestViews = {
+  setStatus: (value: string) => void;
+  setRunStatus: (value: string, error?: boolean) => void;
+  clear: () => void;
+  show: (reports: readonly ProductTestReport[], projectId: string) => void;
+  setRunning: (running: boolean) => void;
+  focusRun: (policyIndex: number, scenario: string, fallback: HTMLElement) => void;
+};
+
+export type ProductTestOverviewState = Partial<{ status: string; available: boolean }>;
