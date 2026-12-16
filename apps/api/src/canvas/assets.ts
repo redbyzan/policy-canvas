@@ -8,6 +8,7 @@ import { errorCode } from '../state/snapshots.js';
 export const publicRoot = fileURLToPath(new URL('../../../../public/', import.meta.url));
 const reviewRoot = fileURLToPath(new URL('../../../web/dist/', import.meta.url));
 const canvasReactRoot = fileURLToPath(new URL('../../../web/dist/canvas/', import.meta.url));
+const pagesRoot = fileURLToPath(new URL('../../../web/dist/pages/', import.meta.url));
 const browserRoot = fileURLToPath(new URL('../browser/', import.meta.url));
 const contractsRoot = fileURLToPath(new URL('../../../../packages/contracts/dist/', import.meta.url));
 
@@ -56,7 +57,7 @@ const staticFiles = new Map<string, [file: string, type: string, directory?: str
   ['/attachment-rules.mjs', ['attachment-rules.mjs', 'text/javascript', fileURLToPath(new URL('../../../../lib/', import.meta.url))]],
   ['/projects', ['projects.html', 'text/html']],
   ['/settings', ['projects.html', 'text/html']],
-  ['/projects.js', ['projects.js', 'text/javascript']],
+  ['/projects.js', ['projects.js', 'text/javascript', pagesRoot]],
   ['/projects.css', ['projects.css', 'text/css']],
   ['/tools', ['tools.html', 'text/html']],
   ['/tools.js', ['tools.js', 'text/javascript']],

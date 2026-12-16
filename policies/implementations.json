@@ -464,7 +464,7 @@
             "lib/onboard-board.mjs",
             "public/index.html",
             "public/styles.css",
-            "public/projects.js",
+            "apps/web/src/pages/projects.tsx",
             "apps/api/src/project.ts",
             "apps/api/src/project-settings.ts",
             "apps/api/src/project-registry.ts"
@@ -503,7 +503,7 @@
             "lib/onboard-board.mjs",
             "public/index.html",
             "public/styles.css",
-            "public/projects.js",
+            "apps/web/src/pages/projects.tsx",
             "apps/api/src/project.ts",
             "apps/api/src/project-settings.ts",
             "apps/api/src/project-registry.ts"
@@ -540,7 +540,7 @@
             "lib/onboard-board.mjs",
             "public/index.html",
             "public/styles.css",
-            "public/projects.js",
+            "apps/web/src/pages/projects.tsx",
             "apps/api/src/project.ts",
             "apps/api/src/project-settings.ts",
             "apps/api/src/project-registry.ts"
@@ -577,7 +577,7 @@
             "lib/onboard-board.mjs",
             "public/index.html",
             "public/styles.css",
-            "public/projects.js",
+            "apps/web/src/pages/projects.tsx",
             "apps/api/src/project.ts",
             "apps/api/src/project-settings.ts",
             "apps/api/src/project-registry.ts"
@@ -614,7 +614,7 @@
             "lib/onboard-board.mjs",
             "public/index.html",
             "public/styles.css",
-            "public/projects.js",
+            "apps/web/src/pages/projects.tsx",
             "apps/api/src/project.ts",
             "apps/api/src/project-settings.ts",
             "apps/api/src/project-registry.ts"
@@ -651,7 +651,7 @@
             "lib/onboard-board.mjs",
             "public/index.html",
             "public/styles.css",
-            "public/projects.js",
+            "apps/web/src/pages/projects.tsx",
             "apps/api/src/project.ts",
             "apps/api/src/project-settings.ts",
             "apps/api/src/project-registry.ts"
@@ -688,7 +688,7 @@
             "lib/onboard-board.mjs",
             "public/index.html",
             "public/styles.css",
-            "public/projects.js",
+            "apps/web/src/pages/projects.tsx",
             "apps/api/src/project.ts",
             "apps/api/src/project-settings.ts",
             "apps/api/src/project-registry.ts"
@@ -731,7 +731,7 @@
             "lib/onboard-board.mjs",
             "public/index.html",
             "public/styles.css",
-            "public/projects.js",
+            "apps/web/src/pages/projects.tsx",
             "apps/api/src/project.ts",
             "apps/api/src/project-settings.ts",
             "apps/api/src/project-registry.ts"
