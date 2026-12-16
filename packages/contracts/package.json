@@ -4,8 +4,14 @@
   "private": true,
   "type": "module",
   "exports": {
-    "types": "./review.d.mts",
-    "default": "./review.mjs"
+    ".": {
+      "types": "./review.d.mts",
+      "default": "./review.mjs"
+    },
+    "./canvas": {
+      "types": "./dist/canvas.d.mts",
+      "default": "./dist/canvas.mjs"
+    }
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

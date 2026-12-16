@@ -16,7 +16,8 @@
     },
     "@policy-canvas/api#build": {
       "dependsOn": [
-        "^build"
+        "^build",
+        "@policy-canvas/web#build"
       ],
       "outputs": [
         "dist/**"
@@ -45,9 +46,7 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/lib/*.d.mts",
-        "$TURBO_ROOT$/public/policy-document.d.ts",
-        ".env*",
-        "$TURBO_ROOT$/public/policy-document.js"
+        ".env*"
       ],
       "env": [
         "NODE_ENV",
@@ -72,8 +71,7 @@
       ],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/lib/*.d.mts",
-        "$TURBO_ROOT$/public/policy-document.d.ts"
+        "$TURBO_ROOT$/lib/*.d.mts"
       ]
     }
   }

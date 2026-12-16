@@ -408,12 +408,13 @@ Then('화면 목록, 현재 배율, 확대·축소와 전체·선택 맞춤을 �
   await controls.getByRole('button', { name: /전체 맞춤/ }).click();
 });
 When('사용자가 캔버스를 이동하거나 확대·축소한다', async function () {
-  this.before = await this.page.locator('#zoom').textContent();
+  this.before = await settledZoom(this.page);
   await this.page.getByRole('button', { name: '확대', exact: true }).click();
 });
 Then('현재 배율은 보기 도구에, 현재 보이는 영역은 미니맵에 갱신한다', async function () {
   await this.page.waitForFunction(value => document.querySelector('#zoom').textContent !== value, this.before);
-  assert.equal(await this.page.locator('#zoom').textContent(), await board(this.page).locator('.canvas-tools output').textContent());
+  const zoom = await settledZoom(this.page);
+  assert.ok(Number.parseFloat(zoom) > Number.parseFloat(this.before));
   await board(this.page).locator('.canvas-minimap-visible').waitFor();
 });
 
@@ -422,6 +423,17 @@ Given('좁은 화면에서 캔버스를 사용하거나 키보드로 화면 목�
   await this.page.setViewportSize({ width: 390, height: 844 });
   await canvas(this);
 });
+async function settledZoom(page) {
+  const iframeZoom = board(page).locator('.canvas-tools output');
+  const value = await iframeZoom.evaluate(async element => {
+    // The resize observer schedules a fit, which schedules the camera update on animation frames.
+    for (let frame = 0; frame < 4; frame++) await new Promise(resolve => requestAnimationFrame(resolve));
+    return element.textContent;
+  });
+  await page.waitForFunction(expected => document.querySelector('#zoom').textContent === expected, value);
+  return value;
+}
+
 When('사용자가 화면을 선택해 검토를 열고 닫는다', async function () {
   const list = this.page.getByRole('button', { name: '화면 목록', exact: true });
   await list.focus();
@@ -432,19 +444,26 @@ When('사용자가 화면을 선택해 검토를 열고 닫는다', async functi
   await this.page.keyboard.press('Enter');
   await board(this.page).locator('[data-frame-id="frame-1"][data-workspace-selected]').waitFor();
   await this.page.waitForFunction(() => document.activeElement.id === 'screens-toggle');
-  // The selected artboard fits on the next animation frame before its zoom is reported to the host.
-  const boardZoom = board(this.page).locator('.canvas-tools output');
-  this.zoom = await boardZoom.evaluate(element => new Promise(resolve =>
-    requestAnimationFrame(() => requestAnimationFrame(() => resolve(element.textContent)))));
-  await this.page.waitForFunction(value => document.querySelector('#zoom').textContent === value, this.zoom);
+
+  const fitted = await settledZoom(this.page);
+  await this.page.getByRole('button', { name: '확대', exact: true }).click();
+  await this.page.waitForFunction(value => document.querySelector('#zoom').textContent !== value, fitted);
+  this.zoom = await settledZoom(this.page);
+  assert.notEqual(this.zoom, fitted);
+  this.boardHeight = await this.page.locator('#board-frame').evaluate(frame => frame.clientHeight);
+
   await this.page.getByRole('button', { name: '화면 검토', exact: true }).focus();
   await this.page.keyboard.press('Enter');
   await this.page.locator('#screen-title').filter({ hasText: '제품 화면 1' }).waitFor();
+  await this.page.waitForFunction(height => document.querySelector('#board-frame').clientHeight < height, this.boardHeight);
+  assert.equal(await settledZoom(this.page), this.zoom);
   await this.page.getByRole('button', { name: '화면 검토 닫기', exact: true }).focus();
   await this.page.keyboard.press('Enter');
 });
+
 Then('검토를 열 때의 선택 화면과 배율을 유지한 채 캔버스로 돌아가고 키보드 초점을 검토를 연 조작으로 돌려준다', async function () {
   await this.page.waitForFunction(() => document.activeElement.id === 'properties-toggle');
+  await this.page.waitForFunction(height => document.querySelector('#board-frame').clientHeight === height, this.boardHeight);
   await board(this.page).locator('[data-frame-id="frame-1"][data-workspace-selected]').waitFor();
-  assert.equal(await this.page.locator('#zoom').textContent(), this.zoom);
+  assert.equal(await settledZoom(this.page), this.zoom);
 });

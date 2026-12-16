@@ -19,56 +19,9 @@
       <a class="project-link" href="tools" aria-current="page">도구·API</a>
     </nav>
   </header>
-  <main class="project-content tools-content">
-    <div class="project-heading">
-      <div><p class="tools-context" id="tools-title"></p><h1>도구·API 정책</h1></div>
-    </div>
+  <main class="project-content tools-content" id="tools-root">
+    <div class="project-heading"><h1>도구·API 정책</h1></div>
     <p class="tools-context" id="tools-empty">이 프로젝트에 등록된 도구·API가 없습니다.</p>
-    <p class="tools-status" id="operation-status" role="status"></p>
-    <div class="tools-layout">
-      <ul class="tools-list" id="operation-list" aria-label="등록된 도구·API"></ul>
-      <article class="project-section tools-work" id="operation-work" aria-labelledby="operation-heading" hidden>
-        <header class="project-heading">
-          <div><h2 id="operation-heading"></h2><p class="tools-context" id="operation-target"></p></div>
-          <span class="tools-context" id="operation-stage"></span>
-        </header>
-        <section class="tools-step">
-          <label for="operation-source">정책 원문 편집</label>
-          <textarea class="tools-source" id="operation-source" rows="12" spellcheck="false"></textarea>
-          <div class="project-actions">
-            <button type="button" class="primary" id="operation-save">초안 저장</button>
-            <button type="button" class="secondary" id="operation-inspect">정책 내용 보기</button>
-            <button type="button" class="primary" id="operation-approve" hidden>정책 승인</button>
-          </div>
-          <div id="operation-policy-document" class="policy-document-content" hidden></div>
-        </section>
-        <section class="tools-step" aria-labelledby="verify-heading">
-          <h3 id="verify-heading">실행 검수</h3>
-          <p class="tools-context" id="operation-binding" hidden>이 화면의 자동 검수를 먼저 설정해 주세요.</p>
-          <div class="project-actions">
-            <button type="button" class="primary" id="operation-verify">검수 실행</button>
-          </div>
-          <p class="tools-result" id="operation-result" role="status"></p>
-          <div class="tools-comparison">
-            <details><summary>기대 결과</summary><pre id="operation-expected"></pre></details>
-            <details id="operation-observation" hidden><summary>실제 응답</summary><pre id="operation-observed"></pre></details>
-          </div>
-        </section>
-        <section class="tools-step" aria-labelledby="handoff-heading">
-          <h3 id="handoff-heading">개발 요청</h3>
-          <button type="button" class="secondary" id="operation-handoff">보낼 내용 확인</button>
-          <div class="tools-handoff-preview" id="operation-preview" hidden>
-            <p>대상 저장소 <strong id="operation-preview-repo"></strong></p>
-            <p class="tools-context">GitHub에 승인된 정책과 검수 결과를 보냅니다.</p>
-            <div class="project-actions">
-              <button type="button" class="primary" id="operation-submit">개발 요청 보내기</button>
-              <button type="button" class="secondary" id="operation-cancel">닫기</button>
-            </div>
-          </div>
-          <a class="tools-issue" id="operation-issue" target="_blank" rel="noopener noreferrer" hidden></a>
-        </section>
-      </article>
-    </div>
   </main>
 </body>
 </html>

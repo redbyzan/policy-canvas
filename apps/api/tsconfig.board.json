@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "None",
+    "moduleResolution": "Node",
+    "rootDir": "src/board",
+    "outDir": "dist/board",
+    "types": [],
+    "alwaysStrict": false
+  },
+  "include": ["src/board/**/*.ts"],
+  "exclude": []
+}

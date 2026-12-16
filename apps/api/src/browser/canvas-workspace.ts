@@ -1,7 +1,10 @@
-import type { Project } from '../../../../lib/policy.mjs';
+import type { Frame, Project } from '../../../../lib/policy.mjs';
+import type { ReviewPrototype } from '../../../../lib/review-prototype.mjs';
 import type { ScreenDesign } from '../../../../lib/screen-authoring.mjs';
 import type { ProjectEntry } from '../project-registry.js';
+import type { Proposal } from '../project.js';
 import type { Workspace } from '../workspace.js';
+import type { CanvasFrame, CanvasPolicy, FrameEditor, WorkspaceState } from './canvas-state.js';
 
 type WorkspaceIdentity = {
   activeProject: string;
@@ -9,7 +12,25 @@ type WorkspaceIdentity = {
   project: Project | null;
   requestKey: string;
   projects?: ProjectEntry[];
-  design?: ScreenDesign;
+  design?: ScreenDesign | null;
+};
+
+/** Full `/api/workspace` payload the startup controller applies to browser state. */
+export type WorkspaceSnapshot = Omit<WorkspaceIdentity, 'state'> & {
+  state: Workspace;
+  frameEditor?: FrameEditor | null;
+  frameEditors?: FrameEditor[];
+  proposals?: Proposal[];
+  reviewPrototypes?: ReviewPrototype[];
+  areaInspectionFrame?: string;
+  screenAuthoring?: boolean;
+  projectPolicyContext?: Frame;
+  handoffEnabled?: boolean;
+  pmReview?: WorkspaceState['pmReview'];
+  policies?: CanvasPolicy[];
+  buildState?: 'ready' | 'absent' | 'invalid';
+  conversationResumeFrames?: Record<string, string>;
+  conversationFrames?: CanvasFrame[];
 };
 
 type ClientOptions = {
@@ -72,6 +93,6 @@ export function createWorkspaceClient({
     refreshWorkspaceSession,
     connect: (snapshot: WorkspaceIdentity) => { source = identity(snapshot); },
     loadSnapshot: ({ conversationLibrary, pmMode }: { conversationLibrary?: boolean; pmMode?: boolean }) =>
-      request<WorkspaceIdentity>('/api/workspace' + (conversationLibrary ? '?view=conversations' : pmMode ? '?review=pm' : '')),
+      request<WorkspaceSnapshot>('/api/workspace' + (conversationLibrary ? '?view=conversations' : pmMode ? '?review=pm' : '')),
   };
 }

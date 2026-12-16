@@ -1,4 +1,7 @@
-type Handlers = Record<string, (message: { type: string; [key: string]: unknown }) => void>;
+export type BoardMessagePayloads<Handlers extends object> = {
+  [Type in keyof Handlers]: Handlers[Type] extends (...args: infer Args) => unknown ? Args[0] : never;
+};
+type BoardHandlers<Payloads extends object> = { [Type in keyof Payloads]?: (message: Payloads[Type]) => void };
 
 type OpenOptions = {
   retry?: boolean;
@@ -29,11 +32,30 @@ export function createBoardTransport({
   return {
     post: (type: string, detail: Record<string, unknown> = {}) =>
       board.contentWindow?.postMessage({ type, ...detail }, location.origin),
-    listen: (handlers: Handlers) => addEventListener('message', (event: MessageEvent) => {
-      if (event.source !== board.contentWindow || event.origin !== location.origin) return;
-      const item = event.data;
-      if (typeof item?.type === 'string' && Object.hasOwn(handlers, item.type)) handlers[item.type]?.(item);
-    }),
+    /** Registers handler groups; a message type present twice is rejected. Returns a disposer. */
+    listen<Payloads extends object>(...groups: BoardHandlers<Payloads>[]) {
+      const handlers: BoardHandlers<Payloads> = Object.create(null);
+      for (const group of groups) {
+        for (const type of Object.keys(group) as (keyof Payloads & string)[]) {
+          if (Object.hasOwn(handlers, type)) throw new Error('Duplicate board message handler: ' + type);
+          handlers[type] = group[type];
+        }
+      }
+      // The verified board sends each event with its registered type.
+      function dispatch<Type extends keyof Payloads>(type: Type, item: unknown) {
+        handlers[type]?.(item as Payloads[Type]);
+      }
+      const onMessage = (event: MessageEvent<unknown>) => {
+        if (event.source !== board.contentWindow || event.origin !== location.origin) return;
+        const item = event.data;
+        if (item && typeof item === 'object' && 'type' in item &&
+            typeof item.type === 'string' && Object.hasOwn(handlers, item.type)) {
+          dispatch(item.type as keyof Payloads, item);
+        }
+      };
+      addEventListener('message', onMessage);
+      return () => removeEventListener('message', onMessage);
+    },
     clearTimer: clear,
     isVisible: () => visible,
     markVisible: (value: boolean) => { visible = value; },

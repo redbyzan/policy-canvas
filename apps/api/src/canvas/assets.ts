@@ -7,45 +7,48 @@ import { errorCode } from '../state/snapshots.js';
 
 export const publicRoot = fileURLToPath(new URL('../../../../public/', import.meta.url));
 const reviewRoot = fileURLToPath(new URL('../../../web/dist/', import.meta.url));
+const canvasReactRoot = fileURLToPath(new URL('../../../web/dist/canvas/', import.meta.url));
+const pagesRoot = fileURLToPath(new URL('../../../web/dist/pages/', import.meta.url));
 const browserRoot = fileURLToPath(new URL('../browser/', import.meta.url));
 const contractsRoot = fileURLToPath(new URL('../../../../packages/contracts/dist/', import.meta.url));
 
 const staticFiles = new Map<string, [file: string, type: string, directory?: string]>([
-  ['/', ['index.html', 'text/html']], ['/conversations', ['index.html', 'text/html']], ['/app.js', ['app.js', 'text/javascript']],
+  ['/', ['index.html', 'text/html']], ['/conversations', ['index.html', 'text/html']], ['/app.js', ['app.js', 'text/javascript', browserRoot]],
   ['/canvas-conversations.js', ['conversations.js', 'text/javascript', browserRoot]],
-  ['/policy-reader.js', ['policy-reader.js', 'text/javascript', browserRoot]],
   ['/canvas-files.js', ['canvas-files.js', 'text/javascript', browserRoot]],
   ['/attachment-encoding.js', ['attachment-encoding.js', 'text/javascript', browserRoot]],
-  ['/canvas-review-import.js', ['canvas-review-import.js', 'text/javascript']],
-  ['/canvas-screen-authoring.js', ['canvas-screen-authoring.js', 'text/javascript']],
-  ['/canvas-development-outbox.js', ['canvas-development-outbox.js', 'text/javascript']],
-  ['/canvas-web-evidence.js', ['canvas-web-evidence.js', 'text/javascript']],
-  ['/development-inbox.js', ['development-inbox.js', 'text/javascript']],
+  ['/canvas-review-import.js', ['canvas-review-import.js', 'text/javascript', browserRoot]],
+  ['/canvas-screen-authoring.js', ['canvas-screen-authoring.js', 'text/javascript', browserRoot]],
+  ['/canvas-development-outbox.js', ['canvas-development-outbox.js', 'text/javascript', browserRoot]],
+  ['/canvas-web-evidence.js', ['canvas-web-evidence.js', 'text/javascript', browserRoot]],
+  ['/development-inbox.js', ['development-inbox.js', 'text/javascript', browserRoot]],
   ['/styles.css', ['styles.css', 'text/css']], ['/colors.css', ['colors.css', 'text/css']],
   ['/canvas-routes.js', ['canvas-routes.js', 'text/javascript', browserRoot]],
   ['/canvas-workspace.js', ['canvas-workspace.js', 'text/javascript', browserRoot]],
   ['/canvas-board-transport.js', ['canvas-board-transport.js', 'text/javascript', browserRoot]],
-  ['/canvas-attachments.js', ['canvas-attachments.js', 'text/javascript']],
-  ['/canvas-batch-selection.js', ['canvas-batch-selection.js', 'text/javascript']],
-  ['/canvas-batch-work.js', ['canvas-batch-work.js', 'text/javascript']],
-  ['/canvas-composer.js', ['canvas-composer.js', 'text/javascript']],
-  ['/canvas-context.js', ['canvas-context.js', 'text/javascript']],
-  ['/canvas-conversation-flow.js', ['canvas-conversation-flow.js', 'text/javascript']],
-  ['/canvas-creation.js', ['canvas-creation.js', 'text/javascript']],
-  ['/canvas-development.js', ['canvas-development.js', 'text/javascript']],
-  ['/canvas-file-actions.js', ['canvas-file-actions.js', 'text/javascript']],
-  ['/canvas-implementation-panel.js', ['canvas-implementation-panel.js', 'text/javascript']],
-  ['/canvas-navigation.js', ['canvas-navigation.js', 'text/javascript']],
-  ['/canvas-policy-panel.js', ['canvas-policy-panel.js', 'text/javascript']],
-  ['/canvas-policy-review.js', ['canvas-policy-review.js', 'text/javascript']],
-  ['/canvas-policy-workflow.js', ['canvas-policy-workflow.js', 'text/javascript']],
-  ['/canvas-preview.js', ['canvas-preview.js', 'text/javascript']],
-  ['/canvas-screen-editing.js', ['canvas-screen-editing.js', 'text/javascript']],
-  ['/canvas-startup.js', ['canvas-startup.js', 'text/javascript']],
-  ['/canvas-state.js', ['canvas-state.js', 'text/javascript']],
-  ['/canvas-workspace-view.js', ['canvas-workspace-view.js', 'text/javascript']],
-  ['/composer-suggestion.js', ['composer-suggestion.js', 'text/javascript']],
-  ['/policy-document.js', ['policy-document.js', 'text/javascript']],
+  ['/canvas-attachments.js', ['canvas-attachments.js', 'text/javascript', browserRoot]],
+  ['/canvas-batch-selection.js', ['canvas-batch-selection.js', 'text/javascript', browserRoot]],
+  ['/canvas-batch-work.js', ['canvas-batch-work.js', 'text/javascript', browserRoot]],
+  ['/canvas-composer.js', ['canvas-composer.js', 'text/javascript', browserRoot]],
+  ['/canvas-context.js', ['canvas-context.js', 'text/javascript', browserRoot]],
+  ['/canvas-conversation-flow.js', ['canvas-conversation-flow.js', 'text/javascript', browserRoot]],
+  ['/canvas-creation.js', ['canvas-creation.js', 'text/javascript', browserRoot]],
+  ['/canvas-development.js', ['canvas-development.js', 'text/javascript', browserRoot]],
+  ['/canvas-file-actions.js', ['canvas-file-actions.js', 'text/javascript', browserRoot]],
+  ['/canvas-implementation-panel.js', ['canvas-implementation-panel.js', 'text/javascript', browserRoot]],
+  ['/canvas-navigation.js', ['canvas-navigation.js', 'text/javascript', browserRoot]],
+  ['/canvas-policy-panel.js', ['canvas-policy-panel.js', 'text/javascript', browserRoot]],
+  ['/canvas-policy-review.js', ['canvas-policy-review.js', 'text/javascript', browserRoot]],
+  ['/canvas-policy-workflow.js', ['canvas-policy-workflow.js', 'text/javascript', browserRoot]],
+  ['/canvas-preview.js', ['canvas-preview.js', 'text/javascript', browserRoot]],
+  ['/canvas-screen-editing.js', ['canvas-screen-editing.js', 'text/javascript', browserRoot]],
+  ['/canvas-startup.js', ['canvas-startup.js', 'text/javascript', browserRoot]],
+  ['/canvas-state.js', ['canvas-state.js', 'text/javascript', browserRoot]],
+  ['/canvas-workspace-view.js', ['canvas-workspace-view.js', 'text/javascript', browserRoot]],
+  ['/composer-dialogue.js', ['composer-dialogue.js', 'text/javascript', browserRoot]],
+  ['/composer-model.js', ['composer-model.js', 'text/javascript', browserRoot]],
+  ['/composer-suggestion.js', ['composer-suggestion.js', 'text/javascript', browserRoot]],
+  ['/policy-document.js', ['policy-document.js', 'text/javascript', browserRoot]],
   ['/review-prototype.mjs', ['review-prototype.mjs', 'text/javascript', fileURLToPath(new URL('../../../../lib/', import.meta.url))]],
   ['/workflow-machine.mjs', ['workflow-machine.mjs', 'text/javascript', contractsRoot]],
   ['/review-bridge-import.mjs', ['review-bridge-import.mjs', 'text/javascript', fileURLToPath(new URL('../../../../lib/', import.meta.url))]],
@@ -54,14 +57,15 @@ const staticFiles = new Map<string, [file: string, type: string, directory?: str
   ['/attachment-rules.mjs', ['attachment-rules.mjs', 'text/javascript', fileURLToPath(new URL('../../../../lib/', import.meta.url))]],
   ['/projects', ['projects.html', 'text/html']],
   ['/settings', ['projects.html', 'text/html']],
-  ['/projects.js', ['projects.js', 'text/javascript']],
+  ['/projects.js', ['projects.js', 'text/javascript', pagesRoot]],
   ['/projects.css', ['projects.css', 'text/css']],
   ['/tools', ['tools.html', 'text/html']],
-  ['/tools.js', ['tools.js', 'text/javascript']],
+  ['/tools.js', ['tools.js', 'text/javascript', pagesRoot]],
   ['/tools.css', ['tools.css', 'text/css']],
   ['/work', ['work.html', 'text/html']],
-  ['/work.js', ['work.js', 'text/javascript']],
+  ['/work.js', ['work.js', 'text/javascript', pagesRoot]],
   ['/work.css', ['work.css', 'text/css']],
+  ['/canvas-react/canvas.js', ['canvas.js', 'text/javascript', canvasReactRoot]],
   ['/review-pilot', ['index.html', 'text/html', reviewRoot]],
   ['/review-pilot-assets/main.js', ['review-pilot-assets/main.js', 'text/javascript', reviewRoot]],
   ['/review-pilot-assets/main.css', ['review-pilot-assets/main.css', 'text/css', reviewRoot]],
@@ -73,12 +77,17 @@ export function serveCanvasAsset(res: Response, path: string) {
     res.end();
     return true;
   }
-  const staticFile = staticFiles.get(path);
+  const pageChunk = /^\/page-assets\/[a-zA-Z0-9_-]+\.js$/.test(path);
+  const staticFile = staticFiles.get(path) ?? (pageChunk ? [path.slice(1), 'text/javascript', pagesRoot] as const : undefined);
   if (staticFile) {
     const [file, type, directory = publicRoot] = staticFile;
     let content;
     try { content = readFileSync(resolve(directory, file)); }
     catch (error) {
+      if (directory === pagesRoot && errorCode(error) === 'ENOENT') reject('해당 화면을 먼저 빌드해 주세요.', 404);
+      if (directory === canvasReactRoot && errorCode(error) === 'ENOENT') {
+        reject('캔버스 화면을 먼저 빌드해 주세요.', 404);
+      }
       if (directory === reviewRoot && errorCode(error) === 'ENOENT') {
         reject('읽기 전용 검토 패널을 먼저 빌드해 주세요.', 404);
       }

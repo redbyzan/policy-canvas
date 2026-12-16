@@ -1,8 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { isReviewFrameId, parseReviewResponse, type ReviewResponse } from '@policy-canvas/contracts';
 import type { PolicyDocument } from '../../../lib/policy-document.mjs';
-import { renderPolicyDocument } from '../../../public/policy-document.js';
+import { PolicyContent } from './canvas/policy-review/document.tsx';
 import './review.css';
 
 const projectPath = window.location.pathname.replace(/\/review-pilot$/, '');
@@ -14,9 +14,7 @@ function legacyHref(id: string): string {
 }
 
 function PolicyContents({ policy, source }: { policy: PolicyDocument | null; source: string }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (ref.current) renderPolicyDocument(ref.current, policy, source, 4); }, [policy, source]);
-  return <div ref={ref} className="policy-document-content" />;
+  return <div className="policy-document-content"><PolicyContent policy={policy} source={source} level={4} /></div>;
 }
 
 function App() {

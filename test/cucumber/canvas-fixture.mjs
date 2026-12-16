@@ -93,9 +93,27 @@ const readline = require('node:readline');
 if (process.argv.includes('--version')) {
   console.log('codex-cli 9999.0.0');
 } else {
-  readline.createInterface({ input: process.stdin }).on('line', line => {
+  let scopedContext;
+  readline.createInterface({ input: process.stdin }).on('line', async line => {
     const { id, method, params } = JSON.parse(line);
     if (id === undefined) return;
+    if (method === 'thread/start') scopedContext = params.config?.mcp_servers?.policy_canvas_context;
+    if (method === 'mcpServerStatus/list' && scopedContext?.enabled) {
+      try {
+        const reply = await fetch(scopedContext.url, {
+          method: 'POST',
+          headers: { ...scopedContext.http_headers, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+          body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/list', params: {} }),
+        });
+        if (!reply.ok) throw new Error('Scoped tool listing was rejected');
+        const { result } = await reply.json();
+        const tools = Object.fromEntries(result.tools.map(tool => [tool.name, tool]));
+        console.log(JSON.stringify({ id, result: { data: [{ name: 'policy_canvas_context', tools }] } }));
+      } catch {
+        console.log(JSON.stringify({ id, error: { code: -32000, message: 'Could not list the scoped fixture tools' } }));
+      }
+      return;
+    }
     const results = { 'account/read': { account: { type: 'chatgpt' } }, 'model/list': { data: [{ model: 'fixture-model' }] },
       'config/read': { config: {} },
       'thread/start': { thread: { id: 'fixture-thread' }, activePermissionProfile: { id: 'policy-canvas' } }, 'mcpServerStatus/list': { data: [] } };

@@ -1459,7 +1459,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         return res.end(demo.replace(/<head(?:\s[^>]*)?>/i, head => head + canvasZoomBridge));
       }
       const css = ['colors.css', 'canvas-bridge.css'].map(file => readFileSync(resolve(publicRoot, file), 'utf8')).join('\n');
-      const script = readFileSync(resolve(publicRoot, 'canvas-bridge.js'), 'utf8');
+      const script = readFileSync(new URL('./board/canvas-bridge.js', import.meta.url), 'utf8');
       const created = [...createdFrames.values()];
       const liveBoard = board.replace(/(<meta http-equiv="Content-Security-Policy" content=")([^"]+)(")/i,
         (_match, before, directives, after) => {
@@ -1477,7 +1477,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         JSON.stringify(Object.values(state.canvasFiles ?? {})).replaceAll('<', '\\u003c') + '</script>';
       const relationCatalog = '<script type="application/json" id="policy-canvas-relations">' +
         JSON.stringify(readCanvasRelations(projectRoot)).replaceAll('<', '\\u003c') + '</script>';
-      const arrange = readFileSync(resolve(publicRoot, 'canvas-arrange.js'), 'utf8');
+      const arrange = readFileSync(new URL('./board/canvas-arrange.js', import.meta.url), 'utf8');
       const styled = liveBoard.slice(0, scriptEnd) + '<style>' + css + '</style>' + createdCatalog + deletedCatalog + fileCatalog +
         relationCatalog + '<script>' + arrange.replace(/<\/script/gi, '<\\/script') + '</script><script>' +
         script.replace(/<\/script/gi, '<\\/script') + '</script>' + liveBoard.slice(scriptEnd);

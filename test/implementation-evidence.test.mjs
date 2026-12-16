@@ -31,7 +31,7 @@ test('공용 브라우저 입력이 바뀌면 연결된 Cucumber 결과 버전�
   write('panel.js', 'export const panel = true;\n');
   write('transport.js', 'export const ready = false;\n');
   write('steps.mjs', '// Test support\n');
-  const sharedInputs = ['transport.js', ...Array.from({ length: 32 }, (_, index) => 'browser-module-' + index + '.js')];
+  const sharedInputs = ['transport.js', ...Array.from({ length: 65 }, (_, index) => 'browser-module-' + index + '.js')];
   for (const module of sharedInputs.slice(1)) write(module, 'export {};\n');
   const entry = {
     policyFile: 'policies/canvas.feature', policySha256: hash(source), scenario: 'Open panel',

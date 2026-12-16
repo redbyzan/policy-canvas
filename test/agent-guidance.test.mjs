@@ -56,7 +56,7 @@ test('copied and automatic development messages share one text and keep the appr
 });
 
 test('browser copy and the Codex queue import the shared message module and the server serves it', () => {
-  const app = readFileSync(new URL('../public/canvas-development.js', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../apps/api/src/browser/canvas-development.ts', import.meta.url), 'utf8');
   const codex = readFileSync(new URL('../lib/codex.mjs', import.meta.url), 'utf8');
   const project = readFileSync(new URL('../apps/api/src/canvas/assets.ts', import.meta.url), 'utf8');
   assert.match(app, /from '\.\/development-request-message\.mjs'/);

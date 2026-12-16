@@ -44,13 +44,17 @@ test('캔버스에서 묶어 선택한 화면의 정책과 개발 요청을 확�
   const second = card('frame-2');
   await second.waitFor();
   await board.locator('iframe.inline-frame').waitFor();
+  await page.locator('#frame-empty').waitFor({ state: 'hidden' });
   await page.locator('#fit-menu-toggle').click();
   await page.locator('#fit-all').click();
   await page.waitForFunction(() => {
     const frame = document.querySelector('#board-frame');
     const viewport = frame?.contentDocument?.querySelector('#policy-canvas-viewport')?.getBoundingClientRect();
-    const last = frame?.contentDocument?.querySelector('[data-frame-id="frame-2"]')?.getBoundingClientRect();
-    return viewport && last && last.left >= 0 && last.right < viewport.width;
+    const cards = frame?.contentDocument?.querySelectorAll('.canvas-artboard');
+    return viewport && cards?.length === 3 && Array.from(cards).every(card => {
+      const bounds = card.getBoundingClientRect();
+      return bounds.left >= viewport.left && bounds.right <= viewport.right;
+    });
   });
   const [view, box1, box2] = await Promise.all([viewport.boundingBox(), first.boundingBox(), second.boundingBox()]);
   const right = Math.min(box2.x + box2.width - 4, view.x + view.width - 4);
@@ -79,6 +83,7 @@ test('캔버스에서 묶어 선택한 화면의 정책과 개발 요청을 확�
   await policies.getByText('정책 초안 · 승인 대기', { exact: true }).waitFor();
   assert.equal(await policies.getByRole('heading', { name: '대화 상세', exact: true }).count(), 0);
   await policies.getByRole('button', { name: '닫기', exact: true }).click();
+  assert.equal(await page.locator('#batch-review-policies').evaluate(button => button === document.activeElement), true);
 
   await page.getByRole('button', { name: '개발 요청 보기', exact: true }).click();
   const outbox = page.locator('#development-outbox[open]');
@@ -177,6 +182,7 @@ test('캔버스에서 묶어 선택한 화면의 정책과 개발 요청을 확�
 
   await page.locator('#batch-clear').click();
   await page.locator('#canvas-batch').waitFor({ state: 'hidden' });
+  assert.equal(await toggle.evaluate(button => button === document.activeElement), true);
 
   await toggle.click();
   await board.locator('[data-marquee-mode]').waitFor();
@@ -188,4 +194,65 @@ test('캔버스에서 묶어 선택한 화면의 정책과 개발 요청을 확�
   assert.equal(await all.count(), 0);
   assert.equal(writes.filter(path => path.endsWith('/api/development-request-send')).length, 1);
   assert.deepEqual(errors, []);
+});
+
+test('첫 React 렌더 전에 도착한 보드 선택을 복원하고 중복 핸들러를 거부한다', { timeout: 20_000 }, async t => {
+  const project = await fixture();
+  t.after(() => project.close());
+  const server = project.launch(await unusedPort());
+  await waitForServer(server, server.origin);
+  const browser = await chromium.launch({ channel: 'chrome' }).catch(() => chromium.launch());
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 680, height: 800 } });
+  await page.route('**/batch-toolbar-probe', route => route.fulfill({
+    contentType: 'text/html',
+    body: '<!doctype html><html lang="ko"><main><div id="toggle"></div><div id="toolbar"></div><iframe></iframe></main></html>',
+  }));
+  await page.goto(server.origin + '/batch-toolbar-probe');
+  const result = await page.evaluate(async () => {
+    const { mountBatchSelection } = await import('/canvas-react/canvas.js');
+    const { createBoardTransport } = await import('/canvas-board-transport.js');
+    const board = document.querySelector('iframe');
+    const transport = createBoardTransport({ board, location, projectUrl: path => path, readStoredScreen: () => null });
+    const catalog = new Map();
+    const noop = () => {};
+    const toggleSlot = document.querySelector('#toggle');
+    const mount = mountBatchSelection({
+      toggleSlot,
+      toolbarSlot: document.querySelector('#toolbar'),
+      post: noop,
+      catalog,
+      actions: { reviewRequests: noop, createRequest: noop, writePolicy: noop, reviewPolicies: noop, focusBoard: noop },
+    });
+
+    let duplicateError;
+    try {
+      transport.listen(mount.boardMessages, mount.boardMessages);
+    } catch (error) {
+      duplicateError = error.message;
+    }
+    const dispose = transport.listen(mount.boardMessages);
+    const dispatch = (source, ids, mode) => window.dispatchEvent(new MessageEvent('message', {
+      source, origin: location.origin, data: { type: 'board:batch', ids, mode },
+    }));
+    dispatch(board.contentWindow, ['target', 'target'], true);
+    const receivedBeforeRender = !toggleSlot.firstElementChild && mount.mode();
+    catalog.set('target', { id: 'target', title: '대화 상세' });
+    mount.refresh();
+
+    dispatch(window, [], false);
+    dispatch(board.contentWindow, null, false);
+    dispose();
+    dispatch(board.contentWindow, [], false);
+    return { duplicateError, receivedBeforeRender };
+  });
+
+  assert.deepEqual(result, {
+    duplicateError: 'Duplicate board message handler: board:batch',
+    receivedBeforeRender: true,
+  });
+  const toggle = page.getByRole('button', { name: '여러 화면 선택', pressed: true });
+  await toggle.waitFor();
+  assert.equal(await toggle.isEnabled(), true);
+  await page.getByRole('status').getByText('1개 화면 선택', { exact: true }).waitFor();
 });
