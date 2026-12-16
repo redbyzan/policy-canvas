@@ -1209,6 +1209,9 @@
             "test/cucumber/canvas-ux-p2.steps.mjs"
           ],
           "inputs": [
+            "apps/web/src/canvas/product-tests/index.tsx",
+            "apps/web/src/canvas/product-tests/summary.ts",
+            "apps/web/src/canvas/product-tests/view.tsx",
             "public/index.html",
             "public/styles.css",
             "public/canvas-bridge.css",
@@ -1246,6 +1249,9 @@
             "test/cucumber/canvas-ux-p2.steps.mjs"
           ],
           "inputs": [
+            "apps/web/src/canvas/product-tests/index.tsx",
+            "apps/web/src/canvas/product-tests/summary.ts",
+            "apps/web/src/canvas/product-tests/view.tsx",
             "public/index.html",
             "public/styles.css",
             "public/canvas-bridge.css",
@@ -1289,6 +1295,9 @@
             "test/cucumber/canvas-ux-p2.steps.mjs"
           ],
           "inputs": [
+            "apps/web/src/canvas/product-tests/index.tsx",
+            "apps/web/src/canvas/product-tests/summary.ts",
+            "apps/web/src/canvas/product-tests/view.tsx",
             "public/index.html",
             "public/styles.css",
             "public/canvas-bridge.css",
@@ -1326,6 +1335,9 @@
             "test/cucumber/canvas-ux-p2.steps.mjs"
           ],
           "inputs": [
+            "apps/web/src/canvas/product-tests/index.tsx",
+            "apps/web/src/canvas/product-tests/summary.ts",
+            "apps/web/src/canvas/product-tests/view.tsx",
             "public/index.html",
             "public/styles.css",
             "public/canvas-bridge.css",
@@ -1369,6 +1381,9 @@
             "test/cucumber/canvas-ux-p2.steps.mjs"
           ],
           "inputs": [
+            "apps/web/src/canvas/product-tests/index.tsx",
+            "apps/web/src/canvas/product-tests/summary.ts",
+            "apps/web/src/canvas/product-tests/view.tsx",
             "public/index.html",
             "public/styles.css",
             "public/canvas-bridge.css",
@@ -1394,8 +1409,8 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/canvas-implementation-panel.js",
-            "anchor": "function productTestSummary(reports)",
+            "path": "apps/web/src/canvas/product-tests/summary.ts",
+            "anchor": "export function productTestSummary(",
             "lines": 19,
             "description": "미연결, 미실행 및 실행 오류 요약"
           },
@@ -1412,6 +1427,9 @@
             "test/cucumber/canvas-ux-p2.steps.mjs"
           ],
           "inputs": [
+            "apps/web/src/canvas/product-tests/index.tsx",
+            "apps/web/src/canvas/product-tests/summary.ts",
+            "apps/web/src/canvas/product-tests/view.tsx",
             "public/index.html",
             "public/styles.css",
             "public/canvas-bridge.css",
@@ -1437,9 +1455,9 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/canvas-implementation-panel.js",
-            "anchor": "function renderProductTest(test, entry",
-            "lines": 58,
+            "path": "apps/web/src/canvas/product-tests/view.tsx",
+            "anchor": "function ProductTest({ test, entry",
+            "lines": 37,
             "description": "테스트별 결과 표시"
           },
           {
@@ -1455,6 +1473,9 @@
             "test/cucumber/canvas-ux-p2.steps.mjs"
           ],
           "inputs": [
+            "apps/web/src/canvas/product-tests/index.tsx",
+            "apps/web/src/canvas/product-tests/summary.ts",
+            "apps/web/src/canvas/product-tests/view.tsx",
             "public/index.html",
             "public/styles.css",
             "public/canvas-bridge.css",
@@ -1498,6 +1519,9 @@
             "test/cucumber/canvas-ux-p2.steps.mjs"
           ],
           "inputs": [
+            "apps/web/src/canvas/product-tests/index.tsx",
+            "apps/web/src/canvas/product-tests/summary.ts",
+            "apps/web/src/canvas/product-tests/view.tsx",
             "public/index.html",
             "public/styles.css",
             "public/canvas-bridge.css",
@@ -1541,6 +1565,9 @@
             "test/cucumber/canvas-ux-p2.steps.mjs"
           ],
           "inputs": [
+            "apps/web/src/canvas/product-tests/index.tsx",
+            "apps/web/src/canvas/product-tests/summary.ts",
+            "apps/web/src/canvas/product-tests/view.tsx",
             "public/index.html",
             "public/styles.css",
             "public/canvas-bridge.css",
@@ -1584,6 +1611,9 @@
             "test/cucumber/canvas-ux-p2.steps.mjs"
           ],
           "inputs": [
+            "apps/web/src/canvas/product-tests/index.tsx",
+            "apps/web/src/canvas/product-tests/summary.ts",
+            "apps/web/src/canvas/product-tests/view.tsx",
             "public/index.html",
             "public/styles.css",
             "public/canvas-bridge.css",

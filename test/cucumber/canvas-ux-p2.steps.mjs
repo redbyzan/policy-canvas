@@ -389,6 +389,7 @@ Then('요약의 {string}는 등록된 검증이 모두 현재 버전에서 통�
   await textAt(this, 'implementation-status', '제품 테스트 미실행');
   await this.dialog.getByRole('button', { name: 'Cucumber 테스트 실행' }).click();
   await textAt(this, 'implementation-status', label);
+  await this.page.waitForFunction(() => document.activeElement?.matches('#implementation-evidence button[data-run-scenario]:enabled'));
   await this.dialog.getByRole('button', { name: '닫기', exact: true }).click();
   await productStatus(this, label);
 });
