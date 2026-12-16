@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { createStore, type Store } from '../view-store.ts';
+import type { WorkflowPolicyEditorMount } from '../../../../../lib/canvas-policy-authoring.mjs';
 
 type WorkflowState = { open: boolean; busy: boolean; source: string };
 
@@ -23,7 +24,7 @@ function WorkflowEditor({ store, onSubmit, onCancel }: { store: Store<WorkflowSt
 /** Mounts the direct-edit form into #workflow-policy-editor-slot; `source` is passed to onSubmit unmodified. */
 export function mountWorkflowPolicyEditor({ slot, onSubmit, onCancel }: {
   slot: HTMLElement; onSubmit: (source: string) => void; onCancel: () => void;
-}) {
+}): WorkflowPolicyEditorMount {
   const store = createStore<WorkflowState>({ open: false, busy: false, source: '' });
   const root = createRoot(slot);
   flushSync(() => root.render(<WorkflowEditor store={store} onSubmit={onSubmit} onCancel={onCancel} />));
@@ -34,4 +35,4 @@ export function mountWorkflowPolicyEditor({ slot, onSubmit, onCancel }: {
     focus() { slot.querySelector<HTMLTextAreaElement>('#workflow-policy-input')?.focus(); },
   };
 }
-export type WorkflowPolicyEditorMount = ReturnType<typeof mountWorkflowPolicyEditor>;
+export type { WorkflowPolicyEditorMount } from '../../../../../lib/canvas-policy-authoring.mjs';

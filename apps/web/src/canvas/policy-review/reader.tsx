@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { PolicyContent, type ParsedPolicy } from './document.tsx';
 
-import type { PolicyReaderHost, ReviewApproval } from '../../../../../lib/canvas-policy-review.mjs';
+import type { PolicyReaderHost, PolicyReaderView, ReviewApproval } from '../../../../../lib/canvas-policy-review.mjs';
 export type { PolicyReaderHost, ReviewApproval } from '../../../../../lib/canvas-policy-review.mjs';
 
 type Phase = 'loading' | 'ready';
@@ -15,7 +15,7 @@ const idle: State = { open: false, title: '', source: '', phase: 'loading', pars
 
 type InlineDocument = { source?: string; root?: Root; retry: boolean };
 
-export function mountPolicyReader(host: PolicyReaderHost) {
+export function mountPolicyReader(host: PolicyReaderHost): PolicyReaderView {
   const { dialog } = host;
   let state = idle;
   const listeners = new Set<() => void>();

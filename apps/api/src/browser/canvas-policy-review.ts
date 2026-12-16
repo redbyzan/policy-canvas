@@ -13,10 +13,9 @@ import {
   ui,
   work,
 } from './canvas-context.js';
-import { activity, conversationState, navigationState, policyState, workspaceState } from './canvas-state.js';
+import { activity, conversationState, navigationState, policyState, workspaceState, type CanvasPolicy } from './canvas-state.js';
 
 import type { ParsedPolicy, PolicyApprovalState, PolicyInspection } from '../../../../lib/canvas-policy-review.mjs';
-import type { PolicySource } from '../../../../lib/policy.mjs';
 import type { Workspace } from '../workspace.js';
 
 type ReviewOptions = {
@@ -31,9 +30,9 @@ type ReviewOptions = {
     currentDraft: (id: string | undefined) => boolean;
     approved: (id: string | undefined) => boolean;
     declined: (id: string | undefined) => boolean;
-    activePolicy: (id: string | undefined) => PolicySource | undefined;
+    activePolicy: (id: string | undefined) => CanvasPolicy | undefined;
     viewableDraftSource: (id?: string) => string | undefined;
-    readingPolicy: () => PolicySource | undefined;
+    readingPolicy: () => CanvasPolicy | undefined;
   };
   previewCommands: { runExample: (scenario: string, frameId?: string) => void };
   shellCommands: { perform: (message: string, action: () => Promise<void>) => Promise<void> };

@@ -14,9 +14,9 @@
       "public/canvas-development.js",
       "apps/api/src/browser/canvas-implementation-panel.ts",
       "apps/api/src/browser/canvas-navigation.ts",
-      "public/canvas-policy-panel.js",
+      "apps/api/src/browser/canvas-policy-panel.ts",
       "apps/api/src/browser/canvas-policy-review.ts",
-      "public/canvas-policy-workflow.js",
+      "apps/api/src/browser/canvas-policy-workflow.ts",
       "apps/api/src/browser/canvas-preview.ts",
       "apps/api/src/browser/canvas-review-import.ts",
       "public/canvas-screen-editing.js",
@@ -78,14 +78,14 @@
         "scenario": "정책이 필요한 기능 요청을 원래 화면의 정책에서 이어가기",
         "implementation": [
           {
-            "path": "public/canvas-policy-panel.js",
-            "anchor": "function openRequestedPolicy(request)",
+            "path": "apps/api/src/browser/canvas-policy-panel.ts",
+            "anchor": "function openRequestedPolicy(request:",
             "lines": 21,
             "description": "원래 화면의 정책 탭으로 이동"
           },
           {
-            "path": "public/canvas-policy-panel.js",
-            "anchor": "if (sourceRequest && !generate && !work(frameId).draft && !ui.message.value.trim())",
+            "path": "apps/api/src/browser/canvas-policy-panel.ts",
+            "anchor": "if (sourceRequest && !generate && !work(frameId).draft && !message().value.trim())",
             "lines": 4,
             "description": "초안이 없을 때 원래 요청을 AI 입력란에 채움"
           },
@@ -236,8 +236,8 @@
             "description": "새 화면의 참고 정책 원문과 버전 저장"
           },
           {
-            "path": "public/canvas-policy-panel.js",
-            "anchor": "ui['origin-policy-card'].hidden",
+            "path": "apps/api/src/browser/canvas-policy-panel.ts",
+            "anchor": "el('origin-policy-card').hidden",
             "lines": 4,
             "description": "새 화면 정책 탭에서 참고한 승인 정책 표시"
           },
@@ -304,7 +304,7 @@
         "baseCommit": "bd0cf4c54b369befb137ed58d9f14efa6beceb80",
         "implementation": [
           {
-            "path": "public/canvas-policy-panel.js",
+            "path": "apps/api/src/browser/canvas-policy-panel.ts",
             "anchor": "const decision = approvedPolicy &&",
             "lines": 6,
             "description": "승인본의 실제 버전과 승인 시각 표시"
@@ -515,8 +515,8 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/canvas-policy-panel.js",
-            "anchor": "ui['write-with-ai'].addEventListener",
+            "path": "apps/api/src/browser/canvas-policy-panel.ts",
+            "anchor": "el('write-with-ai').addEventListener",
             "lines": 23,
             "description": "선택 화면의 대화에서 정책 작성"
           },
@@ -663,7 +663,7 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/canvas-policy-panel.js",
+            "path": "apps/api/src/browser/canvas-policy-panel.ts",
             "anchor": "const decision = approvedPolicy &&",
             "lines": 6,
             "description": "승인된 이전 버전과 승인 시각"
@@ -1334,7 +1334,7 @@
             "description": "현재 버전의 프로토타입 관찰 기록"
           },
           {
-            "path": "public/canvas-policy-workflow.js",
+            "path": "apps/api/src/browser/canvas-policy-workflow.ts",
             "anchor": "function renderWorkflowDialog()",
             "lines": 24,
             "description": "실행 버전과 합성 동작 표시"
@@ -1388,8 +1388,8 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/canvas-policy-workflow.js",
-            "anchor": "function renderWorkflowReviewHistory(entry)",
+            "path": "apps/api/src/browser/canvas-policy-workflow.ts",
+            "anchor": "function renderWorkflowReviewHistory(entry:",
             "lines": 25,
             "description": "이전 프로토타입 관찰 이력"
           },
@@ -1681,8 +1681,8 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/canvas-policy-panel.js",
-            "anchor": "function setPolicy(id)",
+            "path": "apps/api/src/browser/canvas-policy-panel.ts",
+            "anchor": "function setPolicy(id:",
             "lines": 22,
             "description": "정책 승인 표시"
           },

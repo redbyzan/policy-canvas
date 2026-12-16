@@ -1,14 +1,14 @@
 import { createRoot } from 'react-dom/client';
 import { useSyncExternalStore } from 'react';
 
-import type { PolicyApprovalState } from '../../../../../lib/canvas-policy-review.mjs';
+import type { PolicyApprovalState, PolicyApprovalView } from '../../../../../lib/canvas-policy-review.mjs';
 export type { PolicyApprovalState } from '../../../../../lib/canvas-policy-review.mjs';
 
 /**
  * Inline "이 버전 승인" action. State comes from the composer; the click only calls `onApprove`,
  * which runs the existing inspection-guarded request. No approval or write logic lives here.
  */
-export function mountPolicyApproval({ slot, onApprove }: { slot: HTMLElement; onApprove: () => void }) {
+export function mountPolicyApproval({ slot, onApprove }: { slot: HTMLElement; onApprove: () => void }): PolicyApprovalView {
   let state: PolicyApprovalState = { hidden: true, disabled: true };
   const listeners = new Set<() => void>();
   const subscribe = (l: () => void) => { listeners.add(l); return () => void listeners.delete(l); };

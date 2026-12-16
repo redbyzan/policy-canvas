@@ -19,3 +19,7 @@ export { mountConversationComposer, mountConversationModelPicker } from '../../.
 export { mountPolicyApproval, mountPolicyReader } from '../../../../../lib/canvas-policy-review.mjs';
 
 export { isWorkbenchApproved, mountBatchSelection, mountBatchWorkView, workbenchPolicyStatus } from '../../../../../lib/canvas-batch.mjs';
+
+export { mountPolicyDraftEditor, mountWorkflowPolicyEditor } from '../../../../../lib/canvas-policy-authoring.mjs';
+
+export { mountWorkflowDialog, mountWorkflowHistory, mountWorkflowMachine } from '../../../../../lib/canvas-workflow.mjs';

@@ -3,52 +3,23 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { createStore } from '../view-store.ts';
 
-export type WorkflowCaseDef = {
-  id: string; label: string; inputs: readonly string[]; path: readonly string[];
-  expected: { error?: boolean; complete?: boolean };
-};
-export type WorkflowEdgeDef = {
-  id: string; from: string; to: string; cases: readonly string[]; kind: 'ok' | 'error'; d: string; label: string;
-};
-export type WorkflowMachineConfig = {
-  cases: readonly WorkflowCaseDef[];
-  edges: readonly WorkflowEdgeDef[];
-  states: readonly { id: string; label: string }[];
-  nodeBox: Readonly<Record<string, readonly [number, number]>>;
-  inputLabels: Readonly<Record<string, string>>;
-  caseText: (flags: unknown) => string;
-};
-export type WorkflowCaseResult = { passed: boolean; text: string };
-export type WorkflowMachineView = {
-  selected: string;
-  /** Current state id highlighted only when the prototype reports live transitions. */
-  actual: string;
-  live: boolean;
-  /** Edge id of the last observed transition, if live. */
-  lastEdge?: string;
-  results: Readonly<Record<string, WorkflowCaseResult | undefined>>;
-  emptyResult: string;
-  bindings: Readonly<Record<string, readonly string[]>>;
-  actualStatus: string;
-  bindingNote: string;
-  /** Declared Gherkin policy source for the current prototype version. */
-  policy?: { source: string; digest: string };
-};
-export type WorkflowMachineActions = { select: (id: string) => void };
+import type {
+  WorkflowDialogActions, WorkflowDialogView, WorkflowEdgeDef, WorkflowHistoryReport,
+  WorkflowMachineActions, WorkflowMachineConfig, WorkflowMachineView, mountWorkflowDialog as workflowDialog,
+  mountWorkflowHistory as workflowHistory, mountWorkflowMachine as workflowMachine,
+} from '../../../../../lib/canvas-workflow.mjs';
 
-export type WorkflowHistoryReport = {
-  key: string;
-  summary: string;
-  version: string;
-  cases: readonly { id: string; text: string }[];
-};
+export type {
+  WorkflowCaseDef, WorkflowCaseResult, WorkflowEdgeDef, WorkflowHistoryReport,
+  WorkflowMachineActions, WorkflowMachineConfig, WorkflowMachineView,
+} from '../../../../../lib/canvas-workflow.mjs';
 
 const machineInitial: WorkflowMachineView = {
   selected: 'empty', actual: 'input', live: false, results: {}, emptyResult: '저장된 검수 없음', bindings: {},
   actualStatus: '', bindingNote: '',
 };
 
-export function mountWorkflowMachine(host: HTMLElement, config: WorkflowMachineConfig, actions: WorkflowMachineActions) {
+export function mountWorkflowMachine(host: HTMLElement, config: WorkflowMachineConfig, actions: WorkflowMachineActions): ReturnType<typeof workflowMachine> {
   const store = createStore(machineInitial);
   const { cases, edges, states, nodeBox, inputLabels, caseText } = config;
   const stateLabel = (id: string) => states.find(item => item.id === id)?.label ?? id;
@@ -119,7 +90,7 @@ export function mountWorkflowMachine(host: HTMLElement, config: WorkflowMachineC
   return store.set;
 }
 
-export function mountWorkflowHistory(host: HTMLElement) {
+export function mountWorkflowHistory(host: HTMLElement): ReturnType<typeof workflowHistory> {
   const store = createStore({ reports: [] as readonly WorkflowHistoryReport[] });
   function History() {
     const { reports } = useSyncExternalStore(store.subscribe, store.get);
@@ -135,24 +106,7 @@ export function mountWorkflowHistory(host: HTMLElement) {
   return (reports: readonly WorkflowHistoryReport[]) => store.set({ reports });
 }
 
-type WorkflowDialogView = {
-  title: string;
-  meta: string;
-  status: string;
-  loading: boolean;
-  register: boolean;
-  verify: boolean;
-  disabled: boolean;
-  resetDisabled: boolean;
-};
-
-type WorkflowDialogActions = {
-  reset: () => void;
-  register: () => void;
-  verify: () => void;
-};
-
-export function mountWorkflowDialog(dialog: HTMLDialogElement, actions: WorkflowDialogActions) {
+export function mountWorkflowDialog(dialog: HTMLDialogElement, actions: WorkflowDialogActions): ReturnType<typeof workflowDialog> {
   const store = createStore<WorkflowDialogView>({
     title: '', meta: '', status: '', loading: true, register: false, verify: false,
     disabled: true, resetDisabled: true,

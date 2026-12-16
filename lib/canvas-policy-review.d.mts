@@ -1,4 +1,5 @@
 import type { PolicyDocument, PolicyMarkdown } from './policy-document.mjs';
+import type { PolicyStory } from './policy-story.mjs';
 
 export type ParsedPolicy = PolicyDocument | PolicyMarkdown | null;
 export type ReviewApproval = { frameId: string; digest: string; source: string; inspection: string };
@@ -24,10 +25,16 @@ export type PolicyReaderHost = {
 
 export type PolicyInspection = ReviewApproval & { revision: number };
 export type PolicyApprovalState = { hidden: boolean; disabled: boolean };
-export declare function mountPolicyReader(host: PolicyReaderHost): {
+export type PolicyReaderView = {
   open: (title?: string, source?: string, opener?: HTMLElement, approval?: ReviewApproval) => void;
   setInline: (container: HTMLElement, source?: string) => void;
 };
-export declare function mountPolicyApproval(options: { slot: HTMLElement; onApprove: () => void }): {
+export type PolicyApprovalView = {
   set: (next: PolicyApprovalState) => void;
 };
+
+export declare function mountPolicyReader(host: PolicyReaderHost): PolicyReaderView;
+export declare function mountPolicyApproval(options: { slot: HTMLElement; onApprove: () => void }): PolicyApprovalView;
+
+export declare function renderPolicyDocument(container: HTMLElement, policy: ParsedPolicy, source: string, level?: number): void;
+export declare function renderPolicyStory(container: HTMLElement, story?: PolicyStory | null): void;

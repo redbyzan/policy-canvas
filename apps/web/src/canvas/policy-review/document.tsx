@@ -2,7 +2,8 @@ import { createPortal } from 'react-dom';
 import { Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PolicyDocument, PolicyMarkdown } from '../../../../../lib/policy-document.mjs';
 
-export type ParsedPolicy = PolicyDocument | PolicyMarkdown | null;
+import type { ParsedPolicy } from '../../../../../lib/canvas-policy-review.mjs';
+export type { ParsedPolicy } from '../../../../../lib/canvas-policy-review.mjs';
 type Section = PolicyDocument['sections'][number];
 
 const Heading = ({ level, className, children }: { level: number; className: string; children: string }) => {

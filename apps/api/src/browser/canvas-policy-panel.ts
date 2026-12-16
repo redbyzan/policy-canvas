@@ -20,7 +20,43 @@ import {
   navigationState,
   policyState,
   workspaceState,
+  type CanvasPolicy,
 } from './canvas-state.js';
+
+import type { PolicyFieldName, PolicyInput } from '../../../../lib/canvas-policy-authoring.mjs';
+import type { Message } from '../../../../lib/policy.mjs';
+import type { Conversation, Workspace } from '../workspace.js';
+import type { createComposer } from './canvas-composer.js';
+import type { createConversations } from './canvas-conversation-flow.js';
+import type { createNavigation } from './canvas-navigation.js';
+import type { createPreview } from './canvas-preview.js';
+import type { createReview } from './canvas-policy-review.js';
+
+type PolicyRequest = NonNullable<Message['policyRequest']>;
+type PolicyOptions = {
+  areaCommands: { exitScreenEdit: (closeFrame: boolean, redraw?: boolean) => void };
+  composerCommands: Pick<ReturnType<typeof createComposer>, 'renderComposer' | 'proposeFromAuthoring'>;
+  conversationsCommands: Pick<ReturnType<typeof createConversations>,
+    'chatReferences' | 'chatWork' | 'conversationKey' | 'currentConversation' | 'activateConversation'>;
+  creationCommands: { singleLine: (value: unknown) => string };
+  navigationCommands: Pick<ReturnType<typeof createNavigation>, 'openTab' | 'select'>;
+  previewCommands: Pick<ReturnType<typeof createPreview>, 'selectScenario' | 'runExample'>;
+  reviewCommands: Pick<ReturnType<typeof createReview>, 'inspectionFor' | 'setInlinePolicy' | 'openSavedDraftReview'>;
+  shellCommands: { perform: (message: string, action: () => Promise<void>) => Promise<void>; renderWork: () => void };
+  workflowCommands: {
+    workflowForScreen: (id?: string) => Conversation | undefined;
+    workflowConversationLink: (entry: Conversation) => string;
+  };
+};
+type AuthoringOptions = {
+  frameId?: string; designRevision?: string; policyRequestId?: string; generate?: boolean; revise?: boolean;
+};
+
+const el = (id: string) => ui[id]!;
+const details = (id: string) => el(id) as HTMLDetailsElement;
+const message = () => ui.message as HTMLTextAreaElement;
+const frameFor = (id: string | undefined) => id === undefined ? undefined : navigationState.frames.get(id);
+const candidatePolicy = () => policyState.candidateId === undefined ? undefined : workspaceState.policies.get(policyState.candidateId);
 
 export function createPolicy({
   areaCommands,
@@ -32,40 +68,42 @@ export function createPolicy({
   reviewCommands,
   shellCommands,
   workflowCommands,
-}) {
+}: PolicyOptions) {
   // React owns the draft form; it is mounted synchronously so early renders and programmatic fill/focus work.
   const policyEditor = mountPolicyDraftEditor({
-    slot: ui['policy-editor-slot'],
+    slot: el('policy-editor-slot'),
     onSubmit: form => submitPolicyEditor(form),
     onCancel: () => cancelPolicyEditor(),
   });
 
-  function framePolicies(id) {
-    return [...(navigationState.frames.get(id)?.policies ?? []), ...(work(id).links ?? [])];
+  function framePolicies(id: string | undefined): CanvasPolicy[] {
+    return [...(frameFor(id)?.policies ?? []), ...((work(id).links ?? []) as CanvasPolicy[])];
   }
 
-  function currentDraft(id = policyTarget()) {
+  function currentDraft(id: string | undefined = policyTarget()): boolean {
     const draft = work(id).draft;
-    if (!workspaceState.project || !draft || workspaceState.state.deletedScreens?.[id] || (draft.manifest.frameId ?? 'layout') !== id) return false;
+    const { workflowScreenArtifacts } = workspaceState.state;
+    if (id === undefined || !workspaceState.project || !draft || workspaceState.state.deletedScreens?.[id] || (draft.manifest.frameId ?? 'layout') !== id) return false;
     const frame = navigationState.frames.get(id);
     if (draft.manifest.interaction === 'document-review') {
-      return Boolean(frame && draft.manifest.artifact === (workspaceState.state.workflowScreenArtifacts?.[id] || frame.artifact || workspaceState.project.artifact) &&
+      return Boolean(frame && draft.manifest.artifact === (workflowScreenArtifacts?.[id] || frame.artifact || workspaceState.project.artifact) &&
         draft.manifest.commit === (frame.commit || workspaceState.project.commit));
     }
     return workspaceState.project.artifact === draft.manifest.artifact && (!draft.manifest.commit || draft.manifest.commit === workspaceState.project.commit);
   }
 
-  function approved(id = policyTarget()) {
+  function approved(id: string | undefined = policyTarget()): boolean {
     const record = work(id);
-    return currentDraft(id) && record.approved?.digest === record.draft.digest;
+    return currentDraft(id) && record.approved?.digest === record.draft?.digest;
   }
 
-  function declined(id = policyTarget()) {
+  function declined(id: string | undefined = policyTarget()): boolean {
     const record = work(id);
-    return currentDraft(id) && Boolean(record.declinedDrafts?.[record.draft.digest]);
+    const digest = record.draft?.digest;
+    return currentDraft(id) && digest !== undefined && Boolean(record.declinedDrafts?.[digest]);
   }
 
-  function viewableDraftSource(id = policyTarget()) {
+  function viewableDraftSource(id: string | undefined = policyTarget()): string | undefined {
     return reviewCommands.inspectionFor(id)?.source ?? (approved(id) || declined(id) || !currentDraft(id) ? work(id).draft?.source : undefined);
   }
 
@@ -74,50 +112,50 @@ export function createPolicy({
     const { draft } = work(id);
     const source = viewableDraftSource(id);
     const shownAsApproved = approved(id) && policyState.policyId === 'workspace:approved';
-    ui['draft-content'].hidden = !draft || policyState.editingFrame === id || shownAsApproved;
-    ui['open-draft-policy-document'].hidden = !source || shownAsApproved || !(approved(id) || declined(id) || !currentDraft(id));
+    el('draft-content').hidden = !draft || policyState.editingFrame === id || shownAsApproved;
+    el('open-draft-policy-document').hidden = !source || shownAsApproved || !(approved(id) || declined(id) || !currentDraft(id));
   }
 
-  function activePolicy(id) {
+  function activePolicy(id: string | undefined): CanvasPolicy | undefined {
     const record = work(id);
     const accepted = approved(id) ? record.draft : record.active?.draft;
     if (accepted) return { id: 'workspace:approved', title: accepted.title, markdown: accepted.source, scenarios: [] };
   }
 
-  function policySummary(policy) {
+  function policySummary(policy?: CanvasPolicy) {
     return policy?.markdown.split(/\r?\n/).find(line => line.trim() && !/^[#`@-]/.test(line)) || '';
   }
 
-  function readingPolicy() {
+  function readingPolicy(): CanvasPolicy | undefined {
     const id = policyTarget();
     return policyState.policyId === 'workspace:approved' ? activePolicy(id) : framePolicies(id).find(policy => policy.id === policyState.policyId);
   }
 
-  function setPolicy(id) {
+  function setPolicy(id: string | undefined) {
     policyState.policyId = id;
     const policy = readingPolicy();
     const approvedPolicy = id === 'workspace:approved';
     const record = work();
-    ui['policy-read'].hidden = !policy;
-    ui['policy-doc-status'].textContent = approvedPolicy ? '승인된 정책' : '연결된 정책';
-    ui['policy-doc-status'].toggleAttribute('data-approved', approvedPolicy);
-    ui['policy-doc-title'].textContent = policy?.title || '';
-    ui['policy-doc-source'].hidden = !policy?.source;
-    ui['policy-doc-source'].textContent = policy?.source ?? '';
+    el('policy-read').hidden = !policy;
+    el('policy-doc-status').textContent = approvedPolicy ? '승인된 정책' : '연결된 정책';
+    el('policy-doc-status').toggleAttribute('data-approved', approvedPolicy);
+    el('policy-doc-title').textContent = policy?.title || '';
+    el('policy-doc-source').hidden = !policy?.source;
+    el('policy-doc-source').textContent = policy?.source ?? '';
     const decision = approvedPolicy && (approved() ? record.approved : record.active?.approved);
-    ui['policy-approval-info'].hidden = !decision;
-    ui['policy-approved-version'].textContent = decision?.digest ?? '';
-    ui['policy-approved-at'].dateTime = decision?.at ?? '';
-    ui['policy-approved-at'].textContent = decision ? formatReviewTime(decision.at) : '';
-    ui['revise-policy'].disabled = !policy || activity.busy;
+    el('policy-approval-info').hidden = !decision;
+    el('policy-approved-version').textContent = decision ? decision.digest : '';
+    (el('policy-approved-at') as HTMLTimeElement).dateTime = decision ? decision.at : '';
+    el('policy-approved-at').textContent = decision ? formatReviewTime(decision.at) : '';
+    el('revise-policy').disabled = !policy || activity.busy;
     const scenarios = policy?.scenarios ?? [];
-    const scenarioTitles = Array.from((policy?.markdown ?? '').matchAll(/^[ \t]*(?:시나리오(?: 개요)?|예|Scenario(?: Outline| Template)?|Example):[ \t]*(.+)$/gm), match => match[1].trim());
+    const scenarioTitles = Array.from((policy?.markdown ?? '').matchAll(/^[ \t]*(?:시나리오(?: 개요)?|예|Scenario(?: Outline| Template)?|Example):[ \t]*(.+)$/gm), match => match[1]!.trim());
     const [firstTitle] = scenarioTitles;
-    const summary = ui['policy-scenario-summary'];
+    const summary = el('policy-scenario-summary');
     summary.hidden = !firstTitle || Boolean(scenarios.length);
     summary.textContent = firstTitle ? '시나리오 · ' + firstTitle + (scenarioTitles.length > 1 ? ' 외 ' + (scenarioTitles.length - 1) + '개' : '') : '';
-    ui['policy-scenarios'].hidden = !scenarios.length;
-    ui['policy-scenarios'].replaceChildren(...scenarios.map(scenario => {
+    el('policy-scenarios').hidden = !scenarios.length;
+    el('policy-scenarios').replaceChildren(...scenarios.map(scenario => {
       const action = document.createElement('button');
       action.type = 'button';
       action.className = 'secondary';
@@ -129,7 +167,7 @@ export function createPolicy({
       });
       return action;
     }));
-    for (const choice of ui['linked-policies'].querySelectorAll('button')) {
+    for (const choice of el('linked-policies').querySelectorAll('button')) {
       choice.setAttribute('aria-pressed', String(choice.dataset.policyId === id));
     }
     syncPolicyDraft();
@@ -138,63 +176,64 @@ export function createPolicy({
   function renderCandidates() {
     const targetId = policyTarget();
     const attached = new Set(framePolicies(targetId).map(policy => policy.id));
-    const related = new Set([targetId, ...conversationsCommands.chatReferences(targetId)].flatMap(id => navigationState.frames.get(id)?.policyIds ?? []));
-    const surface = navigationState.frames.get(targetId)?.surface;
+    const related = new Set([targetId, ...conversationsCommands.chatReferences(targetId)].flatMap(id => frameFor(id)?.policyIds ?? []));
+    const surface = frameFor(targetId)?.surface;
     const matchingSurface = new Set([...navigationState.frames.values()].filter(frame => frame.surface === surface).flatMap(frame => frame.policyIds));
     const recommended = conversationsCommands.chatWork(policyTarget()).history.at(-1)?.recommendedPolicyId;
-    const search = ui['policy-search'].value.trim().normalize('NFC').toLowerCase();
-    const score = policy => (policy.id === recommended ? 4 : related.has(policy.id) ? 3 : matchingSurface.has(policy.id) ? 2 : 0);
+    const search = (el('policy-search') as HTMLInputElement).value.trim().normalize('NFC').toLowerCase();
+    const score = (policy: CanvasPolicy) => (policy.id === recommended ? 4 : related.has(policy.id) ? 3 : matchingSurface.has(policy.id) ? 2 : 0);
     const results = [...workspaceState.policies.values()].filter(policy => !attached.has(policy.id) && (search ?
       (policy.title + ' ' + policy.markdown).normalize('NFC').toLowerCase().includes(search) : score(policy) > 0))
       .sort((left, right) => score(right) - score(left)).slice(0, search ? 20 : 4);
-    ui['policy-matches'].replaceChildren(...results.map(policy => {
+    el('policy-matches').replaceChildren(...results.map(policy => {
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = policy.title;
       button.setAttribute('aria-pressed', String(policy.id === policyState.candidateId));
       button.addEventListener('click', () => {
-        if (policyState.candidateId !== policy.id) ui['candidate-raw'].open = false;
+        if (policyState.candidateId !== policy.id) details('candidate-raw').open = false;
         policyState.candidateId = policy.id;
         renderCandidates();
       });
       return button;
     }));
-    const policy = workspaceState.policies.get(policyState.candidateId);
-    ui['policy-no-matches'].hidden = Boolean(results.length || policy);
-    ui['candidate-detail'].hidden = !policy || attached.has(policyState.candidateId);
-    ui['candidate-title'].textContent = policy?.title ?? '';
-    ui['candidate-intro'].textContent = policySummary(policy);
+    const policy = candidatePolicy();
+    el('policy-no-matches').hidden = Boolean(results.length || policy);
+    el('candidate-detail').hidden = !policy || attached.has(policyState.candidateId!);
+    el('candidate-title').textContent = policy?.title ?? '';
+    el('candidate-intro').textContent = policySummary(policy);
     reviewCommands.setInlinePolicy('candidate-source', policy?.markdown);
-    ui['link-existing'].disabled = activity.busy || !policy || !targetId;
+    el('link-existing').disabled = activity.busy || !policy || !targetId;
   }
 
-  function fillPolicyEditor(input) {
+  function fillPolicyEditor(input?: PolicyInput) {
     policyEditor.fill(input);
   }
 
-  function renderProposals(id) {
+  function renderProposals(id: string | undefined) {
     const items = workspaceState.proposals.filter(item => item.frameId === id);
-    ui.proposals.hidden = !items.length;
+    el('proposals').hidden = !items.length;
     const savedDraft = Boolean(work(id).draft);
-    ui['proposal-count'].textContent = items.length.toLocaleString('ko-KR') + '개';
-    ui['proposal-guidance'].textContent = savedDraft ? '저장된 정책이 있어 검토 초안은 읽기 전용입니다.' :
+    el('proposal-count').textContent = items.length.toLocaleString('ko-KR') + '개';
+    el('proposal-guidance').textContent = savedDraft ? '저장된 정책이 있어 검토 초안은 읽기 전용입니다.' :
       '초안을 편집기로 가져와 검토할 수 있습니다.';
-    const list = ui['proposal-list'];
-    const expanded = new Set(Array.from(list.querySelectorAll('details[open]'), details => details.dataset.proposalId));
-    const focused = list.contains(document.activeElement) ? document.activeElement.closest('details')?.dataset.proposalId : undefined;
-    let focusTarget;
+    const list = el('proposal-list');
+    const expanded = new Set(Array.from(list.querySelectorAll<HTMLDetailsElement>('details[open]'), entry => entry.dataset.proposalId));
+    const active = document.activeElement;
+    const focused = active && list.contains(active) ? active.closest('details')?.dataset.proposalId : undefined;
+    let focusTarget: HTMLElement | undefined;
     list.replaceChildren(...items.map(item => {
       const row = document.createElement('li');
-      const details = document.createElement('details');
-      details.dataset.proposalId = item.id;
-      details.open = expanded.has(item.id);
+      const section = document.createElement('details');
+      section.dataset.proposalId = item.id;
+      section.open = expanded.has(item.id);
       const title = document.createElement('summary');
       title.textContent = item.input.scenario;
       const content = document.createElement('div');
       content.className = 'proposal-content';
       const steps = document.createElement('dl');
       steps.className = 'proposal-steps';
-      for (const [key, label] of [['given', '조건'], ['when', '만일'], ['then', '그러면']]) {
+      for (const [key, label] of [['given', '조건'], ['when', '만일'], ['then', '그러면']] as const) {
         const step = document.createElement('div');
         const term = document.createElement('dt');
         const description = document.createElement('dd');
@@ -225,8 +264,8 @@ export function createPolicy({
       });
       if (item.id === focused) focusTarget = title;
       content.append(steps, evidence, button);
-      details.append(title, content);
-      row.append(details);
+      section.append(title, content);
+      row.append(section);
       return row;
     }));
     focusTarget?.focus({ preventScroll: true });
@@ -235,22 +274,22 @@ export function createPolicy({
   function renderPolicy() {
     const id = navigationState.selected;
     const origin = work(id).sourcePolicy;
-    ui['origin-policy-card'].hidden = !origin;
-    ui['origin-policy-version'].textContent = origin ? origin.title + ' · ' + origin.digest.slice(0, 12) : '';
+    el('origin-policy-card').hidden = !origin;
+    el('origin-policy-version').textContent = origin ? origin.title + ' · ' + origin.digest.slice(0, 12) : '';
     const entry = workflowCommands.workflowForScreen(id);
-    ui['workflow-policy-chat'].hidden = !entry;
-    if (entry) ui['workflow-policy-chat'].href = workflowCommands.workflowConversationLink(entry);
-    const request = policyState.policyRequest?.frameId === id ? policyState.policyRequest : undefined;
-    ui['policy-request-context'].hidden = !request;
-    ui['policy-request-area'].textContent = request?.area?.label ? '선택 영역 · ' + request.area.label : '';
-    ui['policy-request-area'].hidden = !request?.area?.label;
-    ui['policy-request-text'].textContent = request?.text ?? '';
+    el('workflow-policy-chat').hidden = !entry;
+    if (entry) (el('workflow-policy-chat') as HTMLAnchorElement).href = workflowCommands.workflowConversationLink(entry);
+    const pending = policyState.policyRequest?.frameId === id ? policyState.policyRequest : undefined;
+    el('policy-request-context').hidden = !pending;
+    el('policy-request-area').textContent = pending?.area?.label ? '선택 영역 · ' + pending.area.label : '';
+    el('policy-request-area').hidden = !pending?.area?.label;
+    el('policy-request-text').textContent = pending?.text ?? '';
     renderProposals(id);
     const links = framePolicies(id);
     const accepted = activePolicy(id);
     if (accepted) links.push(accepted);
-    ui['linked-policies'].hidden = links.length < 2;
-    ui['linked-policies'].replaceChildren(...links.map(rule => {
+    el('linked-policies').hidden = links.length < 2;
+    el('linked-policies').replaceChildren(...links.map(rule => {
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = rule.title;
@@ -259,11 +298,11 @@ export function createPolicy({
       return button;
     }));
     setPolicy(links.find(rule => rule.id === policyState.policyId)?.id ?? accepted?.id ?? links[0]?.id);
-    if (ui['policy-discovery'].open) renderCandidates();
+    if (details('policy-discovery').open) renderCandidates();
   }
 
   function openEditor() {
-    const frame = navigationState.frames.get(policyTarget());
+    const frame = frameFor(policyTarget());
     if (!frame) return;
     if (policyState.editingFrame !== frame.id) {
       const input = work().draft?.input ?? { title: frame.title };
@@ -279,10 +318,10 @@ export function createPolicy({
   function openPolicyAction() {
     if (!navigationState.selected) return;
     navigationCommands.openTab('policy');
-    ui['tab-policy'].focus({ preventScroll: true });
+    el('tab-policy').focus({ preventScroll: true });
   }
 
-  function openRequestedPolicy(request) {
+  function openRequestedPolicy(request: PolicyRequest) {
     const { frameId } = request;
     if (!navigationState.frames.has(frameId)) return;
     if (editState.screenEditing) areaCommands.exitScreenEdit(true, false);
@@ -299,42 +338,42 @@ export function createPolicy({
     url.searchParams.delete('draft');
     canvasHistory.replaceClean(url);
     navigationCommands.openTab('policy');
-    ui['policy-request-context'].scrollIntoView({ block: 'nearest' });
-    ui['policy-request-context'].focus({ preventScroll: true });
+    el('policy-request-context').scrollIntoView({ block: 'nearest' });
+    el('policy-request-context').focus({ preventScroll: true });
   }
 
-  function restorePolicyRequest(frameId) {
+  function restorePolicyRequest(frameId: string | undefined) {
     const id = pageParams.get('policy-request');
     if (!id) return;
     const record = work(frameId);
-    const request = [record.screenEdit, ...(record.screenEditArchive ?? [])].flatMap(edit => edit?.history ?? [])
-      .map(message => message.policyRequest).find(request => request?.id === id && (!request.frameId || request.frameId === frameId));
-    policyState.policyRequest = request && { ...request, frameId };
+    const found = [record.screenEdit, ...(record.screenEditArchive ?? [])].flatMap(edit => edit?.history ?? [])
+      .map(entry => entry.policyRequest).find(candidate => candidate?.id === id && (!candidate.frameId || candidate.frameId === frameId));
+    policyState.policyRequest = found && { ...found, frameId };
   }
 
-  function policyInput(form) {
+  function policyInput(form: HTMLFormElement): Record<string, string> {
     return Object.fromEntries(Array.from(new FormData(form), ([name, value]) => [name, creationCommands.singleLine(value)]));
   }
 
   function mount() {
 
-    ui['edit-policy-draft'].addEventListener('click', openEditor);
+    el('edit-policy-draft').addEventListener('click', openEditor);
 
-    ui['write-manually'].addEventListener('click', openEditor);
+    el('write-manually').addEventListener('click', openEditor);
 
-    ui['policy-discovery'].addEventListener('toggle', () => {
-      if (ui['policy-discovery'].open) renderCandidates();
+    el('policy-discovery').addEventListener('toggle', () => {
+      if (details('policy-discovery').open) renderCandidates();
     });
 
-    ui['policy-search'].addEventListener('input', () => {
+    el('policy-search').addEventListener('input', () => {
       policyState.candidateId = undefined;
       renderCandidates();
     });
 
-    ui['ai-view-candidate'].addEventListener('click', () => {
+    el('ai-view-candidate').addEventListener('click', () => {
       const frameId = dialogueTarget();
       const id = conversationsCommands.chatWork(frameId).history.at(-1)?.recommendedPolicyId;
-      if (!workspaceState.policies.has(id)) return;
+      if (!id || !workspaceState.policies.has(id)) return;
       if (navigationState.selected !== frameId) {
         navigationCommands.select(frameId);
         boardAction('workspace:show-screen', { id: frameId });
@@ -342,29 +381,29 @@ export function createPolicy({
       if (framePolicies(frameId).some(policy => policy.id === id)) {
         navigationCommands.openTab('policy');
         setPolicy(id);
-        ui['policy-read'].scrollIntoView({ block: 'nearest' });
+        el('policy-read').scrollIntoView({ block: 'nearest' });
         return;
       }
       policyState.candidateId = id;
-      ui['policy-discovery'].open = true;
-      ui['candidate-raw'].open = false;
+      details('policy-discovery').open = true;
+      details('candidate-raw').open = false;
       navigationCommands.openTab('policy');
-      ui['candidate-detail'].scrollIntoView({ block: 'nearest' });
+      el('candidate-detail').scrollIntoView({ block: 'nearest' });
     });
 
-    ui['link-existing'].addEventListener('click', () => {
+    el('link-existing').addEventListener('click', () => {
       const frameId = policyTarget();
-      const policy = workspaceState.policies.get(policyState.candidateId);
+      const policy = candidatePolicy();
       if (!frameId || !policy) return;
       void shellCommands.perform('기존 정책을 연결하고 있습니다.', async () => {
-        workspaceState.state = await request('/api/link-policy', { frameId, policyId: policy.id, digest: policy.digest });
+        workspaceState.state = await request<Workspace>('/api/link-policy', { frameId, policyId: policy.id, digest: policy.digest });
         policyState.candidateId = undefined;
         setPolicy(policy.id);
         notice('이 화면에 기존 정책을 연결했습니다.');
       });
     });
 
-    ui['revise-policy'].addEventListener('click', () => {
+    el('revise-policy').addEventListener('click', () => {
       const id = policyTarget();
       const base = framePolicies(id).find(policy => policy.id === policyState.policyId) ??
         (policyState.policyId === 'workspace:approved' ? activePolicy(id) : undefined);
@@ -375,15 +414,15 @@ export function createPolicy({
       navigationCommands.openTab('ai');
       conversationState.messageGuide = '이 정책에서 바꿀 조건이나 기대 결과를 알려 주세요.';
       composerCommands.renderComposer();
-      ui.message.focus({ preventScroll: true });
+      message().focus({ preventScroll: true });
     });
 
-    ui['clear-base'].addEventListener('click', () => {
+    el('clear-base').addEventListener('click', () => {
       policyState.revisionBases.set(conversationsCommands.conversationKey(dialogueTarget(), false), null);
       composerCommands.renderComposer();
     });
 
-    ui['write-with-ai'].addEventListener('click', () => {
+    el('write-with-ai').addEventListener('click', () => {
       const frameId = navigationState.selected;
       if (frameId) startPolicyAuthoring({ frameId, generate: false });
     });
@@ -395,33 +434,34 @@ export function createPolicy({
     shellCommands.renderWork();
   }
 
-  function submitPolicyEditor(form) {
+  function submitPolicyEditor(form: HTMLFormElement) {
     const frameId = policyTarget();
     if (policyState.editingFrame !== frameId) return;
     const createOnly = policyState.newPolicyFrame === frameId;
     const input = policyInput(form);
     void shellCommands.perform('정책 초안을 저장하고 있습니다.', async () => {
-      workspaceState.state = await request('/api/draft', { frameId, input, ...(createOnly && { createOnly }) });
+      workspaceState.state = await request<Workspace>('/api/draft', { frameId, input, ...(createOnly && { createOnly }) });
       if (policyState.editingFrame === frameId) policyState.editingFrame = policyState.newPolicyFrame = undefined;
-      if (createOnly && work(frameId).draft?.digest) {
-        location.assign(projectUrl('/?' + new URLSearchParams({ screen: frameId, panel: 'policy', draft: work(frameId).draft.digest })));
+      const digest = work(frameId).draft?.digest;
+      if (createOnly && digest && frameId !== undefined) {
+        location.assign(projectUrl('/?' + new URLSearchParams({ screen: frameId, panel: 'policy', draft: digest })));
         return;
       }
       notice('이 화면의 정책 초안을 저장했습니다.');
     });
   }
 
-  function savedAuthoringDraft(frameId) {
+  function savedAuthoringDraft(frameId: string | undefined) {
     return Boolean(frameId && work(frameId).draft && !approved(frameId));
   }
 
-  function startPolicyAuthoring({ frameId, designRevision, policyRequestId, generate = false, revise = false }) {
+  function startPolicyAuthoring({ frameId, designRevision, policyRequestId, generate = false, revise = false }: AuthoringOptions) {
     if (!frameId || activity.busy) return;
     const sourceRequest = policyState.policyRequest?.frameId === frameId ? policyState.policyRequest : undefined;
     const record = work(frameId);
     const expectedDraft = revise ? record.draft?.digest : undefined;
     const requestedEdit = sourceRequest && [record.screenEdit, ...(record.screenEditArchive ?? [])]
-      .find(edit => edit?.history.some(message => message.policyRequest?.id === sourceRequest.id));
+      .find(edit => edit?.history.some(entry => entry.policyRequest?.id === sourceRequest.id));
     if (!designRevision && requestedEdit) policyRequestId = sourceRequest.id;
     const fromDesign = Boolean(designRevision || policyRequestId);
     const current = conversationsCommands.currentConversation(frameId);
@@ -434,13 +474,13 @@ export function createPolicy({
     const existing = fromDesign ? (!generate && plain) : (plain ?? generalAuthoring);
     let opened = false;
     void shellCommands.perform('', async () => {
-      const result = await request('/api/conversations', { frameId, policyAuthoring: true,
+      const result = await request<{ state: Workspace; conversationId: string }>('/api/conversations', { frameId, policyAuthoring: true,
         ...(designRevision && { designRevision }), ...(policyRequestId && { policyRequestId }), ...(existing && { conversationId: existing.id }) });
       workspaceState.state = result.state;
-      opened = conversationsCommands.activateConversation(result.conversationId, true);
+      opened = Boolean(conversationsCommands.activateConversation(result.conversationId, true));
     }).then(() => {
       if (!opened || activity.busy || dialogueTarget() !== frameId || !conversationActive()) return;
-      if (work(frameId).draft && (!revise || work(frameId).draft.digest !== expectedDraft)) {
+      if (work(frameId).draft && (!revise || work(frameId).draft?.digest !== expectedDraft)) {
         reviewCommands.openSavedDraftReview(frameId);
         return;
       }
@@ -449,12 +489,12 @@ export function createPolicy({
       const authoring = conversationsCommands.currentConversation(frameId)?.policyAuthoring;
       conversationState.dialogueArea = authoring?.selection && { ...authoring.selection, frameId };
       navigationCommands.openTab('ai');
-      if (sourceRequest && !generate && !work(frameId).draft && !ui.message.value.trim()) {
-        ui.message.value = sourceRequest.text;
-        ui.message.dispatchEvent(new Event('input', { bubbles: true }));
+      if (sourceRequest && !generate && !work(frameId).draft && !message().value.trim()) {
+        message().value = sourceRequest.text;
+        message().dispatchEvent(new Event('input', { bubbles: true }));
       }
       if (generate && !authoring?.pending) void composerCommands.proposeFromAuthoring(revise ? 'revise' : 'create');
-      ui.message.focus({ preventScroll: true });
+      message().focus({ preventScroll: true });
     });
   }
 
@@ -466,7 +506,7 @@ export function createPolicy({
     currentDraft,
     declined,
     fillPolicyEditor,
-    focusPolicyEditor: name => policyEditor.focus(name),
+    focusPolicyEditor: (name: PolicyFieldName) => policyEditor.focus(name),
     policyEditor,
     framePolicies,
     mount,

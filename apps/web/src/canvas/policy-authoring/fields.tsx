@@ -1,9 +1,10 @@
 import type { ChangeEvent } from 'react';
+import type { PolicyFieldName, PolicyInput } from '../../../../../lib/canvas-policy-authoring.mjs';
+
+export type { PolicyFieldName, PolicyInput } from '../../../../../lib/canvas-policy-authoring.mjs';
 
 export const policyFieldNames = ['title', 'scenario', 'given', 'when', 'then'] as const;
-export type PolicyFieldName = typeof policyFieldNames[number];
 export type PolicyValues = Record<PolicyFieldName, string>;
-export type PolicyInput = Partial<Record<PolicyFieldName, string>>;
 
 export const emptyPolicyValues: PolicyValues = { title: '', scenario: '', given: '', when: '', then: '' };
 

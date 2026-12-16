@@ -1,6 +1,6 @@
 import type { PolicyInspection } from '../../../../lib/canvas-policy-review.mjs';
 import type { PmMode, PmStep, PmVersion } from '../../../../lib/canvas-preview.mjs';
-import type { Frame, Policy, PolicySource, Project } from '../../../../lib/policy.mjs';
+import type { Frame, Message, Policy, PolicySource, Project } from '../../../../lib/policy.mjs';
 import type { ReviewPrototype } from '../../../../lib/review-prototype.mjs';
 import type { DesignEditRule, ScreenEditValue } from '../../../../lib/composer-edit.mjs';
 import type { AreaViewControl, ScreenSelection } from '../../../../lib/screen-selection.mjs';
@@ -13,7 +13,7 @@ export const defaultMessageGuide = '이 화면에서 정할 동작을 설명해 
 
 /** Parsed JSON the server sends; the shape is owned by the individual controllers. */
 type Payload = Record<string, unknown>;
-type Pending = { id?: string; [key: string]: unknown };
+type PendingPolicyRequest = Omit<NonNullable<Message['policyRequest']>, 'frameId'> & { frameId?: string };
 export type DialogueFeedback = { message?: string; stopped?: boolean; unrestoredText?: string };
 /** The in-flight dialogue request the composer owns; the transcript shows it as a pending message. */
 export type DialogueIntent = 'chat' | 'design' | 'propose';
@@ -32,7 +32,7 @@ export type ScreenEditing = Payload & {
   newPreview?: ScreenEditValue | null;
   selection?: DialogueArea;
 };
-export type CanvasPolicy = Omit<Policy, 'scenarios'> & { scenarios: { id: string; title: string; frameId?: string }[] };
+export type CanvasPolicy = Omit<Policy, 'scenarios'> & { digest?: string; scenarios: { id: string; title: string; frameId?: string }[] };
 export type CanvasFrame = Frame & { policies: CanvasPolicy[]; gap?: string; designRefs?: string[] };
 export type FrameEditor = DesignEditRule & { artifact: string; designRevision: string; design: ScreenDesign };
 export type PrototypeRun = { frame: string; token: string; frameId: string };
@@ -41,9 +41,11 @@ type PmReview = {
 };
 type PmSession = { mode: PmMode; step: PmStep; version: PmVersion };
 
+type CanvasWorkspace = Workspace & { workflowScreenArtifacts?: Record<string, string | undefined> };
+
 export interface WorkspaceState {
   policies: Map<string, CanvasPolicy>;
-  state: Workspace;
+  state: CanvasWorkspace;
   project: Project | undefined;
   activeProjectId: string | undefined;
   proposals: Proposal[];
@@ -95,7 +97,7 @@ export interface EditState {
 export interface PolicyState {
   referenceFrames: Map<string, string[]>;
   revisionBases: Map<string, PolicySource | CanvasPolicy | null | undefined>;
-  policyRequest: Pending | undefined;
+  policyRequest: PendingPolicyRequest | undefined;
   policyId: string | undefined;
   candidateId: string | undefined;
   reviewMode: 'changes' | 'source' | 'preview';
