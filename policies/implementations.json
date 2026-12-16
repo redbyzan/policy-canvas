@@ -11,14 +11,14 @@
       "public/canvas-development-outbox.js",
       "public/canvas-development.js",
       "apps/api/src/browser/canvas-implementation-panel.ts",
-      "public/canvas-navigation.js",
+      "apps/api/src/browser/canvas-navigation.ts",
       "public/canvas-policy-panel.js",
       "public/canvas-policy-review.js",
       "public/canvas-policy-workflow.js",
       "apps/api/src/browser/canvas-preview.ts",
       "apps/api/src/browser/canvas-review-import.ts",
       "public/canvas-screen-editing.js",
-      "public/canvas-startup.js",
+      "apps/api/src/browser/canvas-startup.ts",
       "apps/api/src/browser/canvas-web-evidence.ts",
       "public/app.js",
       "apps/api/src/canvas/assets.ts",
@@ -166,8 +166,8 @@
             "description": "현재 서버에 프로젝트 추가와 빌드 연결"
           },
           {
-            "path": "public/canvas-startup.js",
-            "anchor": "ui['project-select'].addEventListener",
+            "path": "apps/api/src/browser/canvas-startup.ts",
+            "anchor": "ui['project-select']!.addEventListener",
             "lines": 4,
             "description": "선택한 프로젝트의 캔버스 또는 대화 목록 열기"
           }
@@ -435,8 +435,8 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/canvas-startup.js",
-            "anchor": "async function showMissingBuild(projectId)",
+            "path": "apps/api/src/browser/canvas-startup.ts",
+            "anchor": "async function showMissingBuild(projectId: string)",
             "lines": 21,
             "description": "연결 후보를 조회하고 첫 작업 표시"
           },
@@ -474,13 +474,13 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/canvas-startup.js",
+            "path": "apps/api/src/browser/canvas-startup.ts",
             "anchor": "function showEmptyStart(message",
             "lines": 13,
             "description": "빈 보드 상태에 맞는 시작 행동 표시"
           },
           {
-            "path": "public/canvas-startup.js",
+            "path": "apps/api/src/browser/canvas-startup.ts",
             "anchor": "} else showEmptyStart('보드가 비어 있습니다.'",
             "lines": 3,
             "description": "등록 화면이 없는 정상 보드 처리"
@@ -749,7 +749,7 @@
             "description": "프로젝트 작업의 주요 진입점"
           },
           {
-            "path": "public/canvas-startup.js",
+            "path": "apps/api/src/browser/canvas-startup.ts",
             "anchor": "function openBoard(retry",
             "lines": 20,
             "description": "마지막 화면과 직접 진입 복원"
@@ -1171,7 +1171,7 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/canvas-navigation.js",
+            "path": "apps/api/src/browser/canvas-navigation.ts",
             "anchor": "      review: () => {",
             "lines": 9,
             "description": "검토 열기와 닫기에서 초점 복원"
@@ -1212,13 +1212,13 @@
           {
             "path": "apps/api/src/browser/canvas-preview.ts",
             "anchor": "function renderPrototype()",
-            "lines": 48,
+            "lines": 52,
             "description": "실행 프로토타입과 편집 시안 표시"
           },
           {
             "path": "apps/api/src/browser/canvas-implementation-panel.ts",
             "anchor": "function renderProductTestOverview()",
-            "lines": 13,
+            "lines": 19,
             "description": "제품 테스트 요약"
           },
           {

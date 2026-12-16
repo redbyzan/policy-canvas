@@ -9,3 +9,5 @@ export function mountProductTestOverview(slot: HTMLElement, onOpen: () => void):
 export function productTestSummary(reports: readonly ProductTestReport[]): string;
 export const productTestLabels: Record<'passed' | 'failed' | 'unverified' | 'unavailable' | 'error', string>;
 export const noProductTest: string;
+
+export { mountCanvasNavigation } from '../../../../../lib/canvas-navigation.mjs';

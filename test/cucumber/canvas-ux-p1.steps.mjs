@@ -408,12 +408,13 @@ Then('화면 목록, 현재 배율, 확대·축소와 전체·선택 맞춤을 �
   await controls.getByRole('button', { name: /전체 맞춤/ }).click();
 });
 When('사용자가 캔버스를 이동하거나 확대·축소한다', async function () {
-  this.before = await this.page.locator('#zoom').textContent();
+  this.before = await settledZoom(this.page);
   await this.page.getByRole('button', { name: '확대', exact: true }).click();
 });
 Then('현재 배율은 보기 도구에, 현재 보이는 영역은 미니맵에 갱신한다', async function () {
   await this.page.waitForFunction(value => document.querySelector('#zoom').textContent !== value, this.before);
-  assert.equal(await this.page.locator('#zoom').textContent(), await board(this.page).locator('.canvas-tools output').textContent());
+  const zoom = await settledZoom(this.page);
+  assert.ok(Number.parseFloat(zoom) > Number.parseFloat(this.before));
   await board(this.page).locator('.canvas-minimap-visible').waitFor();
 });
 

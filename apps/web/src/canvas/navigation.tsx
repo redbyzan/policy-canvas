@@ -2,38 +2,11 @@ import { useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { createStore } from './view-store.ts';
+import type { NavigationActions, NavigationSlots, NavigationTab, NavigationView } from '../../../../lib/canvas-navigation.mjs';
 
 const tabs = { screen: '화면', policy: '정책', prototype: '실행 프로토타입', ai: 'AI 대화' };
-type Tab = keyof typeof tabs;
-type View = {
-  zoom: string;
-  screensOpen: boolean;
-  screensDisabled: boolean;
-  fitDisabled: boolean;
-  canvasViewDisabled: boolean;
-  screenTabLabel: string;
-  reviewOpen: boolean;
-  reviewDisabled: boolean;
-  chatOpen: boolean;
-  chatDisabled: boolean;
-  chatLabel: string;
-  chatTabLabel: string;
-  closeLabel: string;
-  tab: Tab;
-};
-type Actions = {
-  screens: () => void;
-  zoom: (increment: -1 | 1) => void;
-  arrange: () => void;
-  fit: (target: 'all' | 'selected') => void;
-  chat: () => void;
-  review: () => void;
-  close: () => void;
-  tab: (tab: Tab) => void;
-};
-
-export function mountCanvasNavigation(slots: { view: HTMLElement; arrange: HTMLElement; work: HTMLElement; close: HTMLElement; tabs: HTMLElement }, actions: Actions) {
-  const store = createStore<View>({
+export function mountCanvasNavigation(slots: NavigationSlots, actions: NavigationActions) {
+  const store = createStore<NavigationView>({
     zoom: '—', screensOpen: false, screensDisabled: false, fitDisabled: false, canvasViewDisabled: false, screenTabLabel: tabs.screen,
     reviewOpen: false, reviewDisabled: true, chatOpen: false, chatDisabled: true,
     chatLabel: tabs.ai, chatTabLabel: tabs.ai, closeLabel: '화면 검토 닫기', tab: 'screen',
@@ -95,7 +68,7 @@ export function mountCanvasNavigation(slots: { view: HTMLElement; arrange: HTMLE
   function Tabs() {
     const view = useView();
     const labels = { ...tabs, ai: view.chatTabLabel, screen: view.screenTabLabel };
-    return (Object.keys(tabs) as Tab[]).map(tab =>
+    return (Object.keys(tabs) as NavigationTab[]).map(tab =>
       <button key={tab} type="button" id={'tab-' + tab} aria-controls={'panel-' + tab} aria-pressed={view.tab === tab}
         hidden={tab === 'ai' && view.tab !== 'ai'} onClick={() => actions.tab(tab)}>{labels[tab]}</button>);
   }
