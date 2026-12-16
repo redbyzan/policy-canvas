@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { PolicyFields, emptyPolicyValues, policyValues, type PolicyFieldName, type PolicyInput, type PolicyValues } from './fields.tsx';
-import { createStore, type Store } from './store.ts';
+import { createStore, type Store } from '../view-store.ts';
 
 type DraftState = { open: boolean; busy: boolean; values: PolicyValues };
 

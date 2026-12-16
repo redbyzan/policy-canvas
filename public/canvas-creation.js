@@ -35,9 +35,11 @@ export function createCreation({
 
   function renderCreationControls() {
     const hasCanvasContent = navigationState.frames.size > 0 || Object.keys(workspaceState.state.canvasFiles ?? {}).length > 0;
-    ui['screens-toggle'].disabled = !navigationState.frames.size;
-    for (const id of ['zoom-out', 'zoom-in', 'fit-menu-toggle']) ui[id].disabled = !hasCanvasContent;
-    ui['fit-screen'].disabled = !navigationState.frames.has(navigationState.selected);
+    navigationCommands.setAvailability({
+      screensDisabled: !navigationState.frames.size,
+      canvasViewDisabled: !hasCanvasContent,
+      fitDisabled: !navigationState.frames.has(navigationState.selected),
+    });
     ui['canvas-file-upload'].disabled = !workspaceState.requestKey || board.hidden || activity.busy;
     ui['new-canvas-screen'].disabled = ui['frame-create-screen'].disabled = !workspaceState.requestKey || activity.busy;
     ui['start-project-policy'].disabled = !workspaceState.requestKey || activity.busy;

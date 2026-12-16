@@ -645,7 +645,7 @@ button.attachment-open:hover { background: var(--tint); }
   .toolbar { flex-wrap: wrap; gap: 4px; padding-block: 4px; }
   .toolbar-view, .toolbar-work { flex: 1 1 100%; }
   .toolbar-work { justify-content: flex-end; }
-  .toolbar-work > button { flex: 1 1 0; }
+  .toolbar-work > button, #navigation-work-slot > button { flex: 1 1 0; }
   .toolbar button { font-size: 12px; padding: 0 7px; }
   .toolbar-sep { display: none; }
 }
@@ -1214,7 +1214,7 @@ button { min-height: var(--control-h); padding: 0 10px; border-radius: var(--con
   .toolbar { flex-wrap: wrap; gap: 0 6px; padding-block: 0; }
   .toolbar-view, .toolbar-work { flex: 1 1 auto; }
   .toolbar-view { justify-content: space-between; }
-  .toolbar-work > button { flex: 0 0 auto; }
+  .toolbar-work > button, #navigation-work-slot > button { flex: 0 0 auto; }
   .toolbar button { padding: 0 8px; }
 }
 @media (max-width: 420px) {

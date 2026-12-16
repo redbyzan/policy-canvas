@@ -336,7 +336,7 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
     for (const action of ['compare', 'apply', 'discard', 'reset', 'view-html']) ui['screen-edit-' + action].disabled = activity.busy;
     if (screenEditing.original) ui['screen-edit-apply'].disabled = true;
     if (html) {
-      ui.message.placeholder = '예: 문구는 그대로 두고, 버튼을 조금 더 넓혀 줘';
+      composerCommands.setEditingPlaceholder('예: 문구는 그대로 두고, 버튼을 조금 더 넓혀 줘');
       ui['screen-edit-design'].hidden = true;
       ui['screen-edit-status'].textContent = screenEditing.unavailable ? '이전 대화를 볼 수 있습니다. 편집하려면 시안 영역을 다시 여세요.'
         : !screenEditing.selected ? '선택한 영역을 준비하는 중…'

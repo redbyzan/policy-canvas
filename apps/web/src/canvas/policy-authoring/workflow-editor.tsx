@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { createStore, type Store } from './store.ts';
+import { createStore, type Store } from '../view-store.ts';
 
 type WorkflowState = { open: boolean; busy: boolean; source: string };
 

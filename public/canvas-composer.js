@@ -1,3 +1,4 @@
+import { mountConversationComposer, mountConversationModelPicker } from './canvas-react/canvas.js';
 import {
   boardAction,
   conversationActive,
@@ -40,6 +41,8 @@ export function createComposer({
   const acceptedSuggestions = new Map();
   const allowSpaceForSuggestion = supportsSpaceAcceptance(navigator);
   let composing = false;
+  let composerView;
+  let modelPicker;
 
   function composerSuggestion() {
     if (!conversationActive() || activity.busy || policyState.reviewFrame || editState.screenEditing || ui.message.value || attachmentsCommands.attachmentDrafts.get(conversationsCommands.conversationKey())?.length) return;
@@ -62,18 +65,6 @@ export function createComposer({
     return true;
   }
 
-  function renderComposerSuggestion(suggestion) {
-    const text = suggestion ?? '';
-    const ending = text.lastIndexOf(' ') + 1;
-    ui.message.placeholder = suggestion || conversationState.messageGuide;
-    ui['composer-suggestion'].hidden = !suggestion;
-    if (suggestion) ui.message.setAttribute('aria-describedby', 'suggestion-hint');
-    else ui.message.removeAttribute('aria-describedby');
-    ui['suggestion-text'].textContent = text.slice(0, ending);
-    ui['suggestion-last-word'].textContent = text.slice(ending);
-    ui['suggestion-hint'].textContent = allowSpaceForSuggestion ? '제안 입력 · 스페이스' : '제안 입력 · Tab 또는 →';
-  }
-
   function usesStoryInput() {
     const entry = conversationsCommands.currentConversation();
     const key = conversationsCommands.conversationKey(dialogueTarget(), false);
@@ -93,33 +84,26 @@ export function createComposer({
     const reviewing = Boolean(draft && policyState.reviewFrame === frameId);
     const pending = conversationState.dialoguePending?.key === conversationsCommands.conversationKey(frameId) && conversationState.dialoguePending;
     const feedback = conversationState.dialogueFeedback.get(conversationsCommands.conversationKey(frameId));
-    ui['ai-toggle'].textContent = reviewing ? '정책 검토' : 'AI 대화';
-    ui['tab-ai'].textContent = editState.screenEditing ? '시안 대화' : ui['ai-toggle'].textContent;
-    ui['ai-toggle'].disabled = !frame && !navigationState.selected;
+    navigationCommands.setChatControl({ reviewing, editing: Boolean(editState.screenEditing), disabled: !frame && !navigationState.selected });
     ui['conversation-tools'].hidden = Boolean(!conversationActive() || editState.screenEditing || reviewing);
     ui['new-conversation'].disabled = activity.busy || !navigationState.selected;
     const draftChat = ui['open-draft-conversation'];
     draftChat.hidden = !navigationState.selected || !areaCommands.screenEditConversations(navigationState.selected).length;
     draftChat.disabled = activity.busy;
     if (ui['conversation-tools'].hidden && ui['conversation-list'].matches(':popover-open')) ui['conversation-list'].hidePopover();
-    const send = ui['talk-send'];
     const storyDiscussion = usesStoryInput();
     const action = pending ? '중지' : editState.screenEditing ? '시안 만들기' : storyDiscussion ? '스토리 의견 보내기' : '보내기';
-    send.toggleAttribute('data-stop', Boolean(pending));
-    send.type = pending ? 'button' : 'submit';
-    send.setAttribute('aria-label', action);
-    send.title = action;
-    send.disabled = pending ? pending.cancelling : activity.busy || !conversationState.ready || !frame || Boolean(editState.openingAreaRequest) || (editState.screenEditing
+    const disabled = pending ? pending.cancelling : activity.busy || !conversationState.ready || !frame || Boolean(editState.openingAreaRequest) || (editState.screenEditing
       ? !editState.screenEditing.selected || editState.screenEditing.original || !ui.message.value.trim()
       : !ui.message.value.trim() && !attachmentsCommands.attachmentDrafts.get(conversationsCommands.conversationKey(frameId, false))?.length);
-    attachmentsCommands.renderAttachments(frameId, pending);
-    ui.attach.hidden = Boolean(editState.screenEditing);
-    if (editState.screenEditing) {
-      ui['attachment-list'].hidden = true;
-      ui['attachment-notice'].hidden = true;
-    }
+    const suggestion = composerSuggestion();
+    composerView.set({
+      action, disabled: Boolean(disabled), pending: Boolean(pending), suggestion: suggestion ?? '',
+      placeholder: suggestion || conversationState.messageGuide,
+      hint: allowSpaceForSuggestion ? '제안 입력 · 스페이스' : '제안 입력 · Tab 또는 →',
+    });
+    attachmentsCommands.renderAttachments(frameId, pending, Boolean(editState.screenEditing));
     ui.history.toggleAttribute('data-has-draft', Boolean(ui.message.value) || (!editState.screenEditing && Boolean(attachmentsCommands.attachmentDrafts.get(conversationsCommands.conversationKey(frameId, false))?.length)));
-    renderComposerSuggestion(composerSuggestion());
     areaCommands.renderScreenEdit();
     authoringCommands.renderScreenAuthoring(frameId);
     ui['ai-progress'].hidden = !pending && !feedback;
@@ -322,36 +306,25 @@ export function createComposer({
     none: '없음', minimal: '최소', low: '낮음', medium: '중간', high: '높음', xhigh: '매우 높음', max: '최대', ultra: '울트라',
   }));
 
-  function modelEffortKey() { return 'policy-canvas.reasoning-effort.' + ui.model.value; }
+  const effortLabel = effort => effortLabels.get(effort) ?? effort;
+  const modelEffortKey = model => 'policy-canvas.reasoning-effort.' + model;
+  const labelWithEffort = (label, effort) => effort ? label + ' · ' + effortLabel(effort) : label;
 
-  function renderModelLabel(label) {
-    const effort = ui['model-effort'].value;
-    const current = effort ? label + ' · ' + (effortLabels.get(effort) ?? effort) : label;
-    ui['model-label'].textContent = current;
-    ui.model.setAttribute('aria-label', '모델 선택 · ' + current);
-  }
-
-  function selectModel(option, fallback = '모델 연결 필요') {
-    ui.model.value = option?.value ?? '';
-    const model = availableModels.find(item => item.id === ui.model.value);
+  function selectModel(model, fallback = '모델 연결 필요') {
     const supported = model?.reasoningEfforts ?? [];
     const defaultEffort = model?.defaultReasoningEffort;
-    const defaultLabel = defaultEffort ? '모델 기본값 · ' + (effortLabels.get(defaultEffort) ?? defaultEffort) : '모델 기본값';
-    const select = ui['model-effort'];
-    select.replaceChildren(new Option(defaultLabel, ''),
-      ...supported.map(effort => new Option(effortLabels.get(effort) ?? effort, effort)));
-    ui['model-effort-setting'].hidden = supported.length === 0;
-    const saved = supported.length ? localStorage.getItem(modelEffortKey()) : null;
-    select.value = supported.includes(saved) ? saved : '';
-    renderModelLabel(option?.textContent ?? fallback);
-    for (const button of ui['model-options'].children) {
-      button.setAttribute('aria-pressed', String(button === option));
-      button.autofocus = button === option;
-    }
+    const saved = supported.length ? localStorage.getItem(modelEffortKey(model.id)) : null;
+    const effort = supported.includes(saved) ? saved : '';
+    modelPicker.set({
+      model: model?.id ?? '', effort,
+      label: labelWithEffort(model?.label ?? fallback, effort),
+      efforts: supported.map(id => ({ id, label: effortLabel(id) })),
+      defaultEffortLabel: defaultEffort ? '모델 기본값 · ' + effortLabel(defaultEffort) : '모델 기본값',
+    });
   }
 
   async function loadModels(refresh = false) {
-    ui.refresh.disabled = true;
+    modelPicker.set({ refreshing: true });
     try {
       const data = await request('/api/models' + (refresh ? '?refresh=1' : ''));
       const statuses = {
@@ -362,20 +335,11 @@ export function createComposer({
       availableModels = conversationState.ready ? data.models : [];
       const prior = localStorage.getItem('policy-canvas.model');
       const preferred = availableModels.find(item => item.id === prior) || availableModels.find(item => item.default) || availableModels[0];
-      const options = availableModels.map(model => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.value = model.id;
-        button.textContent = model.label;
-        return button;
-      });
-      ui['model-options'].replaceChildren(...options);
       const status = statuses[data.status] || '모델 연결 필요';
-      ui['model-status'].textContent = conversationState.ready ? '' : status;
-      ui['model-status'].hidden = conversationState.ready;
-      selectModel(options.find(option => option.value === preferred?.id), status);
+      modelPicker.set({ models: availableModels, status: conversationState.ready ? '' : status });
+      selectModel(preferred, status);
       shellCommands.renderWork();
-    } finally { ui.refresh.disabled = false; }
+    } finally { modelPicker.set({ refreshing: false }); }
   }
 
   function openDialogue() {
@@ -420,8 +384,8 @@ export function createComposer({
 
   function sendDialogue(intent, areaRequest, proposeOptions) {
     const frameId = dialogueTarget();
-    const model = ui.model.value;
-    const effort = ui['model-effort'].value || undefined;
+    const { model, effort: reasoningEffort } = modelPicker.get();
+    const effort = reasoningEffort || undefined;
     const editing = intent === 'design';
     const editor = editing ? editState.screenEditing?.editor : undefined;
     const composingMessage = intent !== 'propose' || Boolean(proposeOptions?.includeMessage && ui.message.value.trim());
@@ -525,74 +489,56 @@ export function createComposer({
   }
 
   function mount() {
-    ui.refresh.addEventListener('click', () => loadModels(true).catch(error => notice(error.message, true)));
-
-    ui['model-effort'].addEventListener('change', () => {
-      const model = availableModels.find(item => item.id === ui.model.value);
-      if (!model) return;
-      const effort = ui['model-effort'].value;
-      if (effort) localStorage.setItem(modelEffortKey(), effort);
-      else localStorage.removeItem(modelEffortKey());
-      renderModelLabel(model.label);
+    composerView = mountConversationComposer(
+      ui['conversation-input-slot'], ui['conversation-send-slot'], defaultMessageGuide,
+      {
+        input: () => {
+          const entry = conversationsCommands.currentConversation();
+          if (ui.message.value.trim() && workflowCommands.conversationWorkflow(entry)) workflowCommands.workflowPanels.set(entry.id, false);
+          conversationState.messageDrafts.set(conversationsCommands.conversationKey(), ui.message.value);
+          renderComposer();
+        },
+        composition: value => { composing = value; },
+        beforeInput: event => {
+          if (isVirtualSpace(event, allowSpaceForSuggestion)) acceptComposerSuggestion(event);
+        },
+        keyDown: event => {
+          if (isSuggestionKey(event, allowSpaceForSuggestion) && acceptComposerSuggestion(event)) return;
+          if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+          if (matchMedia('(pointer: coarse)').matches) return;
+          event.preventDefault();
+          if (!conversationState.dialoguePending && !composerView.send.disabled) ui.talk.requestSubmit(composerView.send);
+        },
+        stop: () => { if (conversationState.dialoguePending) void stopDialogue(); },
+      },
+    );
+    ui.message = composerView.message;
+    const popover = ui['model-picker'];
+    modelPicker = mountConversationModelPicker(ui['conversation-model-slot'], popover, {
+      refresh: () => { void loadModels(true).catch(error => notice(error.message, true)); },
+      select: id => {
+        const model = availableModels.find(item => item.id === id);
+        if (!model) return;
+        selectModel(model);
+        localStorage.setItem('policy-canvas.model', id);
+        if (modelPicker.get().efforts.length) {
+          ui['model-effort'].focus({ preventScroll: true });
+          return;
+        }
+        popover.hidePopover();
+        ui.model.focus({ preventScroll: true });
+      },
+      effort: effort => {
+        const model = availableModels.find(item => item.id === modelPicker.get().model);
+        if (!model) return;
+        if (effort) localStorage.setItem(modelEffortKey(model.id), effort);
+        else localStorage.removeItem(modelEffortKey(model.id));
+        modelPicker.set({ effort, label: labelWithEffort(model.label, effort) });
+      },
     });
-
-    ui['model-options'].addEventListener('click', event => {
-      const option = event.target.closest('button');
-      if (!option) return;
-      selectModel(option);
-      localStorage.setItem('policy-canvas.model', option.value);
-      if (!ui['model-effort-setting'].hidden) {
-        ui['model-effort'].focus({ preventScroll: true });
-        return;
-      }
-      ui['model-picker'].hidePopover();
-      ui.model.focus({ preventScroll: true });
-    });
-
-    ui['model-options'].addEventListener('keydown', event => {
-      const option = event.target.closest('button');
-      if (!option) return;
-      const next = ({
-        ArrowDown: option.nextElementSibling ?? ui['model-options'].firstElementChild,
-        ArrowUp: option.previousElementSibling ?? ui['model-options'].lastElementChild,
-        Home: ui['model-options'].firstElementChild,
-        End: ui['model-options'].lastElementChild,
-      })[event.key];
-      if (!next) return;
-      event.preventDefault();
-      next.focus();
-    });
-
-    ui.message.addEventListener('input', () => {
-      const entry = conversationsCommands.currentConversation();
-      if (ui.message.value.trim() && workflowCommands.conversationWorkflow(entry)) workflowCommands.workflowPanels.set(entry.id, false);
-      conversationState.messageDrafts.set(conversationsCommands.conversationKey(), ui.message.value);
-      renderComposer();
-    });
-
-    ui.message.addEventListener('compositionstart', () => { composing = true; });
-
-    ui.message.addEventListener('compositionend', () => { composing = false; });
-
-    ui.message.addEventListener('blur', () => { composing = false; });
-
-    ui.message.addEventListener('beforeinput', event => {
-      if (isVirtualSpace(event, allowSpaceForSuggestion)) acceptComposerSuggestion(event);
-    });
-
-    ui.message.addEventListener('keydown', event => {
-      if (isSuggestionKey(event, allowSpaceForSuggestion) && acceptComposerSuggestion(event)) return;
-      if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
-      if (matchMedia('(pointer: coarse)').matches) return;
-      event.preventDefault();
-      if (!conversationState.dialoguePending && !ui['talk-send'].disabled) ui.talk.requestSubmit(ui['talk-send']);
-    });
-
-    ui['ai-toggle'].addEventListener('click', () => {
-      if (ui['ai-toggle'].getAttribute('aria-expanded') !== 'true') return openDialogue();
-      if (document.body.hasAttribute('data-compact')) navigationCommands.setProperties(false);
-      else navigationCommands.openTab('screen', false);
-    });
+    // Existing workflow and batch screens read the current model from these controls.
+    ui.model = ui['conversation-model-slot'].querySelector('button');
+    ui['model-effort'] = popover.querySelector('select');
 
     ui['open-draft-conversation'].addEventListener('click', () => areaCommands.openScreenEditConversation());
 
@@ -630,10 +576,6 @@ export function createComposer({
       sendDialogue(editState.screenEditing ? 'design' : 'chat');
     });
 
-    ui['talk-send'].addEventListener('click', () => {
-      if (conversationState.dialoguePending) void stopDialogue();
-    });
-
     ui['talk-propose'].addEventListener('click', () => {
       const entry = conversationsCommands.currentConversation();
       if (!entry?.policyAuthoring) return sendDialogue('propose');
@@ -654,5 +596,6 @@ export function createComposer({
     renderContext,
     requestedPolicyDraft,
     sendDialogue,
+    setEditingPlaceholder: placeholder => composerView.set({ placeholder }),
   };
 }

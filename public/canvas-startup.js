@@ -207,7 +207,7 @@ export function createStartup({
         }
         else notice('검수 링크에서 지정한 화면을 찾지 못했습니다.', true, true);
       }
-      ui.zoom.value = item.zoom || '—';
+      navigationCommands.setZoom(item.zoom || '—');
       creationCommands.renderCreationControls();
     },
     'board:visible'() {

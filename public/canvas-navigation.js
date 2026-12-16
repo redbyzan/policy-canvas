@@ -1,3 +1,4 @@
+import { mountCanvasNavigation } from './canvas-react/canvas.js';
 import { boardTransport } from './canvas-context.js';
 import {
   board,
@@ -24,6 +25,7 @@ export function createNavigation({ areaCommands, composerCommands, conversations
   let preferredChatWidth = minChatWidth;
   let chatDrag;
   const panels = ['screen', 'policy', 'prototype', 'ai'];
+  let navigationView;
 
   function setProperties(open) {
     if (!open && navigationState.tab === 'ai' && workspace.hasAttribute('data-properties')) conversationsCommands.saveHistoryPosition();
@@ -34,8 +36,10 @@ export function createNavigation({ areaCommands, composerCommands, conversations
   function updatePanelControls() {
     const compactCanvas = document.body.hasAttribute('data-compact');
     const expanded = workspace.hasAttribute('data-properties');
-    ui['ai-toggle'].setAttribute('aria-expanded', String(navigationState.tab === 'ai' && (!compactCanvas || expanded)));
-    ui['properties-toggle'].setAttribute('aria-expanded', String(navigationState.tab !== 'ai' && expanded));
+    navigationView.set({
+      chatOpen: navigationState.tab === 'ai' && (!compactCanvas || expanded),
+      reviewOpen: navigationState.tab !== 'ai' && expanded,
+    });
   }
 
   function maxChatWidth() {
@@ -64,8 +68,7 @@ export function createNavigation({ areaCommands, composerCommands, conversations
     const conversation = navigationState.tab === 'ai' && !policyState.reviewFrame;
     ui.inspector.toggleAttribute('data-conversation', conversation);
     const closeLabel = conversation ? '채팅 닫기' : '화면 검토 닫기';
-    ui['properties-close'].setAttribute('aria-label', closeLabel);
-    ui['properties-close'].title = closeLabel;
+    navigationView.set({ closeLabel });
     ui['screen-title'].textContent = navigationState.tab === 'ai' ? (editState.screenEditing ? '시안 대화' : policyState.reviewFrame ? '정책 검토' : 'AI 정책 대화')
       : frame?.title ?? '선택한 화면';
     ui['screen-type'].textContent = frame ? frame.surface + ' · ' + frame.device : '';
@@ -84,12 +87,9 @@ export function createNavigation({ areaCommands, composerCommands, conversations
       composerCommands.loadComposer();
     }
     workspace.toggleAttribute('data-policy-work', Boolean(navigationState.selected));
-    ui['tab-ai'].hidden = navigationState.tab !== 'ai';
+    navigationView.set({ tab: next });
     updatePanelHeading();
-    for (const candidate of panels) {
-      ui['panel-' + candidate].hidden = candidate !== next;
-      ui['tab-' + candidate].setAttribute('aria-pressed', String(next === candidate));
-    }
+    for (const candidate of panels) ui['panel-' + candidate].hidden = candidate !== next;
     if (reveal) setProperties(true);
     else updatePanelControls();
     shellCommands.renderWork();
@@ -154,17 +154,52 @@ export function createNavigation({ areaCommands, composerCommands, conversations
     document.querySelectorAll('.top-menu-panel:popover-open').forEach(panel => panel.hidePopover());
   }
 
+  function setZoom(zoom) {
+    navigationView.set({ zoom });
+  }
+
+  function setChatControl({ reviewing, editing, disabled }) {
+    const chatLabel = reviewing ? '정책 검토' : 'AI 대화';
+    navigationView.set({ chatLabel, chatTabLabel: editing ? '시안 대화' : chatLabel, chatDisabled: disabled });
+  }
+
   const boardMessages = {
     'board:compact'(item) { compact(item.compact); },
-    'board:zoom'(item) { ui.zoom.value = item.value; },
+    'board:zoom'(item) { setZoom(item.value); },
     'board:selected'(item) { select(item.id); },
     'board:screens'(item) {
-      ui['screens-toggle'].setAttribute('aria-expanded', String(item.open));
-      if (!item.open && item.restoreFocus) ui['screens-toggle'].focus({ preventScroll: true });
+      navigationView.set({ screensOpen: Boolean(item.open) });
+      if (!item.open && item.restoreFocus) navigationView.focus('screens');
     },
   };
 
   function mount() {
+    navigationView = mountCanvasNavigation({
+      view: ui['navigation-view-slot'], arrange: ui['navigation-arrange-slot'],
+      work: ui['navigation-work-slot'], close: ui['navigation-close-slot'], tabs: ui['navigation-tabs-slot'],
+    }, {
+      screens: () => boardAction('workspace:screens'),
+      zoom: increment => boardAction('workspace:zoom', { increment }),
+      arrange: () => boardAction('workspace:auto-arrange'),
+      fit: target => boardAction(target === 'all' ? 'workspace:all' : 'workspace:focus'),
+      chat: () => {
+        if (!navigationView.isChatOpen()) return composerCommands.openDialogue();
+        if (document.body.hasAttribute('data-compact')) setProperties(false);
+        else openTab('screen', false);
+      },
+      review: () => {
+        if (navigationState.tab === 'ai') openTab('screen');
+        else setProperties(!workspace.hasAttribute('data-properties'));
+        if (workspace.hasAttribute('data-properties')) ui['screen-title'].focus({ preventScroll: true });
+      },
+      close: () => {
+        setProperties(false);
+        navigationView.focus(navigationState.tab === 'ai' ? 'chat' : 'review');
+      },
+      tab: panel => panel === 'ai' ? composerCommands.openDialogue() : openTab(panel),
+    });
+    for (const tab of ui['navigation-tabs-slot'].querySelectorAll('button')) ui[tab.id] = tab;
+
     try { preferredChatWidth = Number(localStorage.getItem(chatWidthKey)) || minChatWidth; }
     catch { /* the initial width still applies */ }
 
@@ -207,32 +242,6 @@ export function createNavigation({ areaCommands, composerCommands, conversations
       saveChatWidth(width);
       conversationsCommands.restoreChatScroll(position);
     });
-
-    ui['screens-toggle'].addEventListener('click', () => boardAction('workspace:screens'));
-
-    ui['zoom-out'].addEventListener('click', () => boardAction('workspace:zoom', { increment: -1 }));
-
-    ui['zoom-in'].addEventListener('click', () => boardAction('workspace:zoom', { increment: 1 }));
-
-    ui['fit-all'].addEventListener('click', () => boardAction('workspace:all'));
-    ui['auto-arrange'].addEventListener('click', () => boardAction('workspace:auto-arrange'));
-
-    ui['fit-screen'].addEventListener('click', () => boardAction('workspace:focus'));
-
-    ui['properties-toggle'].addEventListener('click', () => {
-      if (navigationState.tab === 'ai') openTab('screen');
-      else setProperties(!workspace.hasAttribute('data-properties'));
-      if (workspace.hasAttribute('data-properties')) ui['screen-title'].focus({ preventScroll: true });
-    });
-
-    ui['properties-close'].addEventListener('click', () => {
-      setProperties(false);
-      ui[navigationState.tab === 'ai' ? 'ai-toggle' : 'properties-toggle'].focus({ preventScroll: true });
-    });
-
-    for (const panel of panels) {
-      ui['tab-' + panel].addEventListener('click', () => panel === 'ai' ? composerCommands.openDialogue() : openTab(panel));
-    }
 
     board.addEventListener('load', () => boardAction('workspace:ping'));
 
@@ -279,7 +288,12 @@ export function createNavigation({ areaCommands, composerCommands, conversations
     openBridgeFrame,
     openTab,
     select,
+    setChatControl,
     setProperties,
+    setAvailability: availability => navigationView.set(availability),
+    setScreenTabLabel: screenTabLabel => navigationView.set({ screenTabLabel }),
+    setReviewDisabled: reviewDisabled => navigationView.set({ reviewDisabled }),
+    setZoom,
     updatePanelHeading,
   };
 }

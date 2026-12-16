@@ -52,12 +52,20 @@
       "apps/web/src/canvas/policy-authoring/fields.tsx",
       "apps/web/src/canvas/policy-authoring/index.ts",
       "apps/web/src/canvas/policy-authoring/mount-fields.tsx",
-      "apps/web/src/canvas/policy-authoring/store.ts",
+      "apps/web/src/canvas/view-store.ts",
       "apps/web/src/canvas/policy-authoring/workflow-editor.tsx",
       "apps/web/src/canvas/policy-review/approval.tsx",
       "apps/web/src/canvas/policy-review/document.tsx",
       "apps/web/src/canvas/policy-review/index.ts",
-      "apps/web/src/canvas/policy-review/reader.tsx"
+      "apps/web/src/canvas/policy-review/reader.tsx",
+      "apps/web/src/canvas/navigation.tsx",
+      "apps/web/src/canvas/conversations/index.tsx",
+      "apps/web/src/canvas/conversations/composer.tsx",
+      "apps/web/src/canvas/conversations/model-picker.tsx",
+      "apps/web/src/canvas/conversations/transcript.tsx",
+      "apps/web/src/canvas/attachments/index.tsx",
+      "apps/web/src/canvas/attachments/preview.tsx",
+      "apps/web/src/canvas/attachments/chip.tsx"
     ]
   },
   "projects": {
@@ -1145,8 +1153,8 @@
         "implementation": [
           {
             "path": "public/canvas-navigation.js",
-            "anchor": "ui['properties-toggle'].addEventListener",
-            "lines": 11,
+            "anchor": "      review: () => {",
+            "lines": 9,
             "description": "검토 열기와 닫기에서 초점 복원"
           },
           {

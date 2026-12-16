@@ -58,22 +58,9 @@
     </div>
     <nav class="toolbar" aria-label="캔버스 도구">
       <div class="toolbar-view" role="group" aria-label="캔버스 보기">
-        <button id="screens-toggle" type="button" class="tool" aria-expanded="false">화면 목록</button>
-        <span class="toolbar-sep" aria-hidden="true"></span>
-        <div class="zoom" role="group" aria-label="캔버스 배율">
-          <button id="zoom-out" type="button" class="tool" aria-label="축소">−</button>
-          <output id="zoom" aria-label="캔버스 배율">—</output>
-          <button id="zoom-in" type="button" class="tool" aria-label="확대">+</button>
-        </div>
+        <span id="navigation-view-slot" class="react-slot"></span>
         <span id="batch-select-slot" class="react-slot"></span>
-        <button id="auto-arrange" type="button" class="tool" title="연결 정보에 따라 화면과 자료를 정렬합니다. 위치만 이 브라우저에 저장됩니다.">자동 정렬</button>
-        <div class="fit">
-          <button id="fit-menu-toggle" type="button" class="tool top-menu-toggle" popovertarget="fit-menu">화면 맞춤<span class="top-menu-caret" aria-hidden="true"></span></button>
-          <div class="top-menu-panel fit-menu" id="fit-menu" popover aria-label="화면 맞춤">
-            <button id="fit-all" type="button" class="top-menu-item"><strong>전체 맞춤</strong><small>모든 화면이 보이도록 맞춤</small></button>
-            <button id="fit-screen" type="button" class="top-menu-item"><strong>선택 맞춤</strong><small>선택한 화면에 맞춤</small></button>
-          </div>
-        </div>
+        <span id="navigation-arrange-slot" class="react-slot"></span>
       </div>
       <div class="toolbar-work" role="group" aria-label="화면과 참고 자료 작업">
         <input id="canvas-file-picker" type="file" multiple hidden>
@@ -81,8 +68,7 @@
         <button id="edit-screen" type="button" class="secondary" aria-pressed="false" hidden>AI로 화면 수정</button>
         <button id="resume-screen-edit" type="button" class="primary" hidden>수정 이어가기</button>
         <button id="review-bridge-import" type="button" class="tool" hidden>검토 가져오기</button>
-        <button id="ai-toggle" type="button" class="tool toolbar-ai" aria-controls="panel-ai" aria-expanded="false" disabled>AI 대화</button>
-        <button id="properties-toggle" type="button" class="primary" aria-controls="inspector" aria-expanded="false" disabled>화면 검토</button>
+        <span id="navigation-work-slot" class="react-slot"></span>
       </div>
     </nav>
   </header>
@@ -165,13 +151,10 @@
             <button type="button" id="area-edit-redo" class="tool" aria-label="다시 실행" title="다시 실행">↷</button>
           </div>
           <button type="button" id="area-edit-parent" class="tool" title="이 요소를 감싸는 영역 선택" hidden>↰ 상위 영역</button>
-          <button type="button" class="tool" id="properties-close" aria-label="화면 검토 닫기"><span>닫기</span></button>
+          <span id="navigation-close-slot" class="react-slot"></span>
         </div>
         <nav class="tabs" aria-label="선택한 화면 검토">
-          <button type="button" id="tab-screen" aria-controls="panel-screen" aria-pressed="true">화면</button>
-          <button type="button" id="tab-policy" aria-controls="panel-policy" aria-pressed="false">정책</button>
-          <button type="button" id="tab-prototype" aria-controls="panel-prototype" aria-pressed="false">실행 프로토타입</button>
-          <button type="button" id="tab-ai" aria-controls="panel-ai" aria-pressed="false" hidden>AI 대화</button>
+          <span id="navigation-tabs-slot" class="react-slot"></span>
           <span class="conversation-target" id="conversation-target" aria-live="polite"></span>
         </nav>
       </header>
@@ -710,33 +693,18 @@
             </div>
             <ul id="attachment-list" class="attachment-list" aria-label="첨부 파일" hidden></ul>
             <label class="sr-only" for="message">요구사항이나 수정 사항</label>
-            <div class="composer-input">
-              <textarea id="message" maxlength="3500" rows="2" placeholder="이 화면에서 정할 동작을 설명해 주세요."></textarea>
-              <p id="composer-suggestion" class="composer-suggestion" hidden><span id="suggestion-text" aria-hidden="true"></span><span class="suggestion-ending"><span id="suggestion-last-word" aria-hidden="true"></span> <span id="suggestion-hint" class="suggestion-hint"></span></span></p>
-            </div>
+            <div id="conversation-input-slot" class="composer-input"></div>
             <div class="composer-toolbar">
-              <input type="file" id="attach-files" multiple hidden>
-              <button type="button" id="attach" class="tool" aria-label="이미지 및 파일 첨부" title="이미지 및 파일 첨부"></button>
+              <span id="attachment-picker-slot" class="react-slot"></span>
               <button type="button" id="author-screen" class="tool" hidden>새 화면</button>
               <div class="composer-controls">
-                <button type="button" id="model" aria-label="모델 선택" aria-haspopup="dialog" popovertarget="model-picker"><span id="model-label">모델 확인 중</span></button>
-                <button type="submit" id="talk-send" class="primary" aria-label="보내기" title="보내기" disabled></button>
+                <span id="conversation-model-slot" class="react-slot"></span>
+                <span id="conversation-send-slot" class="react-slot"></span>
               </div>
             </div>
             <p id="attachment-notice" class="screen-notes attachment-notice" role="status" hidden></p>
           </div>
-          <section id="model-picker" class="model-picker" popover role="dialog" aria-labelledby="model-picker-title">
-            <header class="model-picker-header">
-              <h2 id="model-picker-title">모델 선택</h2>
-              <button type="button" id="refresh" class="tool" aria-label="모델 다시 확인" title="모델 다시 확인">↻</button>
-            </header>
-            <p id="model-status" class="screen-notes" role="status">모델을 확인하고 있습니다.</p>
-            <label id="model-effort-setting" class="model-effort-setting" hidden>
-              추론 강도
-              <select id="model-effort"></select>
-            </label>
-            <div id="model-options" class="model-options" role="group" aria-labelledby="model-picker-title"></div>
-          </section>
+          <section id="model-picker" class="model-picker" popover role="dialog" aria-labelledby="model-picker-title"></section>
         </form>
       </section>
     </aside>
@@ -945,18 +913,7 @@
       </footer>
     </div>
   </dialog>
-  <dialog id="attachment-preview" class="attachment-preview" aria-labelledby="attachment-preview-name">
-    <header class="attachment-preview-header">
-      <h2 id="attachment-preview-name"></h2>
-      <button type="button" id="attachment-preview-close" class="tool" aria-label="미리보기 닫기" autofocus>닫기</button>
-    </header>
-    <div class="attachment-preview-body">
-      <p id="attachment-preview-status" class="screen-notes" role="status" hidden></p>
-      <img id="attachment-preview-image" alt="" hidden>
-      <p id="attachment-preview-note" class="screen-notes" hidden></p>
-      <pre id="attachment-preview-document" tabindex="0" aria-label="문서 미리보기" hidden></pre>
-    </div>
-  </dialog>
+  <dialog id="attachment-preview" class="attachment-preview" aria-labelledby="attachment-preview-name"></dialog>
   <dialog id="development-inbox" class="handoff-dialog" aria-labelledby="development-inbox-title">
     <header class="handoff-header">
       <h2 id="development-inbox-title">개발 수신함</h2>

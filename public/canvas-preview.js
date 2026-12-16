@@ -29,7 +29,7 @@ export function createPreview({
     const visible = Boolean(workspaceState.pmReview && navigationState.selected === workspaceState.pmReview.frameId);
     ui['pm-review'].hidden = !visible;
     ui['screen-overview'].toggleAttribute('data-pm-overview', visible);
-    ui['tab-screen'].textContent = visible ? '검토' : '화면';
+    navigationCommands.setScreenTabLabel(visible ? '검토' : '화면');
     if (!visible) return;
     const mode = previewState.pmSession?.mode;
     const step = previewState.pmSession?.step;

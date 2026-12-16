@@ -66,7 +66,7 @@ export function createShell({
     const accepted = policyCommands.activePolicy(navigationState.selected);
     const policyCount = selectedRules.length + Number(Boolean(accepted));
     ui['screen-overview'].hidden = !navigationState.selected;
-    ui['properties-toggle'].disabled = !navigationState.selected;
+    navigationCommands.setReviewDisabled(!navigationState.selected);
     ui['overview-policy-status'].textContent = policyCount ? policyCount + '개 연결' : selectedWork.draft ? '초안' : '미연결';
     ui['overview-policy-status'].toggleAttribute('data-available', Boolean(policyCount));
     ui['overview-policy-summary'].textContent = accepted?.title ?? selectedRules[0]?.title ?? selectedWork.draft?.title ??

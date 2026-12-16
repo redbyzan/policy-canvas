@@ -1,3 +1,4 @@
+import { mountConversationViews } from './canvas-react/canvas.js';
 import { canvasHistory } from './canvas-context.js';
 import {
   boardAction,
@@ -36,6 +37,9 @@ export function createConversations({
   let chatScrollFrame;
   const historyPositions = new Map();
   const messageTimeFormat = new Intl.DateTimeFormat('ko-KR', { hour: 'numeric', minute: '2-digit' });
+  let views;
+  const viewsFor = () => views ??= mountConversationViews({ list: ui['conversation-list-items'],
+    library: ui['conversation-library-items'], transcript: ui.transcript });
   const conversationTimeFormat = new Intl.DateTimeFormat('ko-KR', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
   function currentConversation(id = dialogueTarget()) {
@@ -90,30 +94,21 @@ export function createConversations({
     const entries = conversationEntries();
     const active = editState.screenEditing ? conversationKey() : currentConversation()?.id ?? 'screen:' + dialogueTarget();
     ui['conversation-list-empty'].hidden = entries.length > 0;
-    ui['conversation-list-items'].replaceChildren(...entries.map(entry => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.disabled = activity.busy;
-      button.dataset.conversationId = entry.id;
-      button.setAttribute('aria-current', String(entry.id === active));
-      const title = document.createElement('strong');
-      title.textContent = conversationTitle(entry);
-      const detail = document.createElement('small');
-      detail.textContent = navigationState.frames.get(entry.frameId)?.title ?? entry.frameTitle +
+    viewsFor().renderList(entries.map(entry => {
+      let detail = navigationState.frames.get(entry.frameId)?.title ?? entry.frameTitle +
         (workspaceState.state.deletedScreens?.[entry.frameId] ? ' · 삭제된 화면' : ' · 연결할 화면 없음');
       const progress = conversationProgress(entry);
-      if (progress) detail.textContent += ' · ' + progress;
+      if (progress) detail += ' · ' + progress;
       if (entry.updatedAt) {
         const date = new Date(entry.updatedAt);
-        if (Number.isFinite(date.getTime())) detail.textContent += ' · ' + date.toLocaleString('ko-KR', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+        if (Number.isFinite(date.getTime())) detail += ' · ' + date.toLocaleString('ko-KR', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
       }
-      button.append(title, detail);
-      button.addEventListener('click', () => {
-        activateConversation(entry.id, true);
-        if (ui['conversation-list'].matches(':popover-open')) ui['conversation-list'].hidePopover();
-        if (!entry.designRevision) ui.message.focus({ preventScroll: true });
-      });
-      return button;
+      return { id: entry.id, title: conversationTitle(entry), detail, active: entry.id === active, disabled: Boolean(activity.busy),
+        onSelect() {
+          activateConversation(entry.id, true);
+          if (ui['conversation-list'].matches(':popover-open')) ui['conversation-list'].hidePopover();
+          if (!entry.designRevision) ui.message.focus({ preventScroll: true });
+        } };
     }));
   }
 
@@ -129,8 +124,6 @@ export function createConversations({
     if (!conversationLibrary || !navigationState.libraryLoaded) return;
     const entries = conversationEntries();
     const query = ui['conversation-library-filter'].value.trim().toLocaleLowerCase('ko');
-    const list = ui['conversation-library-items'];
-    const focusId = list.contains(document.activeElement) ? document.activeElement.dataset.conversationId : undefined;
     const filtered = entries.filter(entry => !query || [conversationTitle(entry), navigationState.frames.get(entry.frameId)?.title ?? entry.frameTitle,
       conversationProgress(entry), ...entry.history.map(message => message.text)].some(text => text?.toLocaleLowerCase('ko').includes(query)));
     const statusText = filtered.length ? '대화 ' + filtered.length.toLocaleString('ko-KR') + '개' :
@@ -139,36 +132,17 @@ export function createConversations({
     ui['conversation-library-filter'].disabled = !entries.length;
     ui['conversation-library-new'].disabled = activity.busy || !navigationState.frames.size;
     ui['conversation-library-retry'].hidden = true;
-    const items = filtered.map(entry => {
-      const row = document.createElement('li');
-      const link = document.createElement('a');
-      link.href = conversationLocation(entry);
-      link.dataset.conversationId = entry.id;
-      if (entry.id === conversationState.activeConversationId && workspace.hasAttribute('data-library-detail')) link.setAttribute('aria-current', 'page');
-      const heading = document.createElement('div');
-      heading.className = 'conversation-row-heading';
-      const title = document.createElement('strong');
-      title.textContent = conversationTitle(entry);
-      heading.append(title);
+    viewsFor().renderLibrary(filtered.map(entry => {
       const date = new Date(entry.updatedAt);
-      if (Number.isFinite(date.getTime())) {
-        const time = document.createElement('time');
-        time.dateTime = date.toISOString();
-        time.textContent = conversationTimeFormat.format(date);
-        time.title = reviewTimeFormat.format(date);
-        heading.append(time);
-      }
-      link.append(heading);
-      link.addEventListener('click', event => {
-        if (entry.designRevision || event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-        event.preventDefault();
-        if (activateConversation(entry.id, true)) ui['conversation-library-detail-title'].focus({ preventScroll: true });
-      });
-      row.append(link);
-      return row;
-    });
-    list.replaceChildren(...items);
-    if (focusId) Array.from(list.querySelectorAll('a')).find(link => link.dataset.conversationId === focusId)?.focus({ preventScroll: true });
+      return { id: entry.id, href: conversationLocation(entry), title: conversationTitle(entry),
+        current: entry.id === conversationState.activeConversationId && workspace.hasAttribute('data-library-detail'),
+        time: Number.isFinite(date.getTime()) ? { iso: date.toISOString(), text: conversationTimeFormat.format(date), label: reviewTimeFormat.format(date) } : undefined,
+        onOpen(event) {
+          if (entry.designRevision || event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+          event.preventDefault();
+          if (activateConversation(entry.id, true)) ui['conversation-library-detail-title'].focus({ preventScroll: true });
+        } };
+    }));
     ui['conversation-library-empty-title'].textContent = entries.length ? '대화를 선택하세요' : '첫 대화를 시작하세요';
     ui['conversation-library-empty-copy'].textContent = entries.length ? '진행 중인 정책, 화면, 프로토타입을 이어서 확인할 수 있습니다.' :
       '작업 기준 화면을 고르면 같은 프로젝트에서 대화를 시작합니다.';
@@ -298,129 +272,58 @@ export function createConversations({
     });
   }
 
-  function messageCopyButton(value) {
-    const copy = document.createElement('button');
-    copy.type = 'button';
-    copy.className = 'message-copy';
-    copy.setAttribute('aria-label', '메시지 복사');
-    copy.title = '메시지 복사';
-    let reset;
-    copy.addEventListener('click', async () => {
-      try {
-        await copyText(value, copy);
-        copy.setAttribute('data-copied', '');
-        ui['message-copy-status'].textContent = '메시지를 복사했습니다.';
-        clearTimeout(reset);
-        reset = setTimeout(() => {
-          copy.removeAttribute('data-copied');
-          ui['message-copy-status'].textContent = '';
-        }, 2000);
-      } catch {
-        notice('메시지를 복사하지 못했습니다.', true);
-      }
-    });
-    return copy;
-  }
+  const copyActions = {
+    copy: (value, trigger) => copyText(value, trigger),
+    setStatus: text => { ui['message-copy-status'].textContent = text; },
+    fail: () => notice('메시지를 복사하지 못했습니다.', true),
+  };
 
-  function messageActions(item) {
-    const copy = item.text && !item.pending ? messageCopyButton(item.text) : undefined;
+  function messageTime(item) {
     const date = typeof item.createdAt === 'string' ? new Date(item.createdAt) : undefined;
-    const actions = document.createElement('footer');
-    actions.className = 'message-actions';
-    if (copy) actions.append(copy);
-    if (date && Number.isFinite(date.getTime())) {
-      const time = document.createElement('time');
-      time.dateTime = date.toISOString();
-      time.textContent = messageTimeFormat.format(date);
-      actions.append(time);
-    }
-    return actions.childElementCount ? actions : undefined;
+    return date && Number.isFinite(date.getTime()) ? { iso: date.toISOString(), text: messageTimeFormat.format(date) } : undefined;
   }
 
   function renderHistory() {
     const id = dialogueTarget();
+    const key = conversationKey(id);
     const history = editState.screenEditing ? areaCommands.screenEditWork()?.history ?? [] : chatWork(id).history;
-    const pending = conversationState.dialoguePending?.key === conversationKey(id) && conversationState.dialoguePending.intent !== 'propose' ? conversationState.dialoguePending : undefined;
-    const feedback = conversationState.dialogueFeedback.get(conversationKey(id));
-    const messages = [...history];
+    const pending = conversationState.dialoguePending?.key === key && conversationState.dialoguePending.intent !== 'propose' ? conversationState.dialoguePending : undefined;
+    const feedback = conversationState.dialogueFeedback.get(key);
+    const messages = history.map((item, index) => ({ item, key: String(index) }));
     const authoring = currentConversation(id)?.policyAuthoring;
     const lastRequest = history.findLast(item => item.role === 'user')?.text ?? '';
     const inlineDraftAction = !editState.screenEditing && authoring && !authoring.pending && !work(id).draft &&
       !conversationState.dialoguePending && composerCommands.requestedPolicyDraft(lastRequest);
     const latest = history.at(-1);
-    if (feedback?.unrestoredText) messages.push({ role: 'user', text: feedback.unrestoredText, feedback: feedback.stopped ? '응답 중지됨' : '응답 확인 실패' });
-    if (pending) messages.push({ role: 'user', text: pending.text, attachments: pending.attachments,
-      createdAt: pending.createdAt, pending: true });
-    if (!messages.length) {
-      const intro = document.createElement('p');
-      intro.className = 'intro';
-      intro.textContent = '캔버스에서 영역을 선택하면 바로 요청을 작성할 수 있습니다.';
-      ui.transcript.replaceChildren(...(!editState.screenEditing && id === workspaceState.areaInspectionFrame ? [intro] : []));
-      return;
-    }
-    ui.transcript.replaceChildren(...messages.map(item => {
-      const message = document.createElement('article');
-      message.dataset.role = item.role;
-      message.toggleAttribute('data-pending', Boolean(item.pending));
-      if (item.role === 'user') message.setAttribute('aria-label', '보낸 메시지');
-      const body = document.createElement('div');
-      body.className = 'message-body';
-      if (item.role !== 'assistant' && item.feedback) {
-        const label = document.createElement('b');
-        label.textContent = item.feedback;
-        body.append(label);
-      }
-      if (item.attachments?.length) {
-        const list = document.createElement('ul');
-        list.className = 'attachment-list sent-attachments';
-        list.setAttribute('aria-label', '보낸 첨부 파일');
-        list.append(...item.attachments.map(entry => attachmentsCommands.attachmentChip(entry, id)));
-        body.append(list);
-      }
-      if (item.text) {
-        const content = document.createElement('p');
-        content.textContent = item.text;
-        body.append(content);
-      }
-      if (item.role === 'assistant' && item.sources?.length) {
-        const heading = document.createElement('small');
-        heading.className = 'message-sources-heading';
-        heading.textContent = '답변 근거';
-        const sources = document.createElement('ul');
-        sources.className = 'message-sources';
-        sources.setAttribute('aria-label', '답변에 사용한 근거');
-        sources.append(...item.sources.map(source => {
-          const entry = document.createElement('li');
-          entry.textContent = source.kind === 'web' ? '웹 화면 · ' + source.label : source.label + ' · 버전 ' + source.version;
-          if (source.kind === 'web' && (source.web || source.preview) && !editState.screenEditing) {
-            entry.className = 'web-source';
-            entry.replaceChildren(...webCommands.webEvidence(source, id));
-          }
-          return entry;
-        }));
-        body.append(heading, sources);
-      }
-      if (item.role === 'assistant' && item.policyRequest && editState.screenEditing?.editor.property !== 'html-area') {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'secondary policy-request-link';
-        button.textContent = '동작 정책 열기';
-        button.addEventListener('click', () => policyCommands.openRequestedPolicy(item.policyRequest));
-        body.append(button);
-      }
-      if (inlineDraftAction && item === latest && item.role === 'assistant') {
-        const action = document.createElement('button');
-        action.type = 'button';
-        action.className = 'secondary policy-request-link';
-        action.textContent = '정책 초안 작성';
-        action.addEventListener('click', () => void composerCommands.proposeFromAuthoring('create'));
-        body.append(action);
-      }
-      message.append(body);
-      const actions = messageActions(item);
-      if (actions) message.append(actions);
-      return message;
-    }));
+    if (feedback?.unrestoredText) messages.push({ key: 'feedback', item: { role: 'user', text: feedback.unrestoredText, feedback: feedback.stopped ? '응답 중지됨' : '응답 확인 실패' } });
+    if (pending) messages.push({ key: 'pending', item: { role: 'user', text: pending.text, attachments: pending.attachments,
+      createdAt: pending.createdAt, pending: true } });
+    const conversationId = currentConversation(id)?.id;
+    viewsFor().renderTranscript({
+      conversationKey: key,
+      intro: !editState.screenEditing && id === workspaceState.areaInspectionFrame ? '캔버스에서 영역을 선택하면 바로 요청을 작성할 수 있습니다.' : undefined,
+      copy: copyActions,
+      openAttachment: (entry, trigger) => void attachmentsCommands.openAttachmentPreview(entry, id, trigger, conversationId),
+      messages: messages.map(({ item, key: messageKey }) => ({
+        key: messageKey,
+        role: item.role,
+        pending: Boolean(item.pending),
+        feedback: item.feedback,
+        text: item.text,
+        attachments: item.attachments,
+        copyable: Boolean(item.text && !item.pending),
+        time: messageTime(item),
+        sources: item.role === 'assistant' ? item.sources?.map(source => {
+          const text = source.kind === 'web' ? '웹 화면 · ' + source.label : source.label + ' · 버전 ' + source.version;
+          return { text, web: source.kind === 'web' && (source.web || source.preview) && !editState.screenEditing ?
+            { token: source, build: () => webCommands.webEvidence(source, id) } : undefined };
+        }) : undefined,
+        onOpenPolicy: item.role === 'assistant' && item.policyRequest && editState.screenEditing?.editor.property !== 'html-area' ?
+          () => policyCommands.openRequestedPolicy(item.policyRequest) : undefined,
+        onDraft: inlineDraftAction && item === latest && item.role === 'assistant' ?
+          () => void composerCommands.proposeFromAuthoring('create') : undefined,
+      })),
+    });
   }
 
   function renderLatestResponse() {
