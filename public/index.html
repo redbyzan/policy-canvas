@@ -914,47 +914,7 @@
     </div>
   </dialog>
   <dialog id="attachment-preview" class="attachment-preview" aria-labelledby="attachment-preview-name"></dialog>
-  <dialog id="development-inbox" class="handoff-dialog" aria-labelledby="development-inbox-title">
-    <header class="handoff-header">
-      <h2 id="development-inbox-title">개발 수신함</h2>
-      <button id="close-development-inbox" type="button" class="tool" autofocus>닫기</button>
-    </header>
-    <div class="handoff-body">
-      <label class="canvas-create-field" id="development-inbox-select-field" hidden>
-        받은 개발 요청
-        <select id="development-inbox-select"></select>
-      </label>
-      <p class="screen-notes" id="development-inbox-status" role="status"></p>
-      <section id="development-inbox-detail" hidden aria-label="개발 요청 상세">
-        <p class="screen-notes" id="development-inbox-request-info"></p>
-        <p id="development-inbox-instruction"></p>
-        <details id="development-inbox-source" hidden>
-          <summary>요청 원문</summary>
-          <pre id="development-inbox-description" class="development-request-gherkin" tabindex="0"></pre>
-        </details>
-        <h3>검수 자료</h3>
-        <p class="screen-notes" id="development-inbox-empty">첨부된 검수 자료가 없습니다.</p>
-        <ul id="development-inbox-files" class="development-evidence-list" aria-label="첨부한 검수 자료"></ul>
-        <details class="development-evidence-add">
-          <summary>검수 자료 추가</summary>
-          <form id="development-evidence-form" novalidate>
-            <label class="canvas-create-field">
-              프로젝트 안의 파일 경로
-              <input id="development-evidence-path" type="text" maxlength="4096" spellcheck="false"
-                placeholder="예: reports/검수보고.html">
-            </label>
-            <label class="canvas-create-field">
-              또는 파일 선택
-              <input id="development-evidence-file" type="file" accept=".html,.htm,.png,.jpg,.jpeg,.webp">
-            </label>
-            <p class="screen-notes">HTML 보고서와 PNG, JPEG, WebP 이미지를 첨부할 수 있습니다. 파일당 최대 8MB입니다.</p>
-            <button id="development-evidence-submit" class="secondary" type="submit">검수 자료 첨부</button>
-            <p class="screen-notes" id="development-evidence-status" role="status"></p>
-          </form>
-        </details>
-      </section>
-    </div>
-  </dialog>
+  <dialog id="development-inbox" class="handoff-dialog" aria-labelledby="development-inbox-title"></dialog>
   <dialog id="development-approval" class="handoff-dialog" aria-labelledby="development-approval-title">
     <header class="handoff-header">
       <h2 id="development-approval-title">개발 승인 요청</h2>
@@ -1086,20 +1046,7 @@
       </div>
     </footer>
   </dialog>
-  <dialog id="development-outbox" class="handoff-dialog" aria-labelledby="development-outbox-title">
-    <header class="handoff-header">
-      <h2 id="development-outbox-title">개발지시서 전송함</h2>
-      <button id="close-development-outbox" type="button" class="tool" autofocus>닫기</button>
-    </header>
-    <div class="handoff-body">
-      <p id="development-outbox-status" class="screen-notes" role="status"></p>
-      <ul id="development-outbox-list" class="development-outbox-list" aria-label="개발지시서 전송 상태"></ul>
-    </div>
-    <footer id="development-outbox-actions" class="handoff-actions" hidden>
-      <button type="button" class="secondary" data-batch-action="policy" aria-haspopup="dialog">정책 작성</button>
-      <button type="button" class="primary" data-batch-action="request" aria-haspopup="dialog">새 개발 요청</button>
-    </footer>
-  </dialog>
+  <dialog id="development-outbox" class="handoff-dialog" aria-labelledby="development-outbox-title"></dialog>
   <dialog id="development-request-dialog" class="handoff-dialog" aria-labelledby="development-request-title">
     <header class="handoff-header">
       <h2 id="development-request-title">개발 요청</h2>

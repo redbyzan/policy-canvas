@@ -12,3 +12,5 @@ export { mountConversationComposer } from './conversations/composer.tsx';
 export { mountAttachmentViews } from './attachments/index.tsx';
 export { mountConversationModelPicker } from './conversations/model-picker.tsx';
 export { mountProductTests, noProductTest, productTestLabels, productTestSummary } from './product-tests/index.tsx';
+export { mountDevelopmentInboxView } from './development/inbox.tsx';
+export { mountDevelopmentOutboxView } from './development/outbox.tsx';

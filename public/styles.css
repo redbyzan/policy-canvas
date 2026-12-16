@@ -1380,6 +1380,7 @@ button { min-height: var(--control-h); padding: 0 10px; border-radius: var(--con
 .batch-policy-list > li ul li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 7px; }
 .batch-policy-link { border: 0; padding-inline: 0; background: transparent; color: var(--accent); text-align: start; }
 .batch-policy-link:hover:not(:disabled) { text-decoration: underline; }
+.outbox-instruction { white-space: pre-wrap; }
 #development-outbox-status { white-space: pre-line; overflow-wrap: anywhere; }
 body[data-compact] .canvas-batch { bottom: 66px; }
 @media (max-width: 420px) {
