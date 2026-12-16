@@ -748,7 +748,7 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/work.html",
+            "path": "apps/web/src/pages/work.tsx",
             "anchor": "aria-label=\"프로젝트 작업 탐색\"",
             "lines": 24,
             "description": "프로젝트 작업의 주요 진입점"
@@ -769,7 +769,7 @@
             "test/cucumber/canvas-fixture.mjs",
             "public/index.html",
             "public/styles.css",
-            "public/work.js",
+            "apps/web/src/pages/work.tsx",
             "public/work.html",
             "public/work.css",
             "public/canvas-bridge.css",
@@ -806,7 +806,7 @@
             "test/cucumber/canvas-fixture.mjs",
             "public/index.html",
             "public/styles.css",
-            "public/work.js",
+            "apps/web/src/pages/work.tsx",
             "public/work.html",
             "public/work.css",
             "public/canvas-bridge.css",
@@ -828,8 +828,8 @@
             "description": "저장된 대화와 결과 및 대상"
           },
           {
-            "path": "public/work.js",
-            "anchor": "function renderContinue()",
+            "path": "apps/web/src/pages/work.tsx",
+            "anchor": "function Continue(",
             "lines": 19,
             "description": "대화 이어하기 목록"
           }
@@ -844,7 +844,7 @@
             "test/cucumber/canvas-fixture.mjs",
             "public/index.html",
             "public/styles.css",
-            "public/work.js",
+            "apps/web/src/pages/work.tsx",
             "public/work.html",
             "public/work.css",
             "public/canvas-bridge.css",
@@ -866,8 +866,8 @@
             "description": "복구 가능한 후속 화면과 읽기 전용 기록 구분"
           },
           {
-            "path": "public/work.js",
-            "anchor": "function renderHistory()",
+            "path": "apps/web/src/pages/work.tsx",
+            "anchor": "function History(",
             "lines": 18,
             "description": "삭제 화면의 읽기 전용 내용"
           }
@@ -881,7 +881,7 @@
             "test/cucumber/canvas-fixture.mjs",
             "public/index.html",
             "public/styles.css",
-            "public/work.js",
+            "apps/web/src/pages/work.tsx",
             "public/work.html",
             "public/work.css",
             "public/canvas-bridge.css",
@@ -903,8 +903,8 @@
             "description": "유효한 두 종류의 대기 목록"
           },
           {
-            "path": "public/work.js",
-            "anchor": "function renderReview()",
+            "path": "apps/web/src/pages/work.tsx",
+            "anchor": "function Review(",
             "lines": 20,
             "description": "대기 항목을 지정 버전과 요청 ID에 연결"
           }
@@ -918,7 +918,7 @@
             "test/cucumber/canvas-fixture.mjs",
             "public/index.html",
             "public/styles.css",
-            "public/work.js",
+            "apps/web/src/pages/work.tsx",
             "public/work.html",
             "public/work.css",
             "public/canvas-bridge.css",
@@ -934,14 +934,14 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/work.js",
-            "anchor": "async function refresh(retry)",
+            "path": "apps/web/src/pages/work.tsx",
+            "anchor": "refreshRef.current = async (retry:",
             "lines": 22,
             "description": "불러오기 실패와 성공 상태 처리"
           },
           {
-            "path": "public/work.js",
-            "anchor": "function renderFailure(host,",
+            "path": "apps/web/src/pages/work.tsx",
+            "anchor": "function Failed(",
             "lines": 7,
             "description": "다시 불러오기와 초점"
           }
@@ -955,7 +955,7 @@
             "test/cucumber/canvas-fixture.mjs",
             "public/index.html",
             "public/styles.css",
-            "public/work.js",
+            "apps/web/src/pages/work.tsx",
             "public/work.html",
             "public/work.css",
             "public/canvas-bridge.css",
@@ -996,7 +996,7 @@
             "test/cucumber/canvas-fixture.mjs",
             "public/index.html",
             "public/styles.css",
-            "public/work.js",
+            "apps/web/src/pages/work.tsx",
             "public/work.html",
             "public/work.css",
             "public/canvas-bridge.css",
@@ -1018,8 +1018,8 @@
             "description": "접수한 동일 ID의 상세 링크"
           },
           {
-            "path": "public/work.js",
-            "anchor": "function renderDetail()",
+            "path": "apps/web/src/pages/work.tsx",
+            "anchor": "function Detail(",
             "lines": 26,
             "description": "저장된 버전과 처리 상태"
           }
@@ -1037,7 +1037,7 @@
             "test/cucumber/canvas-fixture.mjs",
             "public/index.html",
             "public/styles.css",
-            "public/work.js",
+            "apps/web/src/pages/work.tsx",
             "public/work.html",
             "public/work.css",
             "public/canvas-bridge.css",
@@ -1059,8 +1059,8 @@
             "description": "대체 가능한 현재 요청 식별"
           },
           {
-            "path": "public/work.js",
-            "anchor": "if (detail.replacement) parts.push",
+            "path": "apps/web/src/pages/work.tsx",
+            "anchor": "detail.replacement &&",
             "lines": 7,
             "description": "기록된 이전 버전과 현재 요청 연결"
           }
@@ -1076,7 +1076,7 @@
             "test/cucumber/canvas-fixture.mjs",
             "public/index.html",
             "public/styles.css",
-            "public/work.js",
+            "apps/web/src/pages/work.tsx",
             "public/work.html",
             "public/work.css",
             "public/canvas-bridge.css",
@@ -1098,8 +1098,8 @@
             "description": "확인된 GitHub 전송의 독립 기록"
           },
           {
-            "path": "public/work.js",
-            "anchor": "function issueLink(issue)",
+            "path": "apps/web/src/pages/work.tsx",
+            "anchor": "function IssueLink(",
             "lines": 24,
             "description": "기록된 GitHub 이슈 표시"
           },
@@ -1121,7 +1121,7 @@
             "test/cucumber/canvas-fixture.mjs",
             "public/index.html",
             "public/styles.css",
-            "public/work.js",
+            "apps/web/src/pages/work.tsx",
             "public/work.html",
             "public/work.css",
             "public/canvas-bridge.css",
@@ -1158,7 +1158,7 @@
             "test/cucumber/canvas-fixture.mjs",
             "public/index.html",
             "public/styles.css",
-            "public/work.js",
+            "apps/web/src/pages/work.tsx",
             "public/work.html",
             "public/work.css",
             "public/canvas-bridge.css",
@@ -1197,7 +1197,7 @@
             "test/cucumber/canvas-fixture.mjs",
             "public/index.html",
             "public/styles.css",
-            "public/work.js",
+            "apps/web/src/pages/work.tsx",
             "public/work.html",
             "public/work.css",
             "public/canvas-bridge.css",
@@ -1247,7 +1247,7 @@
             "public/index.html",
             "public/styles.css",
             "public/canvas-bridge.css",
-            "public/work.js",
+            "apps/web/src/pages/work.tsx",
             "public/work.html",
             "public/work.css",
             "apps/api/src/project.ts",
@@ -1306,7 +1306,7 @@
             "public/index.html",
             "public/styles.css",
             "public/canvas-bridge.css",
-            "public/work.js",
+            "apps/web/src/pages/work.tsx",
             "public/work.html",
             "public/work.css",
             "apps/api/src/project.ts",
@@ -1367,7 +1367,7 @@
             "public/index.html",
             "public/styles.css",
             "public/canvas-bridge.css",
-            "public/work.js",
+            "apps/web/src/pages/work.tsx",
             "public/work.html",
             "public/work.css",
             "apps/api/src/project.ts",
@@ -1421,7 +1421,7 @@
             "public/index.html",
             "public/styles.css",
             "public/canvas-bridge.css",
-            "public/work.js",
+            "apps/web/src/pages/work.tsx",
             "public/work.html",
             "public/work.css",
             "apps/api/src/project.ts",
@@ -1477,7 +1477,7 @@
             "public/index.html",
             "public/styles.css",
             "public/canvas-bridge.css",
-            "public/work.js",
+            "apps/web/src/pages/work.tsx",
             "public/work.html",
             "public/work.css",
             "apps/api/src/project.ts",
@@ -1524,7 +1524,7 @@
             "public/index.html",
             "public/styles.css",
             "public/canvas-bridge.css",
-            "public/work.js",
+            "apps/web/src/pages/work.tsx",
             "public/work.html",
             "public/work.css",
             "apps/api/src/project.ts",
@@ -1570,7 +1570,7 @@
             "public/index.html",
             "public/styles.css",
             "public/canvas-bridge.css",
-            "public/work.js",
+            "apps/web/src/pages/work.tsx",
             "public/work.html",
             "public/work.css",
             "apps/api/src/project.ts",
@@ -1616,7 +1616,7 @@
             "public/index.html",
             "public/styles.css",
             "public/canvas-bridge.css",
-            "public/work.js",
+            "apps/web/src/pages/work.tsx",
             "public/work.html",
             "public/work.css",
             "apps/api/src/project.ts",
@@ -1662,7 +1662,7 @@
             "public/index.html",
             "public/styles.css",
             "public/canvas-bridge.css",
-            "public/work.js",
+            "apps/web/src/pages/work.tsx",
             "public/work.html",
             "public/work.css",
             "apps/api/src/project.ts",
@@ -1690,8 +1690,8 @@
             "description": "정책 승인 표시"
           },
           {
-            "path": "public/work.js",
-            "anchor": "function renderDetail()",
+            "path": "apps/web/src/pages/work.tsx",
+            "anchor": "function Detail(",
             "lines": 28,
             "description": "개발 요청 상세와 포함 내용 표시"
           }
@@ -1710,7 +1710,7 @@
             "public/index.html",
             "public/styles.css",
             "public/canvas-bridge.css",
-            "public/work.js",
+            "apps/web/src/pages/work.tsx",
             "public/work.html",
             "public/work.css",
             "apps/api/src/project.ts",

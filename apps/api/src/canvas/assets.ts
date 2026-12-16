@@ -63,7 +63,7 @@ const staticFiles = new Map<string, [file: string, type: string, directory?: str
   ['/tools.js', ['tools.js', 'text/javascript', pagesRoot]],
   ['/tools.css', ['tools.css', 'text/css']],
   ['/work', ['work.html', 'text/html']],
-  ['/work.js', ['work.js', 'text/javascript']],
+  ['/work.js', ['work.js', 'text/javascript', pagesRoot]],
   ['/work.css', ['work.css', 'text/css']],
   ['/canvas-react/canvas.js', ['canvas.js', 'text/javascript', canvasReactRoot]],
   ['/review-pilot', ['index.html', 'text/html', reviewRoot]],

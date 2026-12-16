@@ -14,8 +14,9 @@ export default defineConfig({
       input: {
         projects: resolve(import.meta.dirname, 'src/pages/projects.tsx'),
         tools: resolve(import.meta.dirname, 'src/pages/tools.tsx'),
+        work: resolve(import.meta.dirname, 'src/pages/work.tsx'),
       },
-      output: { entryFileNames: '[name].js', chunkFileNames: 'page-assets/[name]-[hash].js' },
+      output: { entryFileNames: '[name].js', chunkFileNames: 'page-assets/[hash].js' },
     },
   },
 });
