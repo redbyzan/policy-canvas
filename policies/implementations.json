@@ -1161,7 +1161,7 @@
             "public/work.css",
             "public/canvas-bridge.css",
             "apps/api/src/project.ts",
-            "public/canvas-arrange.js",
+            "apps/api/src/board/canvas-arrange.ts",
             "apps/api/src/canvas/relations.ts"
           ],
           "inputGroup": "canvas-browser"

@@ -7,7 +7,7 @@ import { chromium } from 'playwright';
 import { hash } from '../lib/policy.mjs';
 import { fixture, unusedPort, waitForServer } from './cucumber/canvas-fixture.mjs';
 
-new Function(readFileSync(new URL('../public/canvas-arrange.js', import.meta.url), 'utf8'))();
+new Function(readFileSync(new URL('../apps/api/dist/board/canvas-arrange.js', import.meta.url), 'utf8'))();
 const { planArrangement } = globalThis.policyCanvasArrange;
 const overlaps = (a, b) => Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > .25 &&
   Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > .25;
