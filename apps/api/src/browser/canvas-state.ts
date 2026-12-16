@@ -5,12 +5,19 @@ import type { DesignEditRule } from '../../../../lib/composer-edit.mjs';
 import type { ScreenDesign } from '../../../../lib/screen-authoring.mjs';
 import type { Proposal } from '../project.js';
 import type { Workspace } from '../workspace.js';
+import type { AttachmentEntry } from '@policy-canvas/contracts/canvas';
 
 export const defaultMessageGuide = '이 화면에서 정할 동작을 설명해 주세요.';
 
 /** Parsed JSON the server sends; the shape is owned by the individual controllers. */
 type Payload = Record<string, unknown>;
 type Pending = { id?: string; [key: string]: unknown };
+export type DialogueFeedback = { message?: string; stopped?: boolean; unrestoredText?: string };
+/** The in-flight dialogue request the composer owns; the transcript shows it as a pending message. */
+export type DialoguePending = Pending & {
+  key?: string; intent?: string; text?: string; createdAt?: string; attachments?: AttachmentEntry[];
+};
+type ScreenEditing = Payload & { editor: FrameEditor };
 export type CanvasPolicy = Omit<Policy, 'scenarios'> & { scenarios: { id: string; title: string }[] };
 export type CanvasFrame = Frame & { policies: CanvasPolicy[]; gap?: string; designRefs?: string[] };
 export type FrameEditor = DesignEditRule & { artifact: string; designRevision: string; design: ScreenDesign };
@@ -52,18 +59,18 @@ export interface NavigationState {
 export interface ConversationState {
   messageDrafts: Map<string, string>;
   messageGuide: string;
-  dialogueFeedback: Map<string, unknown>;
+  dialogueFeedback: Map<string, DialogueFeedback>;
   unreadResponses: Set<string>;
   dialogueArea: Payload | undefined;
   activeConversationId: string | undefined;
   ready: boolean;
-  dialoguePending: Pending | undefined;
+  dialoguePending: DialoguePending | undefined;
   policyStartFailures: Map<string, unknown>;
 }
 
 export interface EditState {
-  screenEditing: Payload | undefined;
-  pausedScreenEdits: Map<string, Payload>;
+  screenEditing: ScreenEditing | undefined;
+  pausedScreenEdits: Map<string, ScreenEditing>;
   selectedArea: Payload | undefined;
   areaPoint: { x: number; y: number } | undefined;
   areaComposerOpen: boolean;
@@ -72,8 +79,8 @@ export interface EditState {
 }
 
 export interface PolicyState {
-  referenceFrames: Map<string, Frame>;
-  revisionBases: Map<string, unknown>;
+  referenceFrames: Map<string, string[]>;
+  revisionBases: Map<string, CanvasPolicy | null | undefined>;
   policyRequest: Pending | undefined;
   policyId: string | undefined;
   candidateId: string | undefined;

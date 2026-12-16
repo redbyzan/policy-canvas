@@ -34,3 +34,5 @@ export declare function mountCanvasNavigation(slots: NavigationSlots, actions: N
   isChatOpen: () => boolean;
   focus: (button: 'screens' | 'chat' | 'review') => void;
 };
+
+export type ChatPosition = { key: string; end: true } | { key: string; message: Element; offset: number };

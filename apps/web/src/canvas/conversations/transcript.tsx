@@ -1,41 +1,10 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
-import { AttachmentChip, type AttachmentEntry } from '../attachments/chip.tsx';
-import { WebEvidenceView, type WebEvidenceData } from './web-evidence.tsx';
+import { AttachmentChip } from '../attachments/chip.tsx';
+import { WebEvidenceView } from './web-evidence.tsx';
 
-export type { WebEvidenceData } from './web-evidence.tsx';
+import type { TranscriptCopy, TranscriptMessage, TranscriptView as TranscriptProps } from '@policy-canvas/contracts/canvas';
 
-export type TranscriptSource = { text: string; web?: WebEvidenceData };
-
-export type TranscriptMessage = {
-  role: string;
-  /** Stable within a conversation: history index, or 'feedback' / 'pending'. */
-  key: string;
-  pending: boolean;
-  feedback?: string;
-  text?: string;
-  attachments?: readonly AttachmentEntry[];
-  sources?: readonly TranscriptSource[];
-  time?: { iso: string; text: string };
-  copyable: boolean;
-  /** Presence shows the button. */
-  onOpenPolicy?: () => void;
-  onDraft?: () => void;
-};
-
-export type TranscriptCopy = {
-  copy: (text: string, trigger: HTMLButtonElement) => Promise<void>;
-  setStatus: (text: string) => void;
-  fail: () => void;
-};
-
-export type TranscriptProps = {
-  /** Identity scope: changing it remounts every message. */
-  conversationKey: string;
-  messages: readonly TranscriptMessage[];
-  intro?: string;
-  copy: TranscriptCopy;
-  openAttachment: (entry: AttachmentEntry, trigger: HTMLButtonElement) => void;
-};
+export type { TranscriptCopy, TranscriptMessage, TranscriptSource, TranscriptView as TranscriptProps, WebEvidenceData } from '@policy-canvas/contracts/canvas';
 
 function CopyButton({ text, copy }: { text: string; copy: TranscriptCopy }) {
   const [copied, setCopied] = useState(false);

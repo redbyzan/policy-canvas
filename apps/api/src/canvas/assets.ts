@@ -30,7 +30,7 @@ const staticFiles = new Map<string, [file: string, type: string, directory?: str
   ['/canvas-batch-work.js', ['canvas-batch-work.js', 'text/javascript']],
   ['/canvas-composer.js', ['canvas-composer.js', 'text/javascript']],
   ['/canvas-context.js', ['canvas-context.js', 'text/javascript', browserRoot]],
-  ['/canvas-conversation-flow.js', ['canvas-conversation-flow.js', 'text/javascript']],
+  ['/canvas-conversation-flow.js', ['canvas-conversation-flow.js', 'text/javascript', browserRoot]],
   ['/canvas-creation.js', ['canvas-creation.js', 'text/javascript']],
   ['/canvas-development.js', ['canvas-development.js', 'text/javascript']],
   ['/canvas-file-actions.js', ['canvas-file-actions.js', 'text/javascript', browserRoot]],

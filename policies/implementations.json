@@ -6,7 +6,7 @@
       "public/canvas-bridge.css",
       "public/canvas-bridge.js",
       "public/canvas-composer.js",
-      "public/canvas-conversation-flow.js",
+      "apps/api/src/browser/canvas-conversation-flow.ts",
       "public/canvas-creation.js",
       "public/canvas-development-outbox.js",
       "public/canvas-development.js",
@@ -780,7 +780,7 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/canvas-conversation-flow.js",
+            "path": "apps/api/src/browser/canvas-conversation-flow.ts",
             "anchor": "function restoreConversation()",
             "lines": 7,
             "description": "직접 대화 링크의 작업 복원"

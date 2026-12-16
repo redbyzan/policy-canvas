@@ -18,9 +18,8 @@ import {
   workspaceState,
 } from './canvas-state.js';
 
-import type { NavigationTab, NavigationView } from '../../../../lib/canvas-navigation.mjs';
+import type { ChatPosition, NavigationTab, NavigationView } from '../../../../lib/canvas-navigation.mjs';
 
-type ChatPosition = { key: string; end: true } | { key: string; message: Element; offset: number };
 type ChatDrag = { id: number; x: number; startWidth: number; width?: number; position?: ChatPosition };
 type NavigationOptions = {
   areaCommands: { exitScreenEdit: (closeFrame: boolean, redraw?: boolean) => void; restoreScreenEdit: (id: string) => unknown };

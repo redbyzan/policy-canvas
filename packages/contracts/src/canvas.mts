@@ -1,3 +1,4 @@
+import type { ScreenshotPreview, WebEvidence as WebText } from '../../../lib/policy-context.mjs';
 import type { ImplementationEvidence } from '../../../lib/policy-implementation.mjs';
 
 // Strict Canvas board contracts. Only messages with a narrow typed contract live here;
@@ -119,3 +120,75 @@ export type ProductTestViews = {
 };
 
 export type ProductTestOverviewState = Partial<{ status: string; available: boolean }>;
+
+export type ConversationListItem = {
+  id: string;
+  title: string;
+  detail: string;
+  active: boolean;
+  disabled: boolean;
+  onSelect: () => void;
+};
+
+/** The click facts the controller needs to honour modifier keys and button. */
+export type ConversationOpenEvent = {
+  button: number; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; preventDefault: () => void;
+};
+
+export type ConversationLibraryRow = {
+  id: string;
+  href: string;
+  title: string;
+  /** Present only when `updatedAt` parses; `label` is the tooltip. */
+  time?: { iso: string; text: string; label: string };
+  current: boolean;
+  onOpen: (event: ConversationOpenEvent) => void;
+};
+
+export type WebEvidenceData = {
+  identity: string;
+  title: string;
+  web?: Pick<WebText, 'status' | 'excerpt' | 'truncation'> & { observedTime: string };
+  preview?: Pick<ScreenshotPreview, 'url' | 'viewport' | 'status' | 'reason'> & { capturedTime: string };
+  loadScreenshot: (signal: AbortSignal) => Promise<Blob>;
+};
+
+export type TranscriptSource = { text: string; web?: WebEvidenceData };
+
+export type TranscriptMessage = {
+  role: string;
+  /** Stable within a conversation: history index, or 'feedback' / 'pending'. */
+  key: string;
+  pending: boolean;
+  feedback?: string;
+  text?: string;
+  attachments?: readonly AttachmentEntry[];
+  sources?: readonly TranscriptSource[];
+  time?: { iso: string; text: string };
+  copyable: boolean;
+  onOpenPolicy?: () => void;
+  onDraft?: () => void;
+};
+
+export type TranscriptCopy = {
+  copy: (text: string, trigger: HTMLButtonElement) => Promise<void>;
+  setStatus: (text: string) => void;
+  fail: () => void;
+};
+
+export type TranscriptView = {
+  /** Identity scope: changing it remounts every message. */
+  conversationKey: string;
+  messages: readonly TranscriptMessage[];
+  intro?: string;
+  copy: TranscriptCopy;
+  openAttachment: (entry: AttachmentEntry, trigger: HTMLButtonElement) => void;
+};
+
+export type ConversationViewSlots = { list?: HTMLElement; library?: HTMLElement; transcript?: HTMLElement };
+
+export type ConversationViews = {
+  renderList: (items: readonly ConversationListItem[]) => void;
+  renderLibrary: (rows: readonly ConversationLibraryRow[]) => void;
+  renderTranscript: (view: TranscriptView) => void;
+};

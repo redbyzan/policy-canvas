@@ -1,22 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ScreenshotPreview, WebEvidence as WebText } from '../../../../../lib/policy-context.d.mts';
+import type { WebEvidenceData } from '@policy-canvas/contracts/canvas';
 
 /** A fetch failure carrying the HTTP status, so 404 can be told apart from other failures. */
 type ScreenshotFailure = { status?: number };
 
-/**
- * Plain data for one cited web source. Server fields are untrusted and only ever rendered as text.
- * `identity` changes when the cited source or its conversation changes, which resets the view.
- * Time strings are preformatted by the owner (empty when the instant is invalid).
- */
-export type WebEvidenceData = {
-  identity: string;
-  title: string;
-  web?: Pick<WebText, 'status' | 'excerpt' | 'truncation'> & { observedTime: string };
-  preview?: Pick<ScreenshotPreview, 'url' | 'viewport' | 'status' | 'reason'> & { capturedTime: string };
-  /** Resolves the saved JPEG; must reject with `{ status }` on HTTP errors. Bound to the captured conversation. */
-  loadScreenshot: (signal: AbortSignal) => Promise<Blob>;
-};
+export type { WebEvidenceData } from '@policy-canvas/contracts/canvas';
 
 const screenshotReasons: Record<string, string> = {
   capacity: '저장 공간 한도(프로젝트당 64개)에 도달해 이 화면은 저장하지 못했습니다.',

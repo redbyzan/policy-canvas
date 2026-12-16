@@ -1,6 +1,8 @@
-import type { AttachmentViewHost, AttachmentViews, ProductTestOverviewState, ProductTestReport, ProductTestViewHost, ProductTestViews } from '@policy-canvas/contracts/canvas';
+import type { ConversationViews, ConversationViewSlots, AttachmentViewHost, AttachmentViews, ProductTestOverviewState, ProductTestReport, ProductTestViewHost, ProductTestViews } from '@policy-canvas/contracts/canvas';
 
 export function mountAttachmentViews(options: AttachmentViewHost): AttachmentViews;
+
+export function mountConversationViews(slots: ConversationViewSlots): ConversationViews;
 
 export const areaMessageLimit: number;
 
