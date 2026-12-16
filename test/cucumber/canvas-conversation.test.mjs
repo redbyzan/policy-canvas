@@ -1,15 +1,29 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { readFile } from 'node:fs/promises';
-import { delimiter, join } from 'node:path';
+import { readFile, realpath } from 'node:fs/promises';
+import { delimiter, dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { api, fixture, unusedPort, waitForServer } from './canvas-fixture.mjs';
 
 const currentCli = fileURLToPath(new URL('../../scripts/policy-canvas.mjs', import.meta.url));
-const baselineCli = process.env.POLICY_CANVAS_BASELINE_SCRIPT || currentCli;
+// Run after the frontend build with POLICY_CANVAS_BASELINE_SCRIPT pointing to the previous npm installation's CLI.
+async function baseline(t) {
+  const path = process.env.POLICY_CANVAS_BASELINE_SCRIPT;
+  assert.ok(path && isAbsolute(path), 'POLICY_CANVAS_BASELINE_SCRIPT에 이전 설치본 CLI의 절대 경로를 지정하세요.');
+  const cli = await realpath(path);
+  assert.notEqual(cli, await realpath(currentCli), '이전 설치본과 현재 CLI는 서로 다른 경로여야 합니다.');
+  for (const [label, script] of [['이전', cli], ['현재', currentCli]]) {
+    const packageRoot = join(dirname(script), '..');
+    const { version } = JSON.parse(await readFile(join(packageRoot, 'package.json'), 'utf8'));
+    const bundle = await readFile(join(packageRoot, 'apps/web/dist/canvas/canvas.js'));
+    t.diagnostic(label + ' CLI ' + script + ' (' + version + ', canvas sha256 ' + createHash('sha256').update(bundle).digest('hex') + ')');
+  }
+  return cli;
+}
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/NfkAAAAASUVORK5CYII=';
 const txt = text => ({ name: 'note.txt', data: Buffer.from(text).toString('base64') });
 
@@ -80,7 +94,7 @@ async function browse(server, { alpha, beta }) {
     const rows = page.locator('#conversation-library-items a');
     await rows.first().waitFor();
     await page.locator('#conversation-library-filter').fill('베타');
-    assert.equal(await rows.count(), 1);
+    await page.waitForFunction(() => document.querySelectorAll('#conversation-library-items a').length === 1);
     assert.equal(await rows.first().getAttribute('data-conversation-id'), beta);
     await rows.first().click();
     await checkPreview(page, 'beta-only 내용');
@@ -100,7 +114,7 @@ async function browse(server, { alpha, beta }) {
     await page.locator('#attachment-list').getByRole('button', { name: 'draft.txt 미리보기' }).waitFor();
     await page.getByRole('button', { name: 'draft.txt 제거' }).click();
     await page.locator('#attachment-list').waitFor({ state: 'hidden' });
-    assert.equal(await page.locator('#attach').evaluate(element => element === document.activeElement), true);
+    await page.waitForFunction(() => document.activeElement?.id === 'attach');
   } finally {
     await browser.close();
   }
@@ -108,6 +122,7 @@ async function browse(server, { alpha, beta }) {
 
 for (const storage of ['JSON', 'SQLite']) {
   test(storage + '에 저장한 대화와 첨부를 다시 열어도 기록과 파일 내용이 유지된다', { timeout: 50_000 }, async t => {
+    const baselineCli = await baseline(t);
     const project = await fixture('대화 회귀');
     t.after(() => project.close());
     if (storage === 'SQLite') {
