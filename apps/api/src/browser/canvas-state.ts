@@ -1,5 +1,6 @@
+import type { PolicyInspection } from '../../../../lib/canvas-policy-review.mjs';
 import type { PmMode, PmStep, PmVersion } from '../../../../lib/canvas-preview.mjs';
-import type { Frame, Policy, Project } from '../../../../lib/policy.mjs';
+import type { Frame, Policy, PolicySource, Project } from '../../../../lib/policy.mjs';
 import type { ReviewPrototype } from '../../../../lib/review-prototype.mjs';
 import type { DesignEditRule, ScreenEditValue } from '../../../../lib/composer-edit.mjs';
 import type { AreaViewControl, ScreenSelection } from '../../../../lib/screen-selection.mjs';
@@ -93,13 +94,13 @@ export interface EditState {
 
 export interface PolicyState {
   referenceFrames: Map<string, string[]>;
-  revisionBases: Map<string, CanvasPolicy | null | undefined>;
+  revisionBases: Map<string, PolicySource | CanvasPolicy | null | undefined>;
   policyRequest: Pending | undefined;
   policyId: string | undefined;
   candidateId: string | undefined;
   reviewMode: 'changes' | 'source' | 'preview';
   reviewFrame: string | undefined;
-  inspection: Payload | undefined;
+  inspection: PolicyInspection | undefined;
   inspectionFailure: { frameId: string | undefined; revision: number; digest: string; message: string } | undefined;
   editingFrame: string | undefined;
   newPolicyFrame: string | undefined;

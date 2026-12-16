@@ -1,14 +1,12 @@
 import { createRoot } from 'react-dom/client';
 import { createCanvasBatch } from './batch.ts';
-import { createBatchView, type BatchFrame, type FrameCatalog } from './batch-view.ts';
-import { BatchToggle, BatchToolbar, type BatchActions, type BatchElements } from './toolbar.tsx';
-
-type Post = Parameters<typeof createCanvasBatch>[0];
+import { createBatchView } from './batch-view.ts';
+import { BatchToggle, BatchToolbar } from './toolbar.tsx';
+import type { BatchElements, BatchFrame, BatchSelectionMount, BatchSelectionOptions } from '../../../../lib/canvas-batch.mjs';
+export type { BatchSelectionMount } from '../../../../lib/canvas-batch.mjs';
 
 /** Mounts the toggle and action strip into their slots; both roots share one external store. */
-export function mountBatchSelection({ toggleSlot, toolbarSlot, post, catalog, actions }: {
-  toggleSlot: HTMLElement; toolbarSlot: HTMLElement; post: Post; catalog: FrameCatalog; actions: BatchActions;
-}) {
+export function mountBatchSelection({ toggleSlot, toolbarSlot, post, catalog, actions }: BatchSelectionOptions): BatchSelectionMount {
   const batch = createCanvasBatch(post);
   const view = createBatchView(batch, catalog);
   const elements: BatchElements = {};
@@ -27,4 +25,3 @@ export function mountBatchSelection({ toggleSlot, toolbarSlot, post, catalog, ac
     elements,
   };
 }
-export type BatchSelectionMount = ReturnType<typeof mountBatchSelection>;

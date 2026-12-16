@@ -1,7 +1,8 @@
 import { createRoot } from 'react-dom/client';
 import { useSyncExternalStore } from 'react';
 
-export type PolicyApprovalState = { hidden: boolean; disabled: boolean };
+import type { PolicyApprovalState } from '../../../../../lib/canvas-policy-review.mjs';
+export type { PolicyApprovalState } from '../../../../../lib/canvas-policy-review.mjs';
 
 /**
  * Inline "이 버전 승인" action. State comes from the composer; the click only calls `onApprove`,

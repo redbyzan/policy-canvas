@@ -15,3 +15,7 @@ export const noProductTest: string;
 export { mountCanvasNavigation } from '../../../../../lib/canvas-navigation.mjs';
 
 export { mountConversationComposer, mountConversationModelPicker } from '../../../../../lib/canvas-composer.mjs';
+
+export { mountPolicyApproval, mountPolicyReader } from '../../../../../lib/canvas-policy-review.mjs';
+
+export { isWorkbenchApproved, mountBatchSelection, mountBatchWorkView, workbenchPolicyStatus } from '../../../../../lib/canvas-batch.mjs';

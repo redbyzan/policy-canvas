@@ -1,7 +1,7 @@
 import type { BoardBatchSelection, CanvasBatch } from './batch.ts';
 
-export type BatchFrame = { id: string; title: string };
-export type FrameCatalog = { readonly size: number; get(id: string): BatchFrame | undefined };
+import type { BatchFrame, BatchFrameCatalog as FrameCatalog } from '../../../../lib/canvas-batch.mjs';
+export type { BatchFrame, BatchFrameCatalog as FrameCatalog } from '../../../../lib/canvas-batch.mjs';
 
 export type BatchView = {
   /** Stable while selection, mode, catalog size and resolved frames are unchanged. */

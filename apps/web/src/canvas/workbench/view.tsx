@@ -2,59 +2,15 @@ import type { FormEvent } from 'react';
 import { useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import type { PolicyDocument } from '../../../../../lib/policy-document.mjs';
 import { GherkinBody } from '../policy-review/document.tsx';
 import { createStore } from '../view-store.ts';
-import type { PolicyStory } from '../../../../../lib/policy-story.mjs';
 import { PolicyStoryFacts } from '../policy-review/render.tsx';
 
-export type WorkbenchStage = 'story' | 'policy' | 'request';
-export type WorkbenchPolicy = {
-  title: string; source: string; digest: string; story?: PolicyStory | null; approvedAt?: string | null;
-  tasks: { frameId: string; contribution?: string; instruction: string }[];
-};
-export type WorkbenchDiscussion = {
-  history: { role: string; text: string }[];
-  proposal?: { story: PolicyStory; journey: string[]; digest: string } | null;
-};
-export type WorkbenchPreview = {
-  brief: { title: string; repository?: string; digest: string; batch?: { tasks: { frameId: string; instruction: string }[] } };
-};
-export type WorkbenchScenarios = { text: string } | { document: PolicyDocument; source: string };
-
-export type WorkbenchView = {
-  project: string;
-  screens: string[];
-  scopeOpen: boolean;
-  journeyOpen: boolean;
-  sourceOpen: boolean;
-  stage: WorkbenchStage;
-  busy: boolean;
-  requirement: string;
-  policy?: WorkbenchPolicy | null;
-  stale: boolean;
-  discussion?: WorkbenchDiscussion | null;
-  preview?: WorkbenchPreview;
-  receiptHref?: string;
-  titles: Record<string, string>;
-  status: string;
-  statusError: boolean;
-  guidance: string;
-  scenarios?: WorkbenchScenarios;
-};
-
-export type WorkbenchActions = {
-  close(): void;
-  stage(stage: WorkbenchStage): void;
-  submit(): void;
-  refine(): void;
-  draft(): void;
-  policy(): void;
-  approve(): void;
-  request(): void;
-  send(): void;
-  copy(button: HTMLButtonElement): void;
-};
+import type { WorkbenchActions, WorkbenchApprovalInput, WorkbenchMount, WorkbenchView } from '../../../../../lib/canvas-batch.mjs';
+export type {
+  WorkbenchActions, WorkbenchDiscussion, WorkbenchMount, WorkbenchPolicy, WorkbenchScenarios, WorkbenchStage, WorkbenchView,
+} from '../../../../../lib/canvas-batch.mjs';
+export type WorkbenchPreview = NonNullable<WorkbenchView['preview']>;
 
 const initial: WorkbenchView = {
   project: '', screens: [], scopeOpen: true, journeyOpen: true, sourceOpen: false, stage: 'story', busy: false,
@@ -63,14 +19,14 @@ const initial: WorkbenchView = {
 
 const stages = [['story', '스토리 협의', '1'], ['policy', '정책 검토', '2'], ['request', '개발 요청', '3']] as const;
 
-export const isWorkbenchApproved = (view: Pick<WorkbenchView, 'policy' | 'stale'>) => Boolean(view.policy?.approvedAt && !view.stale);
-export function workbenchPolicyStatus(view: Pick<WorkbenchView, 'policy' | 'stale'>) {
+export const isWorkbenchApproved = (view: WorkbenchApprovalInput) => Boolean(view.policy?.approvedAt && !view.stale);
+export function workbenchPolicyStatus(view: WorkbenchApprovalInput) {
   if (view.stale) return '화면 변경 · 재검토 필요';
   if (isWorkbenchApproved(view)) return '정책 승인됨';
   return view.policy ? '정책 승인 대기' : '';
 }
 
-export function mountBatchWorkView(dialog: HTMLDialogElement, actions: WorkbenchActions) {
+export function mountBatchWorkView(dialog: HTMLDialogElement, actions: WorkbenchActions): WorkbenchMount {
   const store = createStore<WorkbenchView>(initial);
 
   function Workbench() {
@@ -247,4 +203,3 @@ export function mountBatchWorkView(dialog: HTMLDialogElement, actions: Workbench
     },
   };
 }
-export type WorkbenchMount = ReturnType<typeof mountBatchWorkView>;

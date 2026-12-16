@@ -1,18 +1,55 @@
 import { mountBatchSelection } from './canvas-react/canvas.js';
+import type { BatchElementName, BatchFrame, BatchKind, BatchSelectionMount } from '../../../../lib/canvas-batch.mjs';
 import { board, boardAction, ui, work } from './canvas-context.js';
 import { activity, navigationState } from './canvas-state.js';
 import { createBatchWork } from './canvas-batch-work.js';
 
-export function createBatchSelection({ deliveryCommands, navigationCommands, outboxCommands, policyCommands, reviewCommands }) {
-  const dialog = ui['batch-policy-dialog'];
+type LinkedPolicy = { id: string; title: string; markdown?: string };
+type BatchSelectionOptions = {
+  deliveryCommands: {
+    openDevelopmentRequest(frameId: string, trigger: HTMLElement | null | undefined, options: { openPolicy(): void }): unknown;
+  };
+  navigationCommands: {
+    select(frameId: string): void;
+    openTab(tab: 'policy'): void;
+  };
+  outboxCommands: {
+    open(options: {
+      frames: readonly BatchFrame[]; trigger: HTMLButtonElement; openBatchAction: (kind: BatchKind) => void;
+    }): void;
+  };
+  policyCommands: {
+    startPolicyAuthoring(options: { frameId: string; revise: boolean }): void;
+    currentDraft(frameId: string): unknown;
+    approved(frameId: string): unknown;
+    declined(frameId: string): unknown;
+    openEditor(): void;
+    framePolicies(frameId: string): readonly LinkedPolicy[];
+    activePolicy(frameId: string): LinkedPolicy | null | undefined;
+  };
+  reviewCommands: {
+    openDraftDocument(frameId: string): unknown;
+    openPolicyDocument(title: string, markdown: string | undefined, trigger: HTMLElement): unknown;
+  };
+};
+type FrameAction = (frame: BatchFrame) => void;
+
+export function createBatchSelection(
+  { deliveryCommands, navigationCommands, outboxCommands, policyCommands, reviewCommands }: BatchSelectionOptions,
+) {
+  const dialog = ui['batch-policy-dialog'] as HTMLDialogElement;
   const list = ui['batch-policy-list'];
   const batchWork = createBatchWork();
-  let react;
-  let dialogTrigger;
+  let react: BatchSelectionMount | undefined;
+  let dialogTrigger: HTMLElement | null | undefined;
+  const mounted = () => {
+    if (!react) throw new TypeError('Batch selection is not mounted.');
+    return react;
+  };
   const currentFrames = () => react?.frames() ?? [];
-  const trigger = name => react.elements[name];
+  const trigger = (name: BatchElementName) => mounted().elements[name];
 
-  function button(text, className) {
+  function button(text: string, className: string) {
     const control = document.createElement('button');
     control.type = 'button';
     control.textContent = text;
@@ -20,20 +57,21 @@ export function createBatchSelection({ deliveryCommands, navigationCommands, out
     return control;
   }
 
-  function openTarget(frame) {
-    if (react.mode()) react.stopSelectionMode();
+  function openTarget(frame: BatchFrame) {
+    const selection = mounted();
+    if (selection.mode()) selection.stopSelectionMode();
     navigationCommands.select(frame.id);
     boardAction('workspace:show-screen', { id: frame.id, keepBatch: true });
     navigationCommands.openTab('policy');
-    ui['tab-policy'].focus({ preventScroll: true });
+    ui['tab-policy']?.focus({ preventScroll: true });
   }
 
-  function authorPolicy(frame) {
+  function authorPolicy(frame: BatchFrame) {
     openTarget(frame);
     policyCommands.startPolicyAuthoring({ frameId: frame.id, revise: Boolean(work(frame.id).draft) });
   }
 
-  function requestDevelopment(frame) {
+  function requestDevelopment(frame: BatchFrame) {
     void deliveryCommands.openDevelopmentRequest(frame.id, trigger('createRequest'), {
       openPolicy() {
         if (!work(frame.id).draft) {
@@ -46,7 +84,7 @@ export function createBatchSelection({ deliveryCommands, navigationCommands, out
     });
   }
 
-  function rowAction(frame, label, action, className = 'secondary') {
+  function rowAction(frame: BatchFrame, label: string, action: FrameAction, className = 'secondary') {
     const control = button(label, className);
     control.setAttribute('aria-label', frame.title + ' · ' + label);
     control.addEventListener('click', () => {
@@ -57,12 +95,12 @@ export function createBatchSelection({ deliveryCommands, navigationCommands, out
     return control;
   }
 
-  function policyAction(frame, className) {
+  function policyAction(frame: BatchFrame, className?: string) {
     const label = work(frame.id).draft ? 'AI로 정책 수정' : 'AI와 정책 작성';
     return rowAction(frame, label, authorPolicy, className);
   }
 
-  function screenRow(frame, ...actions) {
+  function screenRow(frame: BatchFrame, ...actions: HTMLElement[]) {
     const row = document.createElement('li');
     const header = document.createElement('div');
     const title = document.createElement('h3');
@@ -75,19 +113,21 @@ export function createBatchSelection({ deliveryCommands, navigationCommands, out
     return row;
   }
 
-  function showDialog(title, opener, rows, frames) {
+  function showDialog(title: string, opener: HTMLElement | null | undefined, rows: HTMLElement[], frames: readonly BatchFrame[]) {
     dialogTrigger = opener;
-    ui['batch-policy-common-actions'].hidden = opener !== trigger('reviewPolicies') || frames.length < 2;
-    ui['batch-policy-title'].textContent = title;
-    list.replaceChildren(...rows);
+    const common = ui['batch-policy-common-actions'];
+    if (common) common.hidden = opener !== trigger('reviewPolicies') || frames.length < 2;
+    const heading = ui['batch-policy-title'];
+    if (heading) heading.textContent = title;
+    list?.replaceChildren(...rows);
     dialog.showModal();
   }
 
-  function pendingDraft(frameId) {
+  function pendingDraft(frameId: string) {
     return policyCommands.currentDraft(frameId) && !policyCommands.approved(frameId) && !policyCommands.declined(frameId);
   }
 
-  function showActions(kind) {
+  function showActions(kind: BatchKind) {
     const frames = currentFrames();
     if (!frames.length) return;
     const development = kind === 'request';
@@ -171,9 +211,9 @@ export function createBatchSelection({ deliveryCommands, navigationCommands, out
   }
 
   function mount() {
-    react = mountBatchSelection({
-      toggleSlot: ui['batch-select-slot'],
-      toolbarSlot: ui['canvas-batch-slot'],
+    const selection = react = mountBatchSelection({
+      toggleSlot: ui['batch-select-slot']!,
+      toolbarSlot: ui['canvas-batch-slot']!,
       post: boardAction,
       catalog: navigationState.frames,
       actions: {
@@ -184,8 +224,8 @@ export function createBatchSelection({ deliveryCommands, navigationCommands, out
         focusBoard: () => board.focus({ preventScroll: true }),
       },
     });
-    ui['batch-policy-close'].addEventListener('click', () => dialog.close());
-    ui['batch-policy-common'].addEventListener('click', () => {
+    ui['batch-policy-close']?.addEventListener('click', () => dialog.close());
+    ui['batch-policy-common']?.addEventListener('click', () => {
       dialog.close();
       showActions('policy');
     });
@@ -196,13 +236,13 @@ export function createBatchSelection({ deliveryCommands, navigationCommands, out
     });
     document.addEventListener('keydown', event => {
       if (event.key !== 'Escape' || event.isComposing || document.querySelector('dialog[open]')) return;
-      if (react.active()) react.clear();
+      if (selection.active()) selection.clear();
     });
   }
 
   return {
     mount,
-    get boardMessages() { return react.boardMessages; },
+    get boardMessages() { return mounted().boardMessages; },
     refresh: () => react?.refresh(),
   };
 }

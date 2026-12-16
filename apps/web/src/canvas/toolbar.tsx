@@ -1,16 +1,9 @@
 import { useSyncExternalStore } from 'react';
 import type { CanvasBatch } from './batch.ts';
-import type { BatchFrame, BatchViewStore } from './batch-view.ts';
+import type { BatchViewStore } from './batch-view.ts';
 
-export type BatchActions = {
-  /** Legacy imperative dialogs; always receive the live DOM trigger and current frames. */
-  reviewRequests(frames: readonly BatchFrame[], trigger: HTMLButtonElement): void;
-  createRequest(): void;
-  writePolicy(): void;
-  reviewPolicies(): void;
-  focusBoard(): void;
-};
-export type BatchElements = Partial<Record<'toggle' | 'createRequest' | 'writePolicy' | 'reviewPolicies', HTMLButtonElement | null>>;
+import type { BatchActions, BatchElements } from '../../../../lib/canvas-batch.mjs';
+export type { BatchActions, BatchElements } from '../../../../lib/canvas-batch.mjs';
 type Props = { view: BatchViewStore; send: CanvasBatch['send']; actions: BatchActions; elements: BatchElements };
 
 const useView = (view: BatchViewStore) => useSyncExternalStore(view.subscribe, view.getSnapshot);

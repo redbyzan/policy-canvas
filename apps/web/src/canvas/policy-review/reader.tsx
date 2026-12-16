@@ -3,26 +3,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { PolicyContent, type ParsedPolicy } from './document.tsx';
 
-export type ReviewApproval = { frameId: string; digest: string; source: string; inspection: string };
-
-export type PolicyReaderHost = {
-  /** Static <dialog id="gherkin-document"> with its children already cleared. */
-  dialog: HTMLDialogElement;
-  /** Focus fallback after the dialog closes (the policy tab). */
-  policyTab: HTMLElement;
-  /** Focus target after a successful approval (the approved-policy title). */
-  approvedTitle: HTMLElement;
-  /** Collapsed inline viewers: parsed lazily when their <details> opens. */
-  collapsibleSources: HTMLElement[];
-  parsePolicy: (source: string) => Promise<{ document: ParsedPolicy }>;
-  copyText: (value: string, trigger: HTMLElement) => Promise<void>;
-  perform: (text: string, action: () => Promise<void>) => Promise<void>;
-  isBusy: () => boolean;
-  frameTitle: (frameId: string) => string;
-  inspectionFor: (frameId: string) => ReviewApproval | undefined;
-  canApprove: (frameId: string) => boolean;
-  approve: (approval: ReviewApproval) => Promise<void>;
-};
+import type { PolicyReaderHost, ReviewApproval } from '../../../../../lib/canvas-policy-review.mjs';
+export type { PolicyReaderHost, ReviewApproval } from '../../../../../lib/canvas-policy-review.mjs';
 
 type Phase = 'loading' | 'ready';
 type State = {
