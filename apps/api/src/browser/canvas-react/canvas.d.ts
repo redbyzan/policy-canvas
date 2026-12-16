@@ -23,3 +23,7 @@ export { isWorkbenchApproved, mountBatchSelection, mountBatchWorkView, workbench
 export { mountPolicyDraftEditor, mountWorkflowPolicyEditor } from '../../../../../lib/canvas-policy-authoring.mjs';
 
 export { mountWorkflowDialog, mountWorkflowHistory, mountWorkflowMachine } from '../../../../../lib/canvas-workflow.mjs';
+
+export {
+  mountPolicyFields, mountScreenRegistration, renderChangeScope as renderReactChangeScope,
+} from '../../../../../lib/canvas-screen-creation.mjs';

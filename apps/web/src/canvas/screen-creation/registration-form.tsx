@@ -3,30 +3,21 @@ import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { createStore } from '../view-store.ts';
 
+import type {
+  ScreenRegistration, ScreenRegistrationMount, ScreenRegistrationView,
+} from '../../../../../lib/canvas-screen-creation.mjs';
+
 const maxSections = 6;
-type Section = { title: string; content: string };
-type Registration = { title: string; summary: string; sections: Section[]; policyDraftId?: string };
-type View = {
-  enabled: boolean;
-  design: string;
-  policies: readonly { id: string; title: string }[];
-  selectedPolicy: string;
-  aiAvailable: boolean;
-  aiDisabled: boolean;
-  busy: boolean;
-  error: string;
-  formVersion: number;
-};
 
 export function mountScreenRegistration(dialog: HTMLDialogElement, actions: {
   close: () => void;
   createWithAi: () => void;
-  save: (registration: Registration) => void;
-}, settingsHref: string) {
-  const store = createStore<View>({ enabled: false, design: '', policies: [], selectedPolicy: '',
+  save: (registration: ScreenRegistration) => void;
+}, settingsHref: string): ScreenRegistrationMount {
+  const store = createStore<ScreenRegistrationView>({ enabled: false, design: '', policies: [], selectedPolicy: '',
     aiAvailable: false, aiDisabled: true, busy: false, error: '', formVersion: 0 });
 
-  function Form({ state }: { state: View }) {
+  function Form({ state }: { state: ScreenRegistrationView }) {
     const [keys, setKeys] = useState([0]);
     const next = useRef(1);
     const sectionRefs = useRef(new Map<number, HTMLInputElement>());
@@ -111,6 +102,6 @@ export function mountScreenRegistration(dialog: HTMLDialogElement, actions: {
   flushSync(() => createRoot(dialog).render(<RegistrationDialog />));
   return {
     set: store.set,
-    reset: (patch: Partial<View>) => store.set({ ...patch, formVersion: store.get().formVersion + 1, error: '', busy: false }),
+    reset: (patch: Partial<ScreenRegistrationView>) => store.set({ ...patch, formVersion: store.get().formVersion + 1, error: '', busy: false }),
   };
 }

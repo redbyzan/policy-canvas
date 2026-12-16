@@ -1,23 +1,9 @@
 import { createRoot, type Root } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 
-export type ChangeFinding = {
-  kind: string;
-  title: string;
-  state?: string;
-  scenario?: string;
-  reason?: string;
-  sourcePath?: string;
-  screenId?: string;
-};
-export type ChangeScopeData = {
-  inspected: number;
-  scope: readonly string[];
-  findings: readonly ChangeFinding[];
-  references?: readonly { path: string }[];
-};
-/** Returns the policy-tab URL for a screen that exists on the canvas, otherwise undefined (no link rendered). */
-export type PolicyHref = (screenId: string) => string | undefined;
+import type { ChangeScopeData, PolicyHref } from '../../../../../lib/canvas-screen-creation.mjs';
+
+export type { ChangeFinding, ChangeScopeData, PolicyHref } from '../../../../../lib/canvas-screen-creation.mjs';
 
 export function ChangeScope({ change, policyHref }: { change: ChangeScopeData; policyHref: PolicyHref }) {
   const conflicts = change.findings.filter(item => item.kind === 'conflict').length;

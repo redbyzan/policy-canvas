@@ -9,7 +9,7 @@
       "apps/api/src/browser/composer-dialogue.ts",
       "apps/api/src/browser/composer-model.ts",
       "apps/api/src/browser/canvas-conversation-flow.ts",
-      "public/canvas-creation.js",
+      "apps/api/src/browser/canvas-creation.ts",
       "public/canvas-development-outbox.js",
       "public/canvas-development.js",
       "apps/api/src/browser/canvas-implementation-panel.ts",
@@ -552,8 +552,8 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/canvas-creation.js",
-            "anchor": "function startProjectPolicy(event)",
+            "path": "apps/api/src/browser/canvas-creation.ts",
+            "anchor": "function startProjectPolicy(event:",
             "lines": 17,
             "description": "프로젝트 정책 작성 진입"
           },
