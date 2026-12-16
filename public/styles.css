@@ -365,7 +365,7 @@ summary { cursor: pointer; font-size: 12px; padding: 5px; }
 .composer-box { min-width: 0; border: 1px solid var(--pc-frame-line); border-radius: 13px; background: var(--surface); }
 .composer-box:has(textarea:focus) { border-color: var(--accent); }
 .composer-context { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding: 6px 7px 0; }
-.composer-context:not(:has(> :not([hidden]))) { display: none; }
+.composer-context:not(:has(> :not([hidden], .react-slot), > .react-slot > :not([hidden]))) { display: none; }
 .composer-context #open-ai-draft { margin-inline-start: auto; color: var(--accent); }
 .composer-input { display: grid; grid-template-columns: minmax(0,1fr); }
 .composer-input > :is(textarea, .composer-suggestion) { grid-area: 1 / 1; padding: 9px 10px 4px; line-height: 1.6; }

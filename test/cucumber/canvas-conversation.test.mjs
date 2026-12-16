@@ -103,6 +103,8 @@ async function browse(server, { alpha, beta }) {
     await checkPreview(page, 'alpha-only 내용');
     await page.reload();
     await checkPreview(page, 'alpha-only 내용');
+    await page.locator('#message').waitFor();
+    assert.equal(await page.locator('.composer-context').isVisible(), false);
     await page.getByRole('button', { name: 'dot.png 미리보기' }).press('Enter');
     const image = page.locator('#attachment-preview-image');
     await image.waitFor();
