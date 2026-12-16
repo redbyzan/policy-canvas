@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildPrompt, normalizeFollowUp } from '../lib/policy.mjs';
-import { isSuggestionKey, isVirtualSpace, suggestedComposerText, supportsSpaceAcceptance } from '../public/composer-suggestion.js';
+import { isSuggestionKey, isVirtualSpace, suggestedComposerText, supportsSpaceAcceptance } from '../apps/api/dist/browser/composer-suggestion.js';
 
 test('제안을 받는 키와 한글 조합 입력을 구분한다', () => {
   for (const key of ['Tab', 'ArrowRight']) {
