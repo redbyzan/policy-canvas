@@ -2,24 +2,75 @@ import {
   mountDevelopmentApprovalView, mountDevelopmentRequestView, mountGitHubHandoffView, mountHandoffReviewView,
 } from './canvas-react/canvas.js';
 import { copyText, dialogueTarget, formatReviewTime, notice, policyTarget, projectUrl, request, ui, work } from './canvas-context.js';
-import { activity, navigationState, workspaceState } from './canvas-state.js';
+import { activity, navigationState, workspaceState, type CanvasFrame } from './canvas-state.js';
 import { mountDevelopmentInbox } from './development-inbox.js';
 import { developmentBriefText, developmentRequestMessage } from './development-request-message.mjs';
 
-export function createDelivery({ policyCommands, reviewCommands, shellCommands, workflowCommands }) {
-  let developmentRequestSession;
-  let handoffSession;
-  let handoffReviewSession;
-  let approvalSession;
-  const developmentStatuses = {
+import type { DevelopmentChannel, DevelopmentDecision, PolicyLinkEvent } from '../../../../lib/canvas-development.mjs';
+import type { DevelopmentBrief, Workspace } from '../workspace.js';
+import type { createPolicy } from './canvas-policy-panel.js';
+import type { createReview } from './canvas-policy-review.js';
+import type { createShell } from './canvas-workspace-view.js';
+import type { createWorkflow } from './canvas-policy-workflow.js';
+
+/** A request failure; the workspace client attaches the HTTP status. */
+type RequestFailure = { message: string; status?: number };
+type SentRequest = { id: string };
+type RequestPreview = {
+  brief: DevelopmentBrief & { repository: string | null };
+  version: string; codexEnabled?: boolean; request?: SentRequest;
+};
+type DevelopmentRequestSession = {
+  frameId: string; frame: CanvasFrame; digest: string | undefined;
+  trigger: HTMLElement | null | undefined; openPolicy: (() => void) | undefined;
+  approved: boolean; loading: boolean; channel: DevelopmentChannel;
+  projectName: string; repository: string | null;
+  brief?: RequestPreview['brief']; version?: string; codexEnabled?: boolean; projectId?: string;
+  receipt?: SentRequest; sending?: boolean; error?: string; reviewLink?: string;
+};
+type HandoffPreview = {
+  id: string; repository?: string; title?: string; gherkin: string; files?: string[];
+  screen?: { title?: string; surface?: string }; build?: { commit?: string; artifact?: string };
+  design?: { label?: string; version?: string }; review?: { at: string; observed?: string };
+};
+type HandoffResult = { number: number | string; commit?: string; url?: string; folderUrl?: string };
+type HandoffSession = {
+  frameId: string; digest: string | undefined; trigger: HTMLElement | null | undefined; sending: boolean;
+  preview?: HandoffPreview; result?: HandoffResult;
+};
+type HandoffReviewSession = {
+  frameId: string | undefined; digest: string; sending: boolean; observed: string; trigger: HTMLElement | null | undefined; token?: string;
+};
+type ApprovalEntry = { status: string; codexContinuationPending?: boolean };
+type ApprovalSession = {
+  inbox: string; decide: (action: 'open' | DevelopmentDecision, version?: string) => Promise<{ request: ApprovalEntry; brief: DevelopmentBrief & { repository?: string | null }; version: string }>;
+  version?: string; awaiting?: boolean; busy?: boolean;
+};
+
+type DeliveryOptions = {
+  policyCommands: Pick<ReturnType<typeof createPolicy>, 'approved'>;
+  reviewCommands: Pick<ReturnType<typeof createReview>, 'setInlinePolicy'>;
+  shellCommands: Pick<ReturnType<typeof createShell>, 'perform' | 'renderWork'>;
+  workflowCommands: Pick<ReturnType<typeof createWorkflow>, 'workflowDraftLink'>;
+};
+
+// Ids are static markup, so lookups are non-optional.
+const dialogAt = (id: string) => ui[id] as HTMLDialogElement;
+
+export function createDelivery({ policyCommands, reviewCommands, shellCommands, workflowCommands }: DeliveryOptions) {
+  let developmentRequestSession: DevelopmentRequestSession | undefined;
+  let handoffSession: HandoffSession | undefined;
+  let handoffReviewSession: HandoffReviewSession | undefined;
+  let approvalSession: ApprovalSession | undefined;
+  const developmentStatuses: Record<string, string> = {
     draft: '전송 전', sent: '수신함에 전송됨', queued: 'Codex 알림 등록됨', awaiting: '개발 승인 대기',
     approved: '개발 승인', completed: '개발 완료', declined: '반려', stale: '새 버전 필요',
   };
   const openDevelopmentInbox = mountDevelopmentInbox({ ui, request, projectUrl, statuses: developmentStatuses });
-  const developmentDialog = ui['development-request-dialog'];
-  const handoffDialog = ui['handoff-dialog'];
-  const reviewDialog = ui['handoff-review-dialog'];
-  const approvalDialog = ui['development-approval'];
+  const developmentDialog = dialogAt('development-request-dialog');
+  const handoffDialog = dialogAt('handoff-dialog');
+  const reviewDialog = dialogAt('handoff-review-dialog');
+  const approvalDialog = dialogAt('development-approval');
 
   const requestView = mountDevelopmentRequestView(developmentDialog, {
     close: () => { if (!developmentRequestSession?.sending) developmentDialog.close(); },
@@ -49,22 +100,22 @@ export function createDelivery({ policyCommands, reviewCommands, shellCommands, 
     finish: finishHandoffReview,
   });
   // The existing policy reader mounts into these slots, including its native details listener.
-  ui['handoff-gherkin'] = handoffDialog.querySelector('#handoff-gherkin');
-  ui['handoff-review-gherkin'] = reviewDialog.querySelector('#handoff-review-gherkin');
+  ui['handoff-gherkin'] = handoffDialog.querySelector<HTMLElement>('#handoff-gherkin')!;
+  ui['handoff-review-gherkin'] = reviewDialog.querySelector<HTMLElement>('#handoff-review-gherkin')!;
   const approvalView = mountDevelopmentApprovalView(approvalDialog, decision => { void submitDevelopmentDecision(decision); });
 
-  const requestCurrent = session => developmentDialog.open && developmentRequestSession === session;
-  const handoffCurrent = session => handoffDialog.open && handoffSession === session;
-  const reviewCurrent = session => reviewDialog.open && handoffReviewSession === session;
-  const approvalCurrent = session => approvalDialog.open && approvalSession === session;
-  const approvalStatus = entry => entry.codexContinuationPending
+  const requestCurrent = (session: DevelopmentRequestSession) => developmentDialog.open && developmentRequestSession === session;
+  const handoffCurrent = (session: HandoffSession) => handoffDialog.open && handoffSession === session;
+  const reviewCurrent = (session: HandoffReviewSession) => reviewDialog.open && handoffReviewSession === session;
+  const approvalCurrent = (session: ApprovalSession) => approvalDialog.open && approvalSession === session;
+  const approvalStatus = (entry: ApprovalEntry) => entry.codexContinuationPending
     ? '개발 승인 완료 · Codex 대화에 지시서를 전달합니다.' : developmentStatuses[entry.status] ?? entry.status;
 
-  async function openDevelopmentApproval(requestId) {
+  async function openDevelopmentApproval(requestId: string) {
     if (approvalDialog.open) return;
     const inbox = projectUrl('/?' + new URLSearchParams({ inbox: requestId }));
     const token = new URLSearchParams(location.hash.slice(1)).get('token');
-    const session = approvalSession = {
+    const session: ApprovalSession = approvalSession = {
       inbox, decide: (action, version) => request('/api/browser-development-decision', { requestId, token, action, version }),
     };
     approvalView.set({ inbox, status: '개발지시서를 불러오는 중입니다.', title: '', target: '', scope: undefined, awaiting: false, busy: false });
@@ -79,11 +130,11 @@ export function createDelivery({ policyCommands, reviewCommands, shellCommands, 
         scope: developmentBriefText(brief), status: approvalStatus(entry), awaiting: session.awaiting,
       });
     } catch (error) {
-      if (approvalCurrent(session)) approvalView.set({ status: error.message });
+      if (approvalCurrent(session)) approvalView.set({ status: (error as Error).message });
     }
   }
 
-  async function submitDevelopmentDecision(decision) {
+  async function submitDevelopmentDecision(decision: DevelopmentDecision) {
     const session = approvalSession;
     if (!session?.awaiting || session.busy || !approvalCurrent(session)) return;
     session.busy = true;
@@ -95,18 +146,18 @@ export function createDelivery({ policyCommands, reviewCommands, shellCommands, 
       approvalView.set({ status: approvalStatus(result.request), awaiting: false });
       approvalView.focusInbox();
     } catch (error) {
-      if (approvalCurrent(session)) approvalView.set({ status: error.message });
+      if (approvalCurrent(session)) approvalView.set({ status: (error as Error).message });
     } finally {
       session.busy = false;
       if (approvalCurrent(session)) approvalView.set({ busy: false });
     }
   }
 
-  function developmentStatus(status, error = false) {
+  function developmentStatus(status: string, error = false) {
     requestView.set({ status, error });
   }
 
-  function renderDevelopmentChannel(session) {
+  function renderDevelopmentChannel(session: DevelopmentRequestSession) {
     const { channel, brief, frame, digest, projectName, repository, approved, sending } = session;
     const github = channel === 'github';
     const file = channel === 'file';
@@ -140,13 +191,13 @@ export function createDelivery({ policyCommands, reviewCommands, shellCommands, 
     else developmentStatus('');
   }
 
-  function showDevelopmentReceipt(session, receipt) {
+  function showDevelopmentReceipt(session: DevelopmentRequestSession, receipt: SentRequest) {
     session.receipt = receipt;
     renderDevelopmentChannel(session);
     requestView.focusReceipt();
   }
 
-  async function handleDevelopmentError(session, error) {
+  async function handleDevelopmentError(session: DevelopmentRequestSession, error: RequestFailure) {
     if (!requestCurrent(session)) return;
     session.loading = false;
     session.error = error.message;
@@ -157,7 +208,7 @@ export function createDelivery({ policyCommands, reviewCommands, shellCommands, 
     session.reviewLink = projectUrl('/?' + params);
     renderDevelopmentChannel(session);
     try {
-      const { review } = await request('/api/agent-review?' + new URLSearchParams({ screen: session.frameId }));
+      const { review } = await request<{ review?: { digest?: string } }>('/api/agent-review?' + new URLSearchParams({ screen: session.frameId }));
       if (!requestCurrent(session) || !review?.digest) return;
       params.set('draft', review.digest);
       session.digest = review.digest;
@@ -166,30 +217,32 @@ export function createDelivery({ policyCommands, reviewCommands, shellCommands, 
     } catch { /* The policy panel can resolve the latest version on navigation. */ }
   }
 
-  async function openDevelopmentRequest(frameId, trigger, { openPolicy } = {}) {
-    const frame = navigationState.frames.get(frameId);
-    if (!frame || developmentDialog.open) return;
+  async function openDevelopmentRequest(
+    frameId: string | undefined, trigger: HTMLElement | null | undefined, { openPolicy }: { openPolicy?: () => void } = {},
+  ) {
+    const frame = frameId === undefined ? undefined : navigationState.frames.get(frameId);
+    if (frameId === undefined || !frame || developmentDialog.open) return;
     const digest = work(frameId).draft?.digest;
     const approved = Boolean(policyCommands.approved(frameId));
-    const session = developmentRequestSession = {
+    const session: DevelopmentRequestSession = developmentRequestSession = {
       frameId, frame, digest, trigger, openPolicy, approved, loading: approved, channel: 'inbox',
-      projectName: ui['project-select'].selectedOptions[0]?.textContent ?? workspaceState.project?.name ?? '프로젝트',
-      repository: ui['project-repository'].title || null,
+      projectName: (ui['project-select'] as HTMLSelectElement).selectedOptions[0]?.textContent ?? workspaceState.project?.name ?? '프로젝트',
+      repository: ui['project-repository']!.title || null,
     };
     renderDevelopmentChannel(session);
     developmentDialog.showModal();
     if (!approved) return;
     try {
-      const { brief, version, codexEnabled, request: sent } = await request('/api/development-request-preview', { frameId, digest });
+      const { brief, version, codexEnabled, request: sent } = await request<RequestPreview>('/api/development-request-preview', { frameId, digest });
       if (!requestCurrent(session)) return;
       Object.assign(session, { brief, version, codexEnabled, projectId: brief.project.id,
         projectName: brief.project.name, repository: brief.repository, loading: false });
       if (sent) showDevelopmentReceipt(session, sent);
       else renderDevelopmentChannel(session);
-    } catch (error) { await handleDevelopmentError(session, error); }
+    } catch (error) { await handleDevelopmentError(session, error as RequestFailure); }
   }
 
-  function openRequestPolicy(event) {
+  function openRequestPolicy(event: PolicyLinkEvent) {
     const session = developmentRequestSession;
     if (!session?.openPolicy || session.reviewLink || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     event.preventDefault();
@@ -205,22 +258,22 @@ export function createDelivery({ policyCommands, reviewCommands, shellCommands, 
     session.sending = true;
     requestView.set({ sending: true, status: '프로젝트 수신함에 보내고 있습니다.', error: false });
     try {
-      const result = await request('/api/development-request-send', { frameId, digest, version });
+      const result = await request<{ state: Workspace; request: SentRequest }>('/api/development-request-send', { frameId, digest, version });
       workspaceState.state = result.state;
       if (requestCurrent(session)) showDevelopmentReceipt(session, result.request);
       shellCommands.renderWork();
     } catch (error) {
-      await handleDevelopmentError(session, error);
+      await handleDevelopmentError(session, error as RequestFailure);
     } finally {
       session.sending = false;
       if (requestCurrent(session)) requestView.set({ sending: false });
     }
   }
 
-  async function copyDevelopmentRequest(button) {
+  async function copyDevelopmentRequest(button: HTMLButtonElement) {
     const session = developmentRequestSession;
     if (!session?.receipt) return;
-    const prompt = developmentRequestMessage({ projectId: session.projectId, requestId: session.receipt.id });
+    const prompt = developmentRequestMessage({ projectId: session.projectId!, requestId: session.receipt.id });
     try {
       await copyText(prompt, button);
       if (requestCurrent(session)) developmentStatus('에이전트에 붙여넣을 문구를 복사했습니다.');
@@ -235,22 +288,22 @@ export function createDelivery({ policyCommands, reviewCommands, shellCommands, 
     const { frameId, digest } = session;
     void shellCommands.perform('', async () => {
       try {
-        const output = await request('/api/export-request', { digest, frameId });
+        const output = await request<unknown>('/api/export-request', { digest, frameId });
         if (!requestCurrent(session)) return;
         const url = URL.createObjectURL(new Blob([JSON.stringify(output, null, 2) + '\n'], { type: 'application/json' }));
         const link = document.createElement('a');
         link.href = url;
-        link.download = 'development-request-' + frameId + '-' + digest.slice(0, 8) + '.json';
+        link.download = 'development-request-' + frameId + '-' + digest!.slice(0, 8) + '.json';
         document.body.append(link);
         link.click();
         link.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
         developmentStatus(link.download + ' 다운로드를 시작했습니다. 외부 수신 상태는 확인할 수 없습니다.');
-      } catch (error) { await handleDevelopmentError(session, error); }
+      } catch (error) { await handleDevelopmentError(session, error as RequestFailure); }
     });
   }
 
-  function trustedGitHubUrl(value) {
+  function trustedGitHubUrl(value: unknown) {
     if (typeof value !== 'string' || !value) return;
     try {
       const url = new URL(value, location.href);
@@ -261,24 +314,24 @@ export function createDelivery({ policyCommands, reviewCommands, shellCommands, 
   function openGitHubHandoff() {
     const target = developmentRequestSession;
     if (!target?.brief || target.frameId !== workspaceState.handoffFrameId || !target.repository || activity.busy) return;
-    if (!policyCommands.approved(target.frameId) || target.digest !== work(target.frameId).draft.digest) {
+    if (!policyCommands.approved(target.frameId) || target.digest !== work(target.frameId).draft?.digest) {
       void handleDevelopmentError(target, { status: 409, message: '변경된 정책 버전을 다시 확인해 주세요.' });
       return;
     }
     const { frameId, digest, trigger } = target;
-    const session = handoffSession = { frameId, digest, trigger, sending: false };
+    const session: HandoffSession = handoffSession = { frameId, digest, trigger, sending: false };
     developmentDialog.close();
     handoffView.set({ preview: undefined, result: undefined, retry: false, sending: false, status: '', error: false });
     handoffDialog.showModal();
-    handoffDialog.querySelector('#handoff-cancel').focus({ preventScroll: true });
+    handoffDialog.querySelector<HTMLElement>('#handoff-cancel')!.focus({ preventScroll: true });
     loadHandoffPreview(session);
   }
 
-  function loadHandoffPreview(session) {
+  function loadHandoffPreview(session: HandoffSession) {
     handoffView.set({ status: '개발 요청 내용을 확인하고 있습니다.', error: false, retry: false });
     void shellCommands.perform('', async () => {
       try {
-        const preview = await request('/api/handoff-preview', { frameId: session.frameId, digest: session.digest });
+        const preview = await request<HandoffPreview>('/api/handoff-preview', { frameId: session.frameId, digest: session.digest });
         if (!handoffCurrent(session)) return;
         session.preview = preview;
         handoffView.set({
@@ -294,7 +347,7 @@ export function createDelivery({ policyCommands, reviewCommands, shellCommands, 
         });
         reviewCommands.setInlinePolicy('handoff-gherkin', preview.gherkin);
       } catch (error) {
-        if (handoffCurrent(session)) handoffView.set({ status: error.message || '개발 요청 미리보기를 불러오지 못했습니다.', error: true, retry: true });
+        if (handoffCurrent(session)) handoffView.set({ status: (error as Error).message || '개발 요청 미리보기를 불러오지 못했습니다.', error: true, retry: true });
       }
     });
   }
@@ -307,15 +360,17 @@ export function createDelivery({ policyCommands, reviewCommands, shellCommands, 
     const session = handoffSession;
     if (!session || activity.busy) return;
     if (session.result) return handoffDialog.close();
-    if (!session.preview || session.sending) return;
+    const { preview } = session;
+    if (!preview || session.sending) return;
     session.sending = true;
     handoffView.set({ sending: true, status: '개발 요청을 보내고 있습니다.', error: false, retry: false });
     void shellCommands.perform('', async () => {
       try {
-        const result = await request('/api/handoff-submit', { frameId: session.frameId, digest: session.digest, id: session.preview.id });
+        const result = await request<HandoffResult>('/api/handoff-submit', { frameId: session.frameId, digest: session.digest, id: preview.id });
         if (!handoffCurrent(session)) return;
         session.result = result;
-        const links = [['이슈 보기', result.url], ['폴더 보기', result.folderUrl]].flatMap(([label, value]) => {
+        const entries: [string, string | undefined][] = [['이슈 보기', result.url], ['폴더 보기', result.folderUrl]];
+        const links = entries.flatMap(([label, value]) => {
           if (!value) return [];
           const href = trustedGitHubUrl(value);
           return [{ label: href ? label : label + ' · ' + value, href }];
@@ -325,11 +380,11 @@ export function createDelivery({ policyCommands, reviewCommands, shellCommands, 
         notice('개발 요청 #' + result.number + '을 보냈습니다.');
       } catch (error) {
         if (!handoffCurrent(session)) return;
-        if (error.status === 409) {
+        if ((error as RequestFailure).status === 409) {
           session.preview = undefined;
           handoffView.set({ preview: undefined, retry: true });
         }
-        handoffView.set({ status: error.message || '개발 요청을 보내지 못했습니다.', error: true });
+        handoffView.set({ status: (error as Error).message || '개발 요청을 보내지 못했습니다.', error: true });
       } finally {
         session.sending = false;
         if (handoffCurrent(session)) handoffView.set({ sending: false });
@@ -337,30 +392,30 @@ export function createDelivery({ policyCommands, reviewCommands, shellCommands, 
     });
   }
 
-  function reviewFrameSource(frame) {
+  function reviewFrameSource(frame: unknown) {
     return typeof frame === 'string' && /^\/[^/\\]/.test(frame) && !/\s/.test(frame) ? frame : '';
   }
 
-  function openHandoffReview(trigger) {
+  function openHandoffReview(trigger: HTMLElement | null | undefined) {
     const frameId = navigationState.selected;
     const record = work(frameId);
     const digest = record.draft?.digest;
     if (activity.busy || !digest || !policyCommands.approved(frameId) || reviewDialog.open) return;
-    const session = handoffReviewSession = { frameId, digest, sending: false, observed: '', trigger };
-    reviewCommands.setInlinePolicy('handoff-review-gherkin', record.draft.source);
+    const session: HandoffReviewSession = handoffReviewSession = { frameId, digest, sending: false, observed: '', trigger };
+    reviewCommands.setInlinePolicy('handoff-review-gherkin', record.draft?.source);
     reviewView.set({ source: '', observed: '', ready: false, sending: false, status: '검수할 화면을 준비하고 있습니다.', error: false });
     reviewDialog.showModal();
-    reviewDialog.querySelector('#handoff-review-observed').focus({ preventScroll: true });
+    reviewDialog.querySelector<HTMLElement>('#handoff-review-observed')!.focus({ preventScroll: true });
     void shellCommands.perform('', async () => {
       try {
-        const started = await request('/api/handoff-review-start', { frameId, digest });
+        const started = await request<{ frame?: unknown; token?: string }>('/api/handoff-review-start', { frameId, digest });
         if (!reviewCurrent(session)) return;
         const source = reviewFrameSource(started.frame);
         if (!source) return reviewView.set({ status: '검수할 화면을 찾지 못했습니다.', error: true });
         session.token = started.token;
         reviewView.set({ source, ready: Boolean(session.token), status: '프로토타입의 동작을 확인하고 확인한 결과를 적어 주세요.' });
       } catch (error) {
-        if (reviewCurrent(session)) reviewView.set({ status: error.message || '검수할 화면을 열지 못했습니다.', error: true });
+        if (reviewCurrent(session)) reviewView.set({ status: (error as Error).message || '검수할 화면을 열지 못했습니다.', error: true });
       }
     });
   }
@@ -373,13 +428,13 @@ export function createDelivery({ policyCommands, reviewCommands, shellCommands, 
     reviewView.set({ sending: true, status: '전달용 수동 확인을 저장하고 있습니다.', error: false });
     void shellCommands.perform('', async () => {
       try {
-        workspaceState.state = await request('/api/handoff-review-finish',
+        workspaceState.state = await request<Workspace>('/api/handoff-review-finish',
           { frameId: session.frameId, digest: session.digest, token: session.token, observed });
         if (!reviewCurrent(session)) return;
         notice('전달용 프로토타입 수동 확인을 기록했습니다.');
         reviewDialog.close();
       } catch (error) {
-        if (reviewCurrent(session)) reviewView.set({ status: error.message || '검수 기록을 저장하지 못했습니다.', error: true });
+        if (reviewCurrent(session)) reviewView.set({ status: (error as Error).message || '검수 기록을 저장하지 못했습니다.', error: true });
       } finally {
         session.sending = false;
         if (reviewCurrent(session)) reviewView.set({ sending: false });
@@ -388,8 +443,8 @@ export function createDelivery({ policyCommands, reviewCommands, shellCommands, 
   }
 
   function mount() {
-    ui['send-development-request'].addEventListener('click', event => openDevelopmentRequest(policyTarget(), event.currentTarget));
-    ui['ai-send-development-request'].addEventListener('click', event => openDevelopmentRequest(dialogueTarget(), event.currentTarget));
+    ui['send-development-request']!.addEventListener('click', event => openDevelopmentRequest(policyTarget(), event.currentTarget as HTMLElement));
+    ui['ai-send-development-request']!.addEventListener('click', event => openDevelopmentRequest(dialogueTarget(), event.currentTarget as HTMLElement));
 
     developmentDialog.addEventListener('cancel', event => { if (developmentRequestSession?.sending) event.preventDefault(); });
     handoffDialog.addEventListener('cancel', event => { if (handoffSession?.sending) event.preventDefault(); });
@@ -407,7 +462,7 @@ export function createDelivery({ policyCommands, reviewCommands, shellCommands, 
       handoffSession = undefined;
       reviewCommands.setInlinePolicy('handoff-gherkin');
       handoffView.set({ preview: undefined, result: undefined, retry: false, sending: false, status: '', error: false });
-      (trigger?.isConnected ? trigger : ui['send-development-request']).focus({ preventScroll: true });
+      (trigger?.isConnected ? trigger : ui['send-development-request']!).focus({ preventScroll: true });
     });
     reviewDialog.addEventListener('close', () => {
       if (reviewDialog.open) return;
@@ -415,7 +470,7 @@ export function createDelivery({ policyCommands, reviewCommands, shellCommands, 
       handoffReviewSession = undefined;
       reviewCommands.setInlinePolicy('handoff-review-gherkin');
       reviewView.set({ source: '', observed: '', ready: false, sending: false, status: '', error: false });
-      (trigger?.isConnected ? trigger : ui['tab-prototype']).focus({ preventScroll: true });
+      (trigger?.isConnected ? trigger : ui['tab-prototype']!).focus({ preventScroll: true });
     });
     approvalDialog.addEventListener('close', () => {
       if (approvalDialog.open) return;

@@ -1,41 +1,14 @@
-import type { MouseEvent } from 'react';
 import { useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { createStore } from '../view-store.ts';
 
-type Channel = 'inbox' | 'file' | 'github';
-
-type View = {
-  channel: Channel;
-  status: string;
-  error: boolean;
-  sending: boolean;
-  project: string;
-  repository: string;
-  screen: string;
-  build: string;
-  digest: string;
-  verification: string;
-  requirements: string;
-  policy?: { title: string; source: string };
-  policyLink?: { label: string; href: string };
-  canSend: boolean;
-  canGitHub: boolean;
-  githubDisabled: boolean;
-  canDownload: boolean;
-  receipt?: { id: string; href: string; note: string };
-};
-
-type Actions = {
-  close(): void;
-  select(channel: 'inbox' | 'file' | 'github'): void;
-  policy(event: MouseEvent<HTMLAnchorElement>): void;
-  send(): void;
-  copy(button: HTMLButtonElement): void;
-  download(): void;
-  github(): void;
-};
+import type {
+  DevelopmentChannel as Channel,
+  DevelopmentRequestView as View,
+  DevelopmentRequestActions as Actions,
+  mountDevelopmentRequestView as mountDevelopmentRequestViewContract,
+} from '../../../../../lib/canvas-development.mjs';
 
 const initial: View = {
   channel: 'inbox', status: '', error: false, sending: false,
@@ -43,7 +16,7 @@ const initial: View = {
   canSend: false, canGitHub: false, githubDisabled: false, canDownload: false,
 };
 
-export function mountDevelopmentRequestView(dialog: HTMLDialogElement, actions: Actions) {
+export function mountDevelopmentRequestView(dialog: HTMLDialogElement, actions: Actions): ReturnType<typeof mountDevelopmentRequestViewContract> {
   const store = createStore<View>(initial);
   let details: HTMLAnchorElement | null = null;
 

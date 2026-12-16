@@ -10,8 +10,8 @@
       "apps/api/src/browser/composer-model.ts",
       "apps/api/src/browser/canvas-conversation-flow.ts",
       "apps/api/src/browser/canvas-creation.ts",
-      "public/canvas-development-outbox.js",
-      "public/canvas-development.js",
+      "apps/api/src/browser/canvas-development-outbox.ts",
+      "apps/api/src/browser/canvas-development.ts",
       "apps/api/src/browser/canvas-implementation-panel.ts",
       "apps/api/src/browser/canvas-navigation.ts",
       "apps/api/src/browser/canvas-policy-panel.ts",
@@ -34,7 +34,7 @@
       "apps/api/src/browser/canvas-state.ts",
       "apps/api/src/browser/canvas-routes.ts",
       "apps/api/src/browser/canvas-workspace.ts",
-      "public/development-inbox.js",
+      "apps/api/src/browser/development-inbox.ts",
       "apps/api/src/browser/canvas-files.ts",
       "apps/api/src/browser/conversations.ts",
       "apps/api/src/policies/authoring.ts",
@@ -968,13 +968,13 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/canvas-development.js",
-            "anchor": "function renderDevelopmentChannel(session)",
+            "path": "apps/api/src/browser/canvas-development.ts",
+            "anchor": "function renderDevelopmentChannel(session:",
             "lines": 36,
             "description": "전달 대상과 채널의 요건"
           },
           {
-            "path": "public/canvas-development.js",
+            "path": "apps/api/src/browser/canvas-development.ts",
             "anchor": "async function handleDevelopmentError(session",
             "lines": 25,
             "description": "현재 정책 검토로 복구"
@@ -1009,8 +1009,8 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/canvas-development.js",
-            "anchor": "function showDevelopmentReceipt(session, receipt)",
+            "path": "apps/api/src/browser/canvas-development.ts",
+            "anchor": "function showDevelopmentReceipt(session:",
             "lines": 11,
             "description": "접수한 동일 ID의 상세 링크"
           },
@@ -1101,7 +1101,7 @@
             "description": "기록된 GitHub 이슈 표시"
           },
           {
-            "path": "public/canvas-development.js",
+            "path": "apps/api/src/browser/canvas-development.ts",
             "anchor": "function downloadDevelopmentRequest()",
             "lines": 26,
             "description": "JSON 파일명과 외부 수신 확인 여부"
@@ -1448,8 +1448,8 @@
             "description": "합성 검토 시범"
           },
           {
-            "path": "public/canvas-development.js",
-            "anchor": "function renderDevelopmentChannel(session)",
+            "path": "apps/api/src/browser/canvas-development.ts",
+            "anchor": "function renderDevelopmentChannel(session:",
             "lines": 32,
             "description": "전달 채널별 수동 확인 표시"
           },

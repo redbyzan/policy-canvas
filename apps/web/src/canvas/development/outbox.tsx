@@ -1,37 +1,17 @@
 import { useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { ChangeScope, type ChangeScopeData, type PolicyHref } from '../screen-creation/change-scope.tsx';
+import { ChangeScope } from '../screen-creation/change-scope.tsx';
 import { createStore } from '../view-store.ts';
 
-type Completion = { commit: string; files: readonly string[] };
-type Row = {
-  id: string;
-  title: string;
-  meta: string;
-  status: string;
-  completion?: Completion;
-  change?: {
-    description: string;
-    instruction?: string;
-    scope: ChangeScopeData;
-    policyHref: PolicyHref;
-    send?: { label: string; run: () => Promise<string> };
-    copy?: (trigger: HTMLButtonElement) => Promise<void>;
-  };
-  review?: { label: string; run: () => Promise<void> };
-  inboxUrl?: string;
-};
+import type {
+  OutboxRow as Row,
+  DevelopmentOutboxView as View,
+  OutboxBatchAction as BatchAction,
+  mountDevelopmentOutboxView as mountDevelopmentOutboxViewContract,
+} from '../../../../../lib/canvas-development.mjs';
 
-type View = {
-  title: string;
-  status: string;
-  rows: readonly Row[];
-  batch: boolean;
-};
-type BatchAction = 'policy' | 'request';
-
-export function mountDevelopmentOutboxView(dialog: HTMLDialogElement, onBatch: (action: BatchAction) => void) {
+export function mountDevelopmentOutboxView(dialog: HTMLDialogElement, onBatch: (action: BatchAction) => void): ReturnType<typeof mountDevelopmentOutboxViewContract> {
   const store = createStore<View>({ title: '', status: '', rows: [], batch: false });
   let list: HTMLUListElement | null = null;
 
@@ -74,7 +54,7 @@ export function mountDevelopmentOutboxView(dialog: HTMLDialogElement, onBatch: (
     </li>;
   }
 
-  function ChangePanel({ change, completion }: { change: NonNullable<Row['change']>; completion?: Completion }) {
+  function ChangePanel({ change, completion }: { change: NonNullable<Row['change']>; completion?: Row['completion'] }) {
     const summary = useRef<HTMLElement>(null);
     const [copyText, setCopyText] = useState('개발 승인 요청 문구 복사');
     return <details className="screen-change-outbox">

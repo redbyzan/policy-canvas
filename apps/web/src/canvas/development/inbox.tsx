@@ -3,30 +3,14 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { createStore } from '../view-store.ts';
 
-type EvidenceFile = { id: string; name: string; mime: string };
-type RequestDetail = {
-  id: string;
-  label: string;
-  instruction: string;
-  source: string;
-  showSource: boolean;
-  files: readonly EvidenceFile[];
-};
-type InboxView = {
-  requests: readonly { id: string; title: string }[];
-  selected: string;
-  status: string;
-  detail?: RequestDetail;
-  feedback: string;
-  attaching: boolean;
-};
-type Actions = {
-  select: (id: string) => void;
-  fileUrl: (requestId: string, fileId: string) => string;
-  attach: (input: { path: string; file?: File }, form: HTMLFormElement) => void;
-};
+import type {
+  InboxRequestDetail as RequestDetail,
+  DevelopmentInboxView as InboxView,
+  DevelopmentInboxActions as Actions,
+  mountDevelopmentInboxView as mountDevelopmentInboxViewContract,
+} from '../../../../../lib/canvas-development.mjs';
 
-export function mountDevelopmentInboxView(dialog: HTMLDialogElement, actions: Actions) {
+export function mountDevelopmentInboxView(dialog: HTMLDialogElement, actions: Actions): ReturnType<typeof mountDevelopmentInboxViewContract> {
   const store = createStore<InboxView>({ requests: [], selected: '', status: '', feedback: '', attaching: false });
 
   function EvidenceForm({ feedback, attaching }: Pick<InboxView, 'feedback' | 'attaching'>) {

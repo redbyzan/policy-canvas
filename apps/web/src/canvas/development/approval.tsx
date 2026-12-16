@@ -3,18 +3,13 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { createStore } from '../view-store.ts';
 
-type Decision = 'approved' | 'declined';
-type ApprovalView = {
-  inbox: string;
-  status: string;
-  title: string;
-  target: string;
-  scope?: string;
-  awaiting: boolean;
-  busy: boolean;
-};
+import type {
+  DevelopmentDecision as Decision,
+  DevelopmentApprovalView as ApprovalView,
+  mountDevelopmentApprovalView as mountDevelopmentApprovalViewContract,
+} from '../../../../../lib/canvas-development.mjs';
 
-export function mountDevelopmentApprovalView(dialog: HTMLDialogElement, decide: (decision: Decision) => void) {
+export function mountDevelopmentApprovalView(dialog: HTMLDialogElement, decide: (decision: Decision) => void): ReturnType<typeof mountDevelopmentApprovalViewContract> {
   const store = createStore<ApprovalView>({
     inbox: '', status: '', title: '', target: '', awaiting: false, busy: false,
   });

@@ -3,17 +3,18 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { createStore } from '../view-store.ts';
 
-type Status = { status: string; error: boolean };
-type Preview = { repository: string; screen: string; build: string; design: string; review: string; title: string; files: readonly string[] };
-type Link = { label: string; href?: string };
-type Result = { number: string | number; commit?: string; links: readonly Link[]; tracking: string };
-type HandoffView = Status & { preview?: Preview; result?: Result; retry: boolean; sending: boolean };
+import type {
+  GitHubHandoffView as HandoffView,
+  HandoffReviewView as ReviewView,
+  mountGitHubHandoffView as mountGitHubHandoffViewContract,
+  mountHandoffReviewView as mountHandoffReviewViewContract,
+} from '../../../../../lib/canvas-development.mjs';
 
 export function mountGitHubHandoffView(dialog: HTMLDialogElement, actions: {
   close: () => void;
   retry: () => void;
   confirm: () => void;
-}) {
+}): ReturnType<typeof mountGitHubHandoffViewContract> {
   const store = createStore<HandoffView>({ status: '', error: false, retry: false, sending: false });
 
   function Handoff() {
@@ -71,12 +72,11 @@ export function mountGitHubHandoffView(dialog: HTMLDialogElement, actions: {
   return { set: store.set };
 }
 
-type ReviewView = Status & { source: string; observed: string; sending: boolean; ready: boolean };
 export function mountHandoffReviewView(dialog: HTMLDialogElement, actions: {
   close: () => void;
   change: (text: string) => void;
   finish: () => void;
-}) {
+}): ReturnType<typeof mountHandoffReviewViewContract> {
   const store = createStore<ReviewView>({ status: '', error: false, source: '', observed: '', sending: false, ready: false });
 
   function Review() {
@@ -111,6 +111,6 @@ export function mountHandoffReviewView(dialog: HTMLDialogElement, actions: {
   return { set: store.set };
 }
 
-function StatusText({ id, status, error }: Status & { id: string }) {
+function StatusText({ id, status, error }: Pick<HandoffView, 'status' | 'error'> & { id: string }) {
   return <p id={id} className={error && status ? 'screen-notes error' : 'screen-notes'} role="status" hidden={!status}>{status}</p>;
 }

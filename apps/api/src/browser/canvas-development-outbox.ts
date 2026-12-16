@@ -3,36 +3,71 @@ import { workspaceState } from './canvas-state.js';
 import { developmentRequestMessage } from './development-request-message.mjs';
 import { mountDevelopmentOutboxView } from './canvas-react/canvas.js';
 
-export function createOutbox({ creationCommands, deliveryCommands }) {
-  const developmentOutbox = ui['development-outbox'];
-  let outboxRefresh;
-  let outboxSession;
-  let view;
+import type { ChangeScopeData, PolicyHref } from '../../../../lib/canvas-screen-creation.mjs';
+import type { OutboxBatchAction, OutboxCompletion, OutboxRow } from '../../../../lib/canvas-development.mjs';
+import type { ScreenChange } from '../screen-change.js';
+import type { Workspace } from '../workspace.js';
+import type { createDelivery } from './canvas-development.js';
 
-  function screenChangeDescription(change) {
-    const edit = change.elementEdit;
-    if (!edit) return change.description;
+type ElementEdit = NonNullable<ScreenChange['elementEdit']>;
+/** What the description needs of a screen change; callers hold changes that carry more than this. */
+type DescribedChange = { description?: string; elementEdit?: unknown };
+type OutboxScreen = { id: string; title: string };
+/** One request as `/api/development-outbox` lists it. */
+type OutboxItem = {
+  id: string; title: string; status: string; version: string; sentAt: string;
+  current: boolean; completion?: OutboxCompletion;
+  screen?: OutboxScreen; screens?: OutboxScreen[];
+  change?: ChangeScopeData & { description: string; instruction?: string; elementEdit?: ElementEdit };
+  codexContinuationPending?: boolean; codexNotificationPending?: boolean; canNotifyCodex?: boolean;
+  canReviewApproval?: boolean; canSwitchToManualApproval?: boolean;
+};
+type OutboxList = { requests: OutboxItem[]; codexEnabled?: boolean };
+type OutboxFrame = { id: string; title: string };
+type OutboxSession = {
+  trigger: HTMLElement | null | undefined;
+  openBatchAction: ((action: OutboxBatchAction) => void) | undefined;
+  frameIds: Set<string> | undefined;
+  frameTitles: Map<string, string> | undefined;
+};
+type OutboxView = ReturnType<typeof mountDevelopmentOutboxView>;
+
+type OutboxOptions = {
+  creationCommands: { policyHref: PolicyHref };
+  deliveryCommands: Pick<ReturnType<typeof createDelivery>, 'developmentStatuses'>;
+};
+
+export function createOutbox({ creationCommands, deliveryCommands }: OutboxOptions) {
+  const developmentOutbox = ui['development-outbox'] as HTMLDialogElement;
+  let outboxRefresh: ReturnType<typeof setTimeout> | undefined;
+  let outboxSession: OutboxSession | undefined;
+  let view: OutboxView;
+
+  function screenChangeDescription(change: DescribedChange): string {
+    const edit = change.elementEdit as ElementEdit | undefined;
+    if (!edit) return change.description ?? '';
     if (edit.operation === 'reset') return '‘' + edit.label + '’을 원래대로 되돌립니다.';
-    if (edit.after && typeof edit.after.text === 'string' && Object.keys(edit.after.styles).length === 0 && !edit.after.childOrder && !edit.after.nearby) {
-      return '‘' + edit.label + '’의 문구를 ‘' + edit.after.text + '’(으)로 변경합니다.';
+    const after = typeof edit.after === 'object' ? edit.after : null;
+    if (after && typeof after.text === 'string' && Object.keys(after.styles).length === 0 && !after.childOrder && !after.nearby) {
+      return '‘' + edit.label + '’의 문구를 ‘' + after.text + '’(으)로 변경합니다.';
     }
     return '‘' + edit.label + '’의 수정 시안을 적용합니다.';
   }
 
-  function developmentOutboxStatus(item) {
+  function developmentOutboxStatus(item: OutboxItem) {
     if (item.codexContinuationPending) return '개발 승인 · Codex 알림 대기';
     return item.codexNotificationPending ? 'Codex 알림 대기' : deliveryCommands.developmentStatuses[item.status] ?? item.status;
   }
 
-  const screens = item => item.screens ?? [item.screen];
-  const active = session => outboxSession === session && developmentOutbox.open;
+  const screens = (item: OutboxItem): OutboxScreen[] => item.screens ?? [item.screen!];
+  const active = (session: OutboxSession) => outboxSession === session && developmentOutbox.open;
 
-  function description(requests, session, codexEnabled) {
+  function description(requests: OutboxItem[], session: OutboxSession, codexEnabled: boolean | undefined) {
     const connection = requests.length && !codexEnabled
       ? 'Codex 세션 연결이 필요합니다. 전송한 요청은 캔버스 수신함에서 확인할 수 있습니다.' : '';
     if (!session.frameIds) return requests.length ? connection : '저장하거나 보낸 개발 요청이 없습니다.';
     const used = new Set(requests.flatMap(item => screens(item).map(screen => screen.id)));
-    const empty = [...session.frameIds].filter(id => !used.has(id)).map(id => session.frameTitles.get(id) ?? id);
+    const empty = [...session.frameIds].filter(id => !used.has(id)).map(id => session.frameTitles?.get(id) ?? id);
     return [
       '선택한 화면 ' + session.frameIds.size + '개 · 개발 요청 ' + requests.length + '건',
       empty.length ? '요청이 없는 화면 · ' + empty.join(', ') : '',
@@ -40,12 +75,12 @@ export function createOutbox({ creationCommands, deliveryCommands }) {
     ].filter(Boolean).join('\n');
   }
 
-  function rowStatus(item) {
+  function rowStatus(item: OutboxItem): Pick<OutboxRow, 'status' | 'completion'> {
     return { status: developmentOutboxStatus(item), completion: item.completion };
   }
 
-  async function send(item, session) {
-    const result = await request('/api/screen-change-request-send', {
+  async function send(item: OutboxItem, session: OutboxSession) {
+    const result = await request<{ state: Workspace; request: OutboxItem }>('/api/screen-change-request-send', {
       requestId: item.id, version: item.version, notifyCodex: item.status !== 'draft',
     });
     workspaceState.state = result.state;
@@ -54,20 +89,20 @@ export function createOutbox({ creationCommands, deliveryCommands }) {
       ? '연결된 Codex 세션에 알릴 준비가 됐습니다.' : '개발 요청을 수신함에 보냈습니다.';
   }
 
-  async function review(item, session) {
+  async function review(item: OutboxItem, session: OutboxSession) {
     try {
-      const { approvalUrl } = await request('/api/manual-development-approval-link', {
+      const { approvalUrl } = await request<{ approvalUrl: string }>('/api/manual-development-approval-link', {
         requestId: item.id, version: item.version, switchToManual: item.canSwitchToManualApproval,
       });
       location.assign(approvalUrl);
     } catch (error) {
-      if (active(session)) view.set({ status: error.message });
+      if (active(session)) view.set({ status: (error as Error).message });
     }
   }
 
-  function rowFor(item, session) {
+  function rowFor(item: OutboxItem, session: OutboxSession): OutboxRow {
     const { id, title, change } = item;
-    const projectId = workspaceState.project?.id;
+    const projectId = workspaceState.activeProjectId;
     return {
       id, title, ...rowStatus(item),
       meta: screens(item).map(screen => screen.title).join(', ') + ' · ' + formatReviewTime(item.sentAt) +
@@ -90,27 +125,29 @@ export function createOutbox({ creationCommands, deliveryCommands }) {
     };
   }
 
-  async function refreshDevelopmentOutbox(session) {
+  async function refreshDevelopmentOutbox(session: OutboxSession) {
     try {
-      const result = await request('/api/development-outbox');
+      const result = await request<OutboxList>('/api/development-outbox');
       if (!active(session)) return;
       const requests = session.frameIds
-        ? result.requests.filter(item => screens(item).some(screen => session.frameIds.has(screen.id))) : result.requests;
+        ? result.requests.filter(item => screens(item).some(screen => session.frameIds!.has(screen.id))) : result.requests;
       if (view.isReading()) {
         view.updateRows(new Map(requests.map(item => [item.id, rowStatus(item)])));
         return;
       }
       view.set({ status: description(requests, session, result.codexEnabled), rows: requests.map(item => rowFor(item, session)) });
     } catch (error) {
-      if (active(session)) view.set({ status: error.message });
+      if (active(session)) view.set({ status: (error as Error).message });
     } finally {
       if (active(session)) outboxRefresh = setTimeout(() => refreshDevelopmentOutbox(session), 3000);
     }
   }
 
-  function open({ frames, openBatchAction, trigger = ui['open-development-outbox'] } = {}) {
+  function open({ frames, openBatchAction, trigger = ui['open-development-outbox'] }: {
+    frames?: OutboxFrame[]; openBatchAction?: (action: OutboxBatchAction) => void; trigger?: HTMLElement | null;
+  } = {}) {
     clearTimeout(outboxRefresh);
-    const session = { trigger, openBatchAction,
+    const session: OutboxSession = { trigger, openBatchAction,
       frameIds: frames && new Set(frames.map(frame => frame.id)),
       frameTitles: frames && new Map(frames.map(frame => [frame.id, frame.title])) };
     outboxSession = session;
@@ -128,14 +165,14 @@ export function createOutbox({ creationCommands, deliveryCommands }) {
       openBatchAction(action);
     });
 
-    ui['open-development-outbox'].addEventListener('click', () => open());
+    ui['open-development-outbox']!.addEventListener('click', () => open());
     developmentOutbox.addEventListener('close', () => {
       if (developmentOutbox.open) return;
       clearTimeout(outboxRefresh);
       const trigger = outboxSession?.trigger;
       outboxSession = undefined;
       if (document.querySelector('dialog[open]')) return;
-      (trigger?.checkVisibility() ? trigger : ui['project-menu-toggle']).focus({ preventScroll: true });
+      (trigger?.checkVisibility() ? trigger : ui['project-menu-toggle']!).focus({ preventScroll: true });
     });
   }
 

@@ -27,3 +27,8 @@ export { mountWorkflowDialog, mountWorkflowHistory, mountWorkflowMachine } from 
 export {
   mountPolicyFields, mountScreenRegistration, renderChangeScope as renderReactChangeScope,
 } from '../../../../../lib/canvas-screen-creation.mjs';
+
+export {
+  mountDevelopmentApprovalView, mountDevelopmentInboxView, mountDevelopmentOutboxView, mountDevelopmentRequestView,
+  mountGitHubHandoffView, mountHandoffReviewView,
+} from '../../../../../lib/canvas-development.mjs';
