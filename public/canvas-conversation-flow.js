@@ -316,7 +316,7 @@ export function createConversations({
         sources: item.role === 'assistant' ? item.sources?.map(source => {
           const text = source.kind === 'web' ? '웹 화면 · ' + source.label : source.label + ' · 버전 ' + source.version;
           return { text, web: source.kind === 'web' && (source.web || source.preview) && !editState.screenEditing ?
-            { token: source, build: () => webCommands.webEvidence(source, id) } : undefined };
+            webCommands.webEvidence(source, id) : undefined };
         }) : undefined,
         onOpenPolicy: item.role === 'assistant' && item.policyRequest && editState.screenEditing?.editor.property !== 'html-area' ?
           () => policyCommands.openRequestedPolicy(item.policyRequest) : undefined,

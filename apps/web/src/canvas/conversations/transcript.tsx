@@ -1,9 +1,10 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { AttachmentChip, type AttachmentEntry } from '../attachments/chip.tsx';
+import { WebEvidenceView, type WebEvidenceData } from './web-evidence.tsx';
 
-/** Leaf slot for the separate web-evidence domain: `build` returns safe DOM nodes it owns. */
-export type WebEvidenceLeaf = { token: object; build: () => Node[] };
-export type TranscriptSource = { text: string; web?: WebEvidenceLeaf };
+export type { WebEvidenceData } from './web-evidence.tsx';
+
+export type TranscriptSource = { text: string; web?: WebEvidenceData };
 
 export type TranscriptMessage = {
   role: string;
@@ -35,14 +36,6 @@ export type TranscriptProps = {
   copy: TranscriptCopy;
   openAttachment: (entry: AttachmentEntry, trigger: HTMLButtonElement) => void;
 };
-
-function WebEvidence({ leaf }: { leaf: WebEvidenceLeaf }) {
-  const ref = useRef<HTMLLIElement>(null);
-  const build = useRef(leaf.build);
-  build.current = leaf.build;
-  useLayoutEffect(() => { ref.current?.replaceChildren(...build.current()); }, [leaf.token]);
-  return <li ref={ref} className="web-source" />;
-}
 
 function CopyButton({ text, copy }: { text: string; copy: TranscriptCopy }) {
   const [copied, setCopied] = useState(false);
@@ -82,7 +75,7 @@ function Message({ item, props }: { item: TranscriptMessage; props: TranscriptPr
         <small className="message-sources-heading">답변 근거</small>
         <ul className="message-sources" aria-label="답변에 사용한 근거">
           {item.sources.map((source, index) => source.web ?
-            <WebEvidence key={index} leaf={source.web} /> : <li key={index}>{source.text}</li>)}
+            <li key={`${index}:${source.web.identity}`} className="web-source"><WebEvidenceView data={source.web} /></li> : <li key={index}>{source.text}</li>)}
         </ul>
       </> : null}
       {role === 'assistant' && item.onOpenPolicy ?

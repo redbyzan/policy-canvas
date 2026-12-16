@@ -17,3 +17,5 @@ export { mountDevelopmentOutboxView } from './development/outbox.tsx';
 export { mountDevelopmentRequestView } from './development/request.tsx';
 export { mountGitHubHandoffView, mountHandoffReviewView } from './development/handoff.tsx';
 export { mountDevelopmentApprovalView } from './development/approval.tsx';
+export { renderPolicyDocument, renderPolicyStory } from './policy-review/render.tsx';
+export { isWorkbenchApproved, mountBatchWorkView, workbenchPolicyStatus } from './workbench/view.tsx';

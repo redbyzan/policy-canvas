@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { createElement, type MouseEvent, type ReactNode } from 'react';
 import { Transcript, type TranscriptProps } from './transcript.tsx';
 
-export type { TranscriptMessage, TranscriptProps, TranscriptSource, TranscriptCopy, WebEvidenceLeaf } from './transcript.tsx';
+export type { TranscriptMessage, TranscriptProps, TranscriptSource, TranscriptCopy, WebEvidenceData } from './transcript.tsx';
 
 export type ConversationListItem = {
   id: string;

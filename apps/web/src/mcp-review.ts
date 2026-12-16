@@ -1,7 +1,7 @@
 import { App } from '@modelcontextprotocol/ext-apps';
 import { z } from 'zod';
 import type { PolicyDocument } from '../../../lib/policy-document.mjs';
-import { renderPolicyDocument } from '../../../public/policy-document.js';
+import { renderPolicyDocument } from './canvas/policy-review/render.tsx';
 import { mountDevelopmentApproval } from './mcp-development-approval.js';
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);

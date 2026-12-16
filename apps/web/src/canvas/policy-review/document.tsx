@@ -74,9 +74,9 @@ function MarkdownBody({ policy, level }: { policy: PolicyMarkdown; level: number
   </>;
 }
 
-export function PolicyContent({ policy, source }: { policy: ParsedPolicy; source: string }) {
+export function PolicyContent({ policy, source, level = 3 }: { policy: ParsedPolicy; source: string; level?: number }) {
   if (policy && 'html' in policy) {
-    return policy.html.trim() ? <MarkdownBody policy={policy} level={3} /> : <GherkinBody policy={null} source={source} />;
+    return policy.html.trim() ? <MarkdownBody policy={policy} level={level} /> : <GherkinBody policy={null} source={source} />;
   }
-  return <GherkinBody policy={policy} source={source} />;
+  return <GherkinBody policy={policy} source={source} level={level} />;
 }

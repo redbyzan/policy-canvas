@@ -829,6 +829,7 @@
             "test/cucumber/canvas-ux-p1.steps.mjs"
           ],
           "inputs": [
+            "apps/web/src/canvas/conversations/web-evidence.tsx",
             "test/cucumber/canvas-fixture.mjs",
             "public/index.html",
             "public/styles.css",
@@ -1219,6 +1220,7 @@
             "test/cucumber/canvas-ux-p2.steps.mjs"
           ],
           "inputs": [
+            "apps/web/src/canvas/policy-review/render.tsx",
             "apps/web/src/canvas/product-tests/index.tsx",
             "apps/web/src/canvas/product-tests/summary.ts",
             "apps/web/src/canvas/product-tests/view.tsx",
