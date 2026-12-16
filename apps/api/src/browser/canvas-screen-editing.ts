@@ -20,6 +20,8 @@ import {
   policyState,
   previewState,
   workspaceState,
+  type DialogueArea,
+  type FrameEditor,
 } from './canvas-state.js';
 import {
   areaTranslateParts,
@@ -32,17 +34,65 @@ import {
   matchesDesignArea,
 } from './composer-edit.mjs';
 
-export function createArea({ composerCommands, conversationsCommands, creationCommands, navigationCommands, shellCommands }) {
-  const areaDrafts = new Map();
-  let preparingArea;
-  let shownAreaProgress;
+import type { AreaMetrics, ScreenAreaAction, ScreenAreaStatusPatch } from '../../../../lib/canvas-screen-area.mjs';
+import type { HtmlAreaPatch, ScreenEditValue } from '../../../../lib/composer-edit.mjs';
+import type { AreaViewControl, ScreenSelection } from '../../../../lib/screen-selection.mjs';
+import type { Message } from '../../../../lib/policy.mjs';
+import type { ScreenWork, Workspace } from '../workspace.js';
+import type {
+  AreaDraft, AreaMode, AreaSelection, AreaValue, EditMetrics, HtmlContext, PausedEdit, ScreenEditing,
+} from './canvas-area-state.js';
+import type { createComposer } from './canvas-composer.js';
+import type { createConversations } from './canvas-conversation-flow.js';
+import type { createCreation } from './canvas-creation.js';
+import type { createNavigation } from './canvas-navigation.js';
+import type { createShell } from './canvas-workspace-view.js';
+
+type SavedAreaEditor = FrameEditor & { selector: string };
+
+/** Messages the board posts for the area editor; the board owns the contract, so fields are read defensively. */
+type BoardPoint = { x?: unknown; y?: unknown };
+type BoardAreaItem = {
+  frameId: string; anchor?: ScreenSelection['anchor']; section?: ScreenSelection['section']; label?: unknown; point?: BoardPoint;
+  inspectHtml?: boolean; reviewImportId?: number; htmlContext?: HtmlContext; view?: AreaViewControl[];
+};
+type EditItem = { designRevision?: string; component?: string };
+type AreaCommands = {
+  composerCommands: Pick<ReturnType<typeof createComposer>, 'renderComposer' | 'loadComposer' | 'sendDialogue' | 'setEditingPlaceholder'>;
+  conversationsCommands: Pick<ReturnType<typeof createConversations>, 'saveHistoryPosition' | 'conversationKey'>;
+  creationCommands: Pick<ReturnType<typeof createCreation>, 'reviewCanvasChange'>;
+  navigationCommands: Pick<ReturnType<typeof createNavigation>, 'openTab' | 'select'>;
+  shellCommands: Pick<ReturnType<typeof createShell>, 'perform' | 'renderWork'>;
+};
+type StartOptions = { preselect?: boolean; resume?: PausedEdit; fromConversation?: boolean };
+type InspectOptions = { mode?: AreaMode; importedDraft?: string; focusManual?: boolean };
+type SavedEdit = NonNullable<ScreenWork['screenEdit']>;
+
+const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+const coarsePointer = () => matchMedia('(pointer: coarse)').matches;
+const isPoint = (value: BoardPoint | undefined): value is { x: number; y: number } => finite(value?.x) && finite(value?.y);
+const isSize = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 4096;
+const hasComputed = (metrics: AreaMetrics | undefined): metrics is EditMetrics => Boolean(metrics?.computed);
+/** Ids are static markup, so lookups are non-optional; the message box and area fields are narrowed to their tags. */
+const el = (id: string) => ui[id]!;
+const messageField = () => el('message') as HTMLTextAreaElement;
+const workspaceRoot = () => workspace!;
+const pausedFor = (frameId: string | undefined) => frameId === undefined ? undefined : editState.pausedScreenEdits.get(frameId);
+const isObjectPatch = (patch: AreaValue | undefined): patch is HtmlAreaPatch => typeof patch === 'object' && patch !== null;
+const patchStyles = (patch: AreaValue | undefined) => isObjectPatch(patch) ? patch.styles : undefined;
+const hasSelector = (editor: FrameEditor): editor is SavedAreaEditor => Boolean(editor.selector);
+
+export function createArea({ composerCommands, conversationsCommands, creationCommands, navigationCommands, shellCommands }: AreaCommands) {
+  const areaDrafts = new Map<string, string>();
+  let preparingArea: AreaSelection | undefined;
+  let shownAreaProgress: { frameId: string; selector: string; status: string } | undefined;
   let previewCheckSequence = 0;
-  let directSaveTimer;
-  const screenStatus = mountScreenAreaStatus(ui['screen-edit-controls'], runEditAction);
+  let directSaveTimer: ReturnType<typeof setTimeout> | undefined;
+  const screenStatus = mountScreenAreaStatus(el('screen-edit-controls'), runEditAction);
   const selectionView = mountAreaSelection({
-    composer: ui['canvas-selection-slot'],
-    progress: ui['canvas-area-progress-slot'],
-    attached: ui['ai-area-context-slot'],
+    composer: el('canvas-selection-slot'),
+    progress: el('canvas-area-progress-slot'),
+    attached: el('ai-area-context-slot'),
   }, {
     submit: submitAreaRequest,
     updateDraft: updateAreaDraft,
@@ -59,61 +109,61 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
     detach: detachArea,
   });
   const { form: areaComposer, message: areaMessage } = selectionView;
-  const manualFields = ui['area-edit-fields'];
+  const manualFields = el('area-edit-fields');
   const manualView = mountManualAreaFields(manualFields);
   const toolbar = mountAreaToolbar({
-    modes: ui['area-edit-modes-slot'], history: ui['area-edit-history-slot'],
+    modes: el('area-edit-modes-slot'), history: el('area-edit-history-slot'),
   }, {
     setMode(mode) {
       if (!editState.screenEditing) return;
       editState.screenEditing.areaMode = mode;
       composerCommands.renderComposer();
-      if (mode === 'ai' && !matchMedia('(pointer: coarse)').matches) ui.message.focus({ preventScroll: true });
+      if (mode === 'ai' && !coarsePointer()) messageField().focus({ preventScroll: true });
     },
     selectParent: () => boardAction('workspace:area-parent'),
     history(action) {
       const edit = editState.screenEditing;
-      const [from, to] = action === 'undo' ? ['past', 'future'] : ['future', 'past'];
+      const [from, to] = action === 'undo' ? (['past', 'future'] as const) : (['future', 'past'] as const);
       if (activity.busy || edit?.original || !edit?.[from].length) return;
       edit[to].push(areaPatch(edit));
       edit.activeInput = undefined;
-      showAreaPatch(edit, edit[from].pop());
+      showAreaPatch(edit, edit[from].pop() ?? null);
     },
   });
 
-  function screenEditWork(editor = editState.screenEditing?.editor) {
+  function screenEditWork(editor: FrameEditor | undefined = editState.screenEditing?.editor): SavedEdit | undefined {
     if (!editor) return;
     const record = work(editor.frameId);
-    return [record.screenEdit, ...(record.screenEditArchive ?? [])].find(edit =>
+    return [record.screenEdit, ...(record.screenEditArchive ?? [])].find((edit): edit is SavedEdit =>
       edit?.artifact === editor.artifact && edit.designRevision === editor.designRevision &&
       [edit.applied, edit.preview].every(value => value === undefined || isScreenEditValue(editor, value)));
   }
 
-  function editPreviewState(edit) {
+  function editPreviewState(edit: Pick<SavedEdit, 'preview' | 'applied'> | undefined) {
     return edit?.preview ? '적용 전' : edit?.applied ? '적용됨' : '시안 없음';
   }
 
-  function areaPatch(edit = editState.screenEditing) {
+  function areaPatch(edit: Pick<ScreenEditing, 'editor' | 'direct'> | undefined = editState.screenEditing): AreaValue {
     const saved = screenEditWork(edit?.editor);
     return edit?.direct ? edit.direct.patch : saved?.preview ?? saved?.applied ?? null;
   }
 
-  function sameAreaPatch(left, right) {
+  function sameAreaPatch(left: AreaValue | undefined, right: AreaValue | undefined) {
     return JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
   }
 
-  function canResizeArea(edit) {
+  function canResizeArea(edit: ScreenEditing) {
     const context = edit.selection?.htmlContext;
     const tag = edit.selection?.anchor.tagName;
     const position = edit.metrics?.computed ?? context?.computed;
-    return Boolean(context && tag && !['html', 'body'].includes(tag) && !['contents', 'none'].includes(position?.display));
+    return Boolean(context && tag && !['html', 'body'].includes(tag) && !['contents', 'none'].includes(position?.display ?? ''));
   }
 
-  function renderManualEdit(current) {
+  function renderManualEdit(current?: AreaValue) {
     const edit = editState.screenEditing;
     const context = edit?.selection?.htmlContext;
     const enabled = Boolean(context);
-    const manual = enabled && edit.areaMode !== 'ai';
+    const manual = enabled && edit?.areaMode !== 'ai';
     const parentDisabled = activity.busy || !edit?.selected;
     const locked = parentDisabled || Boolean(edit?.original);
     toolbar.set({
@@ -121,36 +171,36 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
       undoDisabled: locked || !edit?.past.length,
       redoDisabled: locked || !edit?.future.length,
     });
-    ui['panel-ai'].toggleAttribute('data-area-manual', manual);
-    ui['conversation-history'].hidden = manual;
-    if (!manual) {
+    el('panel-ai').toggleAttribute('data-area-manual', manual);
+    el('conversation-history').hidden = manual;
+    if (!manual || !edit || !context) {
       manualView.render({ visible: false });
       return;
     }
 
     manualView.render(manualAreaView({
-      context, metrics: edit.metrics, patch: edit.original ? undefined : current,
+      context, metrics: edit.metrics, patch: edit.original || !isObjectPatch(current) ? undefined : current,
       spacing: edit.editor.spacing, locked, resizable: canResizeArea(edit),
     }));
   }
 
-  function editStyleValue(name, px) {
+  function editStyleValue(name: string, px: number) {
     if (name === 'gap' || name.startsWith('padding-')) {
-      const context = editState.screenEditing.selection.htmlContext;
-      const isGapToken = token => /^--(?:.*[-_])?(space|spacing|gap)(?:[-_]|$)/.test(token);
-      const token = Object.entries(context.tokens ?? {}).find(([token, value]) => isGapToken(token) && value === px + 'px')?.[0];
+      const context = editState.screenEditing?.selection?.htmlContext;
+      const isGapToken = (token: string) => /^--(?:.*[-_])?(space|spacing|gap)(?:[-_]|$)/.test(token);
+      const token = Object.entries(context?.tokens ?? {}).find(([token, value]) => isGapToken(token) && value === px + 'px')?.[0];
       if (token) return 'var(' + token + ')';
     }
     return px + 'px';
   }
 
-  function recordAreaStep(edit, before) {
+  function recordAreaStep(edit: Pick<ScreenEditing, 'past' | 'future'>, before: AreaValue) {
     edit.past.push(before);
     if (edit.past.length > 50) edit.past.shift();
     edit.future.length = 0;
   }
 
-  function showAreaPatch(edit, patch) {
+  function showAreaPatch(edit: ScreenEditing, patch: AreaValue) {
     const saved = screenEditWork(edit.editor);
     edit.direct = sameAreaPatch(patch, saved?.preview ?? saved?.applied) ? undefined : { patch };
     clearTimeout(directSaveTimer);
@@ -160,7 +210,7 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
     renderScreenEdit();
   }
 
-  function changeAreaPreview(styles, text, input) {
+  function changeAreaPreview(styles: Record<string, string>, text?: string, input?: HTMLElement) {
     const edit = editState.screenEditing;
     if (activity.busy || !edit?.selected || edit.original || !edit.selection?.htmlContext) return;
     const current = areaPatch(edit);
@@ -175,12 +225,13 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
     showAreaPatch(edit, patch);
   }
 
-  async function stageDirectEdit(edit = editState.screenEditing) {
+  async function stageDirectEdit(edit: ScreenEditing | undefined = editState.screenEditing) {
     if (!edit?.direct) return;
     clearTimeout(directSaveTimer);
     const { editor, selection, direct } = edit;
+    if (!selection?.htmlContext) return;
     const { htmlContext: { computed, editableText, tokens }, ...screenSelection } = selection;
-    workspaceState.state = await request('/api/screen-edit', {
+    workspaceState.state = await request<Workspace>('/api/screen-edit', {
       frameId: editor.frameId, artifact: editor.artifact, designRevision: editor.designRevision,
       action: 'preview', patch: direct.patch, screenSelection, htmlContext: { computed, editableText, tokens },
       view: selection.view, areaMode: edit.areaMode,
@@ -188,31 +239,35 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
     if (edit.direct === direct) edit.direct = undefined;
   }
 
-  function finishAreaInput(field) {
+  /** The manual fields are inputs, selects and a textarea; the delegated listeners read their shared control properties. */
+  type AreaField = HTMLInputElement;
+
+  function finishAreaInput(field: AreaField) {
     if (editState.screenEditing?.activeInput === field) editState.screenEditing.activeInput = undefined;
   }
 
-  function changeAreaGeometry(values, input) {
+  function changeAreaGeometry(values: Record<string, string>, input?: HTMLElement) {
     const edit = editState.screenEditing;
     const display = edit?.metrics?.computed.display ?? edit?.selection?.htmlContext?.computed.display;
     changeAreaPreview(display === 'inline' ? { display: 'inline-block', ...values } : values, undefined, input);
   }
 
-  function previewAreaInput(field) {
+  function previewAreaInput(field: AreaField) {
     if (field.id === 'area-edit-text') return changeAreaPreview({}, field.value, field);
-    if (field.type === 'color') return changeAreaPreview({ [field.dataset.style]: field.value }, undefined, field);
+    if (field.type === 'color') return changeAreaPreview({ [field.dataset.style!]: field.value }, undefined, field);
     const property = field.dataset.length ?? field.dataset.size;
     const axis = field.dataset.translateAxis;
     if ((!property && axis === undefined) || field.value === '' || !field.validity.valid) return;
     const computed = editState.screenEditing?.metrics?.computed ?? editState.screenEditing?.selection?.htmlContext?.computed;
     if (axis !== undefined) {
-      const values = areaTranslateParts(areaPatch()?.styles?.translate ?? computed?.translate);
+      const values = areaTranslateParts(patchStyles(areaPatch())?.translate ?? computed?.translate);
       values[Number(axis)] = field.valueAsNumber + 'px';
       changeAreaGeometry({ translate: values.join(' ') }, field);
       return;
     }
-    const values = { [property]: editStyleValue(property, field.valueAsNumber) };
-    if (property === 'border-width' && field.valueAsNumber > 0 && ['none', 'hidden'].includes(computed?.['border-top-style'])) {
+    if (property === undefined) return;
+    const values: Record<string, string> = { [property]: editStyleValue(property, field.valueAsNumber) };
+    if (property === 'border-width' && field.valueAsNumber > 0 && ['none', 'hidden'].includes(computed?.['border-top-style'] ?? '')) {
       values['border-style'] = 'solid';
     }
     if (field.dataset.size) changeAreaGeometry(values, field);
@@ -225,8 +280,11 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
       screenStatus.render({ visible: false });
       return renderManualEdit();
     }
-    const view = { visible: true, buttons: {} };
-    const button = (name, state) => { view.buttons[name] = { ...view.buttons[name], ...state }; };
+    const buttons: NonNullable<ScreenAreaStatusPatch['buttons']> = {};
+    const view: ScreenAreaStatusPatch = { visible: true, buttons };
+    const button = (name: ScreenAreaAction, state: NonNullable<ScreenAreaStatusPatch['buttons']>[ScreenAreaAction]) => {
+      buttons[name] = { ...buttons[name], ...state };
+    };
     const { editor } = screenEditing;
     const edit = screenEditWork();
     const current = areaPatch();
@@ -270,7 +328,7 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
     button('reset', { hidden: !edit?.applied || !screenEditing.selected });
     button('view-html', { hidden: !html || !changed || !verified || !screenEditing.selected });
     button('reopen', { hidden: !screenEditing.unavailable });
-    for (const action of ['compare', 'apply', 'discard', 'reset', 'view-html']) button(action, { disabled: activity.busy });
+    for (const action of ['compare', 'apply', 'discard', 'reset', 'view-html'] as const) button(action, { disabled: activity.busy });
     if (screenEditing.original) button('apply', { disabled: true });
     if (html) {
       composerCommands.setEditingPlaceholder('예: 문구는 그대로 두고, 버튼을 조금 더 넓혀 줘');
@@ -286,21 +344,21 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
                 : latest?.previewResult === 'unchanged' ? '새로 표시할 시안이 없습니다.' : '';
       view.visible = Boolean(view.status);
       button('compare', { label: screenEditing.original ? '시안 보기' : '원본 보기',
-        hidden: view.buttons.compare.hidden || (changed && !screenEditing.original && !verified) });
+        hidden: buttons.compare?.hidden || (changed && !screenEditing.original && !verified) });
     } else view.designHidden = false;
     screenStatus.render(view);
   }
 
-  function visibleDraft(editing) {
+  function visibleDraft(editing: ScreenEditing) {
     const patch = editing.direct ? editing.direct.patch : screenEditWork(editing.editor)?.preview;
     return isHtmlAreaPatch(patch) && sameAreaPatch(patch, editing.verifiedPatch) ? patch : null;
   }
 
-  function pauseScreenEdit(editing) {
+  function pauseScreenEdit(editing: ScreenEditing) {
     const { editor, selection } = editing;
     if (!editing.selected || !editing.verifiesPreview || !selection?.htmlContext) return;
     const saved = screenEditWork(editor);
-    const draft = {
+    const draft: AreaDraft = {
       selector: editor.selector,
       component: editor.component,
       anchor: saved?.resume?.selection.anchor ?? selection.anchor,
@@ -314,53 +372,54 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
     return draft;
   }
 
-  function isSavedAreaEditor(editor) {
+  function isSavedAreaEditor(editor: FrameEditor): editor is SavedAreaEditor {
     const frame = navigationState.frames.get(editor.frameId);
-    return frame?.html && editor.property === 'html-area' && editor.artifact === frame.artifact && editor.selector;
+    return Boolean(frame?.html && editor.property === 'html-area' && editor.artifact === frame.artifact && hasSelector(editor));
   }
 
-  function savedAreaEditor(frameId, designRevision) {
+  function savedAreaEditor(frameId: string, designRevision: string | undefined) {
     if (!designRevision) return;
-    return workspaceState.frameEditors.find(editor =>
+    return workspaceState.frameEditors.find((editor): editor is SavedAreaEditor =>
       editor.frameId === frameId && editor.designRevision === designRevision && isSavedAreaEditor(editor));
   }
 
-  function savedAreaSelections(editor, edit) {
+  function savedAreaSelections(editor: FrameEditor, edit: SavedEdit | undefined) {
     return (edit?.history ?? []).flatMap(({ policyRequest }) => {
       const area = policyRequest?.area;
       return area?.artifact === editor.artifact && matchesDesignArea(editor, area.anchor) ? [area] : [];
     });
   }
 
-  function savedAreaQuotes(selections) {
-    return [...new Set(selections.map(({ anchor }) => anchor.textQuote).filter(Boolean))];
+  function savedAreaQuotes(selections: ScreenSelection[]) {
+    return [...new Set(selections.map(({ anchor }) => anchor.textQuote).filter((quote): quote is string => Boolean(quote)))];
   }
 
-  function savedAreaSession(editor, edit) {
+  function savedAreaSession(editor: SavedAreaEditor, edit: SavedEdit): PausedEdit | undefined {
     const previousSelections = savedAreaSelections(editor, edit);
     // Older drafts may have a policy-turn anchor, or only the registered edit rule.
-    const segment = editor.selector.split(' > ').at(-1);
+    const segment = editor.selector.split(' > ').at(-1) ?? '';
+    // The registered-rule fallback carries only the anchor fields the rule knows; the board fills in the rest.
     const selection = edit.resume?.selection ?? previousSelections.at(-1) ?? {
       artifact: editor.artifact, label: editor.label, section: { kind: 'section', title: editor.label },
       anchor: { cssPath: editor.selector, stableId: segment.startsWith('#') ? segment.slice(1) : null,
         tagName: segment.startsWith('#') ? null : segment.split(':')[0] },
-    };
+    } as ScreenSelection;
     if (!matchesDesignArea(editor, selection.anchor)) return;
     const view = edit.resume?.view;
-    const draft = { selector: editor.selector, component: editor.component, anchor: selection.anchor, view,
+    const draft: AreaDraft = { selector: editor.selector, component: editor.component, anchor: selection.anchor, view,
       textQuotes: savedAreaQuotes(previousSelections), patch: edit.preview ?? null, applied: edit.applied ?? null,
       conversation: edit.history?.length ? editor.designRevision : undefined };
     return { draft, editing: { editor, selection: { ...selection, frameId: editor.frameId, view },
       areaMode: edit.resume?.mode === 'manual' ? 'manual' : 'ai', past: [], future: [] } };
   }
 
-  function restoreScreenEdit(frameId) {
+  function restoreScreenEdit(frameId: string) {
     const paused = editState.pausedScreenEdits.get(frameId);
     if (paused) return paused.draft;
     if (editState.screenEditing?.editor.frameId === frameId) return;
     const record = work(frameId);
     for (const edit of [record.screenEdit, ...(record.screenEditArchive ?? [])]) {
-      if (!isHtmlAreaPatch(edit?.preview)) continue;
+      if (!edit || !isHtmlAreaPatch(edit.preview)) continue;
       const editor = savedAreaEditor(frameId, edit.designRevision);
       if (!editor || edit.artifact !== editor.artifact) continue;
       const session = savedAreaSession(editor, edit);
@@ -370,24 +429,24 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
     }
   }
 
-  function screenEditConversations(frameId) {
+  function screenEditConversations(frameId?: string) {
     return workspaceState.frameEditors.flatMap(editor => {
       if ((frameId && editor.frameId !== frameId) || !isSavedAreaEditor(editor)) return [];
       const history = screenEditWork(editor)?.history;
       if (!history?.length) return [];
       return [{ id: 'screen-edit:' + editor.designRevision, designRevision: editor.designRevision, frameId: editor.frameId,
         frameTitle: navigationState.frames.get(editor.frameId)?.title, areaLabel: editor.label, history,
-        updatedAt: history.at(-1).createdAt }];
+        updatedAt: history.at(-1)?.createdAt }];
     }).sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
   }
 
-  function openScreenEditConversation(frameId = navigationState.selected, designRevision) {
+  function openScreenEditConversation(frameId = navigationState.selected, designRevision?: string) {
     if (activity.busy || !frameId) return false;
-    const paused = editState.pausedScreenEdits.get(frameId);
+    const paused = pausedFor(frameId);
     const revision = designRevision ?? paused?.draft.conversation ?? screenEditConversations(frameId)[0]?.designRevision;
     const editor = savedAreaEditor(frameId, revision);
     const edit = editor && screenEditWork(editor);
-    if (!edit?.history.length) return false;
+    if (!editor || !edit?.history.length) return false;
     if (editState.screenEditing?.editor === editor && editState.screenEditing.selected) {
       editState.screenEditing.areaMode = 'ai';
       navigationCommands.openTab('ai');
@@ -406,25 +465,25 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
     return true;
   }
 
-  async function rememberScreenEdit(editing) {
+  async function rememberScreenEdit(editing: ScreenEditing) {
     const { editor, selection } = editing;
     const saved = screenEditWork(editor);
     if (!saved?.preview || !selection) return;
     if (saved.resume?.mode === editing.areaMode && saved.resume.selection.anchor.cssPath === selection.anchor.cssPath &&
         JSON.stringify(saved.resume.view) === JSON.stringify(selection.view)) return;
     const { htmlContext, ...screenSelection } = selection;
-    workspaceState.state = await request('/api/screen-edit', {
+    workspaceState.state = await request<Workspace>('/api/screen-edit', {
       frameId: editor.frameId, artifact: editor.artifact, designRevision: editor.designRevision, action: 'remember',
       screenSelection, view: selection.view, areaMode: editing.areaMode,
     });
   }
 
-  function exitScreenEdit(closeFrame, redraw = true, pause = true) {
+  function exitScreenEdit(closeFrame: boolean, redraw = true, pause = true) {
     if (!editState.screenEditing) return;
     const editing = editState.screenEditing;
     const frameId = editing.editor.frameId;
     if (conversationActive()) conversationsCommands.saveHistoryPosition();
-    const draft = pause ? pauseScreenEdit(editing) : editState.pausedScreenEdits.get(frameId)?.draft;
+    const draft = pause ? pauseScreenEdit(editing) : pausedFor(frameId)?.draft;
     editState.screenEditing = undefined;
     editState.openingAreaRequest = undefined;
     const url = canvasHistory.currentUrl();
@@ -433,7 +492,7 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
       url.searchParams.delete('panel');
       canvasHistory.replace(url);
     }
-    workspace.removeAttribute('data-screen-edit');
+    workspaceRoot().removeAttribute('data-screen-edit');
     if (closeFrame) {
       boardAction('workspace:edit-close', { draft, applied: screenEditWork(editing.editor)?.applied ?? null });
       editState.areaPicking = false;
@@ -442,14 +501,15 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
     if (redraw && conversationActive()) navigationCommands.openTab(closeFrame && editing.verifiesPreview ? 'screen' : 'ai', false);
     if (editing.direct && !activity.busy) void shellCommands.perform('', async () => {
       await stageDirectEdit(editing);
-      if (draft && editState.pausedScreenEdits.get(frameId)?.editing === editing) {
+      if (draft && pausedFor(frameId)?.editing === editing) {
         draft.patch = visibleDraft(editing);
         boardAction('workspace:store-area-draft', { frameId, draft });
       }
     });
   }
 
-  function startScreenEdit(area, editor = workspaceState.frameEditor, areaMode = 'ai', { preselect = Boolean(area), resume, fromConversation = false } = {}) {
+  function startScreenEdit(area?: AreaSelection, editor: FrameEditor | null | undefined = workspaceState.frameEditor, areaMode: AreaMode = 'ai',
+    { preselect = Boolean(area), resume, fromConversation = false }: StartOptions = {}): void {
     if (activity.busy) return;
     if (editState.screenEditing && !area) return exitScreenEdit(true);
     if (!editor || navigationState.selected !== editor.frameId) return;
@@ -466,7 +526,7 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
       past: resume?.editing.past ?? [], future: resume?.editing.future ?? [], direct: resume?.editing.direct,
       noNewVisiblePreview: resume?.editing.noNewVisiblePreview };
     previewState.designPreviewRevision = editor.designRevision;
-    workspace.setAttribute('data-screen-edit', '');
+    workspaceRoot().setAttribute('data-screen-edit', '');
     composerCommands.loadComposer();
     navigationCommands.openTab('ai');
     boardAction('workspace:edit-open', { frameId: editor.frameId,
@@ -474,23 +534,24 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
       selector: editor.property === 'html-area' ? editor.selector : undefined, resume: resume?.draft });
   }
 
-  function areaForDialogue(frameId) {
+  function areaForDialogue(frameId: string | undefined): DialogueArea | undefined {
     if (editState.screenEditing) return editState.screenEditing.selection;
     return conversationState.dialogueArea?.frameId === frameId ? conversationState.dialogueArea : undefined;
   }
 
-  function areaDraftKey(area) {
+  function areaDraftKey(area: Pick<DialogueArea, 'frameId' | 'anchor'>) {
     return JSON.stringify([conversationsCommands.conversationKey(area.frameId, false), area.anchor.cssPath]);
   }
 
-  function areaEditor(area) {
+  function areaEditor(area: AreaSelection | undefined) {
     return area && workspaceState.frameEditors.find(editor => editor.frameId === area.frameId &&
       (editor.property === 'html-area') === Boolean(area.htmlContext) && matchesDesignArea(editor, area.anchor));
   }
 
   function positionAreaComposer() {
     const { clientWidth: width, clientHeight: height } = board;
-    const { x, y } = editState.areaPoint ?? {};
+    const x = editState.areaPoint?.x ?? NaN;
+    const y = editState.areaPoint?.y ?? NaN;
     const anchorVisible = x >= 0 && x <= width && y >= 0 && y <= height;
     // The on-screen keyboard can shrink the board past the selected area.
     areaComposer.hidden = !editState.areaComposerOpen || (!anchorVisible && !areaComposer.matches(':focus-within'));
@@ -530,11 +591,11 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
 
   function renderAreaProgress() {
     const pending = conversationState.dialoguePending?.intent === 'design' ? conversationState.dialoguePending : undefined;
-    const area = pending?.area ?? editState.openingAreaRequest?.area ?? preparingArea;
+    const area: DialogueArea | undefined = pending?.area ?? editState.openingAreaRequest?.area ?? preparingArea;
     const status = area?.frameId === navigationState.selected && area
       ? pending?.cancelling ? '시안 생성을 중지하는 중…' : pending ? 'AI가 시안을 만드는 중…' : '선택한 영역을 준비하는 중…'
       : '';
-    const current = status ? { frameId: area.frameId, selector: area.anchor.cssPath, status } : undefined;
+    const current = area && status ? { frameId: area.frameId, selector: area.anchor.cssPath, status } : undefined;
     if (shownAreaProgress?.frameId !== current?.frameId || shownAreaProgress?.selector !== current?.selector ||
         shownAreaProgress?.status !== current?.status) {
       if (shownAreaProgress && shownAreaProgress.frameId !== current?.frameId) {
@@ -542,15 +603,15 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
       }
       if (current) boardAction('workspace:area-progress', current);
       shownAreaProgress = current;
-      selectionView.set({ progress: current ? area.label + ' · ' + status : '' });
+      selectionView.set({ progress: area && current ? area.label + ' · ' + status : '' });
     }
   }
 
-  async function bindAreaEditor(area) {
+  async function bindAreaEditor(area: AreaSelection) {
     const existing = areaEditor(area);
     if (existing) return existing;
     const { htmlContext, ...screenSelection } = area;
-    const result = await request('/api/screen-edit/area', {
+    const result = await request<{ state: Workspace; editor: FrameEditor }>('/api/screen-edit/area', {
       frameId: area.frameId, screenSelection, mode: 'html',
     });
     workspaceState.state = result.state;
@@ -558,13 +619,15 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
     return result.editor;
   }
 
-  async function inspectHtmlArea(area, { mode = editState.screenEditing?.areaMode ?? 'manual', importedDraft, focusManual = false } = {}) {
+  async function inspectHtmlArea(area: AreaSelection,
+    { mode = editState.screenEditing?.areaMode ?? 'manual', importedDraft, focusManual = false }: InspectOptions = {}) {
     if (activity.busy) return;
     if (!focusManual) {
       editState.areaComposerOpen = false;
       renderAreaContext();
     }
-    let editor;
+    // Assigned inside the callback below; the cast stops control-flow narrowing from fixing it at `undefined`.
+    let editor = undefined as FrameEditor | undefined;
     await shellCommands.perform('', async () => {
       await stageDirectEdit();
       editor = await bindAreaEditor(area);
@@ -574,41 +637,45 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
     startScreenEdit(area, editor, mode);
     if (focusManual) toolbar.focusManual();
     if (importedDraft) {
-      const text = ui.message.value && ui.message.value !== importedDraft
-        ? ui.message.value + '\n\n' + importedDraft : importedDraft;
-      if (text.length <= ui.message.maxLength) {
-        ui.message.value = text;
-        ui.message.dispatchEvent(new Event('input', { bubbles: true }));
+      const message = messageField();
+      const text = message.value && message.value !== importedDraft
+        ? message.value + '\n\n' + importedDraft : importedDraft;
+      if (text.length <= message.maxLength) {
+        message.value = text;
+        message.dispatchEvent(new Event('input', { bubbles: true }));
         areaDrafts.delete(areaDraftKey(area));
       }
     }
   }
 
   const boardMessages = {
-    'board:area-mode'(item) {
+    'board:area-mode'(item: { frameId: string; active?: unknown }) {
       if (item.frameId === navigationState.selected && editState.areaPicking !== item.active) {
         editState.areaPicking = item.active === true;
         shellCommands.renderWork();
       }
     },
-    'board:area'(item) {
+    'board:area'(item: BoardAreaItem) {
       if (item.frameId !== navigationState.selected || !item.anchor?.cssPath || !item.section ||
-          typeof item.label !== 'string' || !Number.isFinite(item.point?.x) || !Number.isFinite(item.point?.y) ||
+          typeof item.label !== 'string' || !isPoint(item.point) ||
           editState.openingAreaRequest || preparingArea || (item.inspectHtml && activity.busy)) return;
       if (item.reviewImportId && item.reviewImportId !== bridgeState.pendingBridgeReview?.reviewImportId) return;
-      editState.selectedArea = { frameId: item.frameId, label: item.label, anchor: item.anchor, section: item.section,
-        artifact: navigationState.frames.get(item.frameId)?.artifact ?? workspaceState.project?.artifact };
+      // Frames and the project are loaded before the board can post a selection, so the artifact is known here.
+      const area: AreaSelection = { frameId: item.frameId, label: item.label, anchor: item.anchor, section: item.section,
+        artifact: (navigationState.frames.get(item.frameId)?.artifact ?? workspaceState.project?.artifact) as string };
+      editState.selectedArea = area;
       if (navigationState.frames.get(item.frameId)?.html && item.htmlContext) {
-        editState.selectedArea.htmlContext = item.htmlContext;
-        editState.selectedArea.view = item.view;
+        area.htmlContext = item.htmlContext;
+        area.view = item.view;
       }
       editState.areaPoint = item.point;
       editState.areaComposerOpen = true;
-      const draftKey = areaDraftKey(editState.selectedArea);
+      const draftKey = areaDraftKey(area);
       let draft = areaDrafts.get(draftKey) ?? '';
-      const fromBridge = bridgeState.pendingBridgeReview?.frameId === item.frameId && bridgeState.pendingBridgeReview.reviewImportId === item.reviewImportId;
+      const pendingReview = bridgeState.pendingBridgeReview;
+      const fromBridge = pendingReview?.frameId === item.frameId && pendingReview.reviewImportId === item.reviewImportId;
       if (fromBridge) {
-        const imported = bridgeState.pendingBridgeReview.text;
+        const imported = pendingReview.text;
         bridgeState.pendingBridgeReview = undefined;
         const combined = draft && draft !== imported ? draft + '\n\n' + imported : imported;
         if (combined.length <= areaMessage.maxLength) {
@@ -618,80 +685,85 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
         } else notice('기존 수정 요청과 가져온 코멘트를 합치면 3,500자를 넘습니다.', true);
       }
       areaMessage.value = draft;
-      if ((item.inspectHtml || fromBridge) && editState.selectedArea.htmlContext) {
-        void inspectHtmlArea(editState.selectedArea, fromBridge ? { mode: 'ai', importedDraft: draft } : undefined);
+      if ((item.inspectHtml || fromBridge) && area.htmlContext) {
+        void inspectHtmlArea(area, fromBridge ? { mode: 'ai', importedDraft: draft } : undefined);
         return;
       }
       renderAreaContext();
-      if (!areaComposer.hidden && !matchMedia('(pointer: coarse)').matches) areaMessage.focus({ preventScroll: true });
+      if (!areaComposer.hidden && !coarsePointer()) areaMessage.focus({ preventScroll: true });
     },
-    'board:review-import-miss'(item) {
-      if (bridgeState.pendingBridgeReview?.frameId === item.frameId && bridgeState.pendingBridgeReview.reviewImportId === item.reviewImportId) {
-        bridgeState.pendingBridgeReview.reviewImportId = undefined;
+    'board:review-import-miss'(item: { frameId: string; reviewImportId?: number }) {
+      const pendingReview = bridgeState.pendingBridgeReview;
+      if (pendingReview?.frameId === item.frameId && pendingReview.reviewImportId === item.reviewImportId) {
+        pendingReview.reviewImportId = undefined;
         notice('원래 요소를 확정할 수 없습니다. 수정할 요소를 직접 선택하세요.', false, true);
       }
     },
-    'board:area-position'(item) {
-      if (item.frameId === editState.selectedArea?.frameId && Number.isFinite(item.point?.x) && Number.isFinite(item.point?.y)) {
+    'board:area-position'(item: { frameId: string; point?: BoardPoint }) {
+      if (item.frameId === editState.selectedArea?.frameId && isPoint(item.point)) {
         editState.areaPoint = item.point;
         positionAreaComposer();
       }
     },
-    'board:area-closed'(item) {
+    'board:area-closed'(item: { frameId: string }) {
       if (item.frameId === editState.selectedArea?.frameId) {
         editState.selectedArea = undefined;
         editState.areaComposerOpen = false;
         renderAreaContext();
       }
     },
-    'board:edit-selected'(item) {
-      if (item.designRevision && item.designRevision === editState.screenEditing?.editor.designRevision &&
-          item.component === editState.screenEditing.editor.component) {
-        editState.screenEditing.selected = true;
-        editState.screenEditing.verifiesPreview = item.verifiesPreview === true;
-        if (item.area?.htmlContext && editState.screenEditing.selection) {
-          editState.screenEditing.selection = { ...editState.screenEditing.selection, htmlContext: item.area.htmlContext,
-            view: item.area.view ?? editState.screenEditing.selection.view };
+    'board:edit-selected'(item: EditItem & { frameId: string; verifiesPreview?: boolean;
+      area?: { htmlContext?: HtmlContext; view?: AreaViewControl[] } }) {
+      const editing = editState.screenEditing;
+      if (editing && item.designRevision && item.designRevision === editing.editor.designRevision &&
+          item.component === editing.editor.component) {
+        editing.selected = true;
+        editing.verifiesPreview = item.verifiesPreview === true;
+        if (item.area?.htmlContext && editing.selection) {
+          editing.selection = { ...editing.selection, htmlContext: item.area.htmlContext,
+            view: item.area.view ?? editing.selection.view };
         }
         editState.pausedScreenEdits.delete(item.frameId);
-        if (areaEditor(editState.selectedArea) === editState.screenEditing.editor) editState.screenEditing.selection ??= editState.selectedArea;
+        if (areaEditor(editState.selectedArea) === editing.editor) editing.selection ??= editState.selectedArea;
         const areaRequest = editState.openingAreaRequest;
         editState.openingAreaRequest = undefined;
         if (areaRequest) composerCommands.sendDialogue('design', areaRequest);
         composerCommands.renderComposer();
-        if (!areaRequest && editState.screenEditing.areaMode === 'ai' && !matchMedia('(pointer: coarse)').matches) {
-          ui.message.focus({ preventScroll: true });
+        if (!areaRequest && editState.screenEditing?.areaMode === 'ai' && !coarsePointer()) {
+          messageField().focus({ preventScroll: true });
         }
       }
     },
-    'board:edit-resize'(item) {
-      if (editState.screenEditing?.editor.designRevision === item.designRevision && editState.screenEditing.resizable &&
-          [item.width, item.height].every(value => Number.isInteger(value) && value >= 1 && value <= 4096)) {
-        changeAreaGeometry({ width: item.width + 'px', height: item.height + 'px' });
+    'board:edit-resize'(item: EditItem & { width?: unknown; height?: unknown }) {
+      const { width, height } = item;
+      if (editState.screenEditing && editState.screenEditing.editor.designRevision === item.designRevision && editState.screenEditing.resizable &&
+          isSize(width) && isSize(height)) {
+        changeAreaGeometry({ width: width + 'px', height: height + 'px' });
       }
     },
-    'board:edit-move'(item) {
-      if (editState.screenEditing?.editor.designRevision === item.designRevision && editState.screenEditing.resizable &&
+    'board:edit-move'(item: EditItem & { translate?: unknown }) {
+      if (editState.screenEditing && editState.screenEditing.editor.designRevision === item.designRevision && editState.screenEditing.resizable &&
           typeof item.translate === 'string' && CSS.supports('translate', item.translate)) {
         changeAreaGeometry({ translate: item.translate });
       }
     },
-    'board:edit-order'(item) {
-      if (editState.screenEditing?.editor.designRevision === item.designRevision &&
-          editState.screenEditing.editor.component === item.component && editState.screenEditing.reorderable && isAreaChildOrder(item.childOrder)) {
+    'board:edit-order'(item: EditItem & { childOrder?: unknown }) {
+      const editing = editState.screenEditing;
+      if (editing && editing.editor.designRevision === item.designRevision &&
+          editing.editor.component === item.component && editing.reorderable && isAreaChildOrder(item.childOrder)) {
         const current = areaPatch();
-        const patch = { styles: {}, ...current, childOrder: item.childOrder };
+        const patch: HtmlAreaPatch = { styles: {}, ...(isObjectPatch(current) ? current : undefined), childOrder: item.childOrder };
         if (!sameAreaPatch(current, patch)) {
-          editState.screenEditing.activeInput = undefined;
-          recordAreaStep(editState.screenEditing, current);
-          showAreaPatch(editState.screenEditing, patch);
+          editing.activeInput = undefined;
+          recordAreaStep(editing, current);
+          showAreaPatch(editing, patch);
         }
       }
     },
-    'board:preview-result'(item) {
+    'board:preview-result'(item: EditItem & { check?: number; changed?: boolean; changedSinceRequest?: boolean }) {
       const editing = editState.screenEditing;
-      if (editing?.editor.designRevision === item.designRevision &&
-          editing.editor.component === item.component && editing.previewCheck?.id === item.check) {
+      if (editing && editing.editor.designRevision === item.designRevision &&
+          editing.editor.component === item.component && editing.previewCheck && editing.previewCheck.id === item.check) {
         editing.previewCheck.changed = item.changed;
         editing.verifiedPatch = item.changed ? editing.previewCheck.patch : undefined;
         if (editing.previewCheck.comparePrevious) {
@@ -700,14 +772,14 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
         renderScreenEdit();
       }
     },
-    'board:edit-metrics'(item) {
-      if (editState.screenEditing?.editor.designRevision === item.designRevision &&
-          editState.screenEditing.editor.component === item.component && item.metrics?.computed) {
+    'board:edit-metrics'(item: EditItem & { metrics?: AreaMetrics }) {
+      if (editState.screenEditing && editState.screenEditing.editor.designRevision === item.designRevision &&
+          editState.screenEditing.editor.component === item.component && hasComputed(item.metrics)) {
         editState.screenEditing.metrics = item.metrics;
         renderManualEdit(areaPatch());
       }
     },
-    'board:edit-closed'(item) {
+    'board:edit-closed'(item: EditItem & { switchingScreen?: boolean }) {
       if (item.designRevision && item.designRevision === editState.screenEditing?.editor.designRevision) {
         if (item.switchingScreen && !editState.screenEditing.verifiesPreview &&
             screenEditWork()?.history.some(message => message.policyRequest)) {
@@ -716,18 +788,18 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
         } else exitScreenEdit(false);
       }
     },
-    'board:edit-close-requested'(item) {
-      if (item.designRevision === editState.screenEditing?.editor.designRevision && !activity.busy) ui['edit-screen'].click();
+    'board:edit-close-requested'(item: EditItem) {
+      if (item.designRevision === editState.screenEditing?.editor.designRevision && !activity.busy) el('edit-screen').click();
     },
-    'board:open-draft-conversation'(item) {
+    'board:open-draft-conversation'(item: { frameId: string; designRevision?: string }) {
       if (item.frameId === navigationState.selected) openScreenEditConversation(item.frameId, item.designRevision);
     },
-    'board:edit-unavailable'(item) {
+    'board:edit-unavailable'(item: EditItem) {
       if (item.designRevision && item.designRevision === editState.screenEditing?.editor.designRevision) {
         const request = editState.openingAreaRequest;
         const editing = editState.screenEditing;
         const { editor } = editing;
-        const paused = editState.pausedScreenEdits.get(editor.frameId);
+        const paused = pausedFor(editor.frameId);
         const resuming = paused?.editing.editor.designRevision === item.designRevision;
         if (editing.fromConversation) {
           editing.unavailable = true;
@@ -751,30 +823,31 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
     renderAreaContext();
   }
 
-  function resumeScreenEdit(editor = editState.pausedScreenEdits.get(navigationState.selected)?.editing.editor) {
-    const paused = editState.pausedScreenEdits.get(navigationState.selected);
+  function resumeScreenEdit(editor: FrameEditor | undefined = pausedFor(navigationState.selected)?.editing.editor) {
+    const paused = pausedFor(navigationState.selected);
     if (!paused || !editor || paused.editing.editor.designRevision !== editor.designRevision || activity.busy) return false;
-    if (editor.artifact !== navigationState.frames.get(navigationState.selected)?.artifact) return false;
+    if (editor.artifact !== (navigationState.selected === undefined ? undefined : navigationState.frames.get(navigationState.selected)?.artifact)) return false;
     clearAreaSelection();
     startScreenEdit(paused.editing.selection, editor, paused.editing.areaMode, { resume: paused });
     return true;
   }
 
   function mount() {
-    manualFields.addEventListener('input', event => previewAreaInput(event.target));
+    // Delegated listeners on the manual fields: targets are the inputs, selects, textarea and buttons the React view renders.
+    manualFields.addEventListener('input', event => previewAreaInput(event.target as AreaField));
 
-    manualFields.addEventListener('focusout', event => finishAreaInput(event.target));
+    manualFields.addEventListener('focusout', event => finishAreaInput(event.target as AreaField));
 
     manualFields.addEventListener('change', event => {
-      const { target: field } = event;
+      const field = event.target as AreaField;
       if (field.matches('input[type="number"], input[type="color"], textarea')) {
         finishAreaInput(field);
         return;
       }
       if (field.id === 'area-edit-wrap') return changeAreaPreview({ 'flex-wrap': field.checked ? 'wrap' : 'nowrap' });
       if (field.id === 'area-edit-border-style' && field.value) {
-        const values = { 'border-style': field.value };
-        const width = areaPatch()?.styles?.['border-width'];
+        const values: Record<string, string> = { 'border-style': field.value };
+        const width = patchStyles(areaPatch())?.['border-width'];
         const current = editState.screenEditing?.metrics?.computed ?? editState.screenEditing?.selection?.htmlContext?.computed;
         if (field.value !== 'none' && current?.['border-top-width'] === '0px' && (!width || width === '0px')) values['border-width'] = '1px';
         return changeAreaPreview(values);
@@ -783,22 +856,22 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
       if (field.dataset.token && field.value) return changeAreaPreview({ [field.dataset.token]: 'var(' + field.value + ')' });
       if (field.dataset.axis) {
         const property = field.dataset.axis;
-        const px = manualFields.querySelector('#area-edit-' + property + '-px').valueAsNumber || 1;
+        const px = manualFields.querySelector<HTMLInputElement>('#area-edit-' + property + '-px')!.valueAsNumber || 1;
         const value = field.value === 'fixed' ? editStyleValue(property, px) : field.value;
         if (value) changeAreaGeometry({ [property]: value });
       }
     });
 
-    manualFields.querySelector('#area-edit-direction').addEventListener('click', event => {
-      const button = event.target.closest('button[data-style]');
-      if (button) changeAreaPreview({ [button.dataset.style]: button.value });
+    manualFields.querySelector('#area-edit-direction')!.addEventListener('click', event => {
+      const button = (event.target as Element).closest<HTMLButtonElement>('button[data-style]');
+      if (button?.dataset.style !== undefined) changeAreaPreview({ [button.dataset.style]: button.value });
     });
 
-    manualFields.querySelector('#area-edit-enable').addEventListener('click', () => changeAreaPreview({ display: 'flex', 'flex-direction': 'column' }));
+    manualFields.querySelector('#area-edit-enable')!.addEventListener('click', () => changeAreaPreview({ display: 'flex', 'flex-direction': 'column' }));
 
-    ui['edit-screen'].addEventListener('click', async () => {
-      if (!navigationState.frames.get(navigationState.selected)?.html) return startScreenEdit();
-      if (editState.screenEditing?.editor.frameId === navigationState.selected) {
+    el('edit-screen').addEventListener('click', async () => {
+      if (!navigationState.frames.get(navigationState.selected ?? '')?.html) return startScreenEdit();
+      if (editState.screenEditing && editState.screenEditing.editor.frameId === navigationState.selected) {
         const editing = editState.screenEditing;
         if (editing.direct) await shellCommands.perform('', () => stageDirectEdit(editing));
         else if (editing.verifiesPreview && screenEditWork(editing.editor)?.preview) {
@@ -814,11 +887,11 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
       shellCommands.renderWork();
     });
 
-    ui['resume-screen-edit'].addEventListener('click', () => resumeScreenEdit());
+    el('resume-screen-edit').addEventListener('click', () => resumeScreenEdit());
 
   }
 
-  async function submitAreaRequest(question) {
+  async function submitAreaRequest(question: boolean) {
     const area = editState.selectedArea;
     if (!area || area.frameId !== navigationState.selected || !selectionView.canSend()) return;
     const areaRequest = { area, text: areaMessage.value };
@@ -826,7 +899,8 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
     if (!question && (registeredEditor || area.htmlContext)) {
       preparingArea = area;
       try {
-        let editor;
+        // Assigned inside the callback below; the cast stops control-flow narrowing from fixing it at `undefined`.
+        let editor = undefined as FrameEditor | undefined;
         await shellCommands.perform('', async () => {
           await stageDirectEdit();
           editor = registeredEditor ?? await bindAreaEditor(area);
@@ -834,7 +908,7 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
         if (!editor || area !== editState.selectedArea || area.frameId !== navigationState.selected) return;
         editState.areaComposerOpen = false;
         startScreenEdit(area, editor);
-        if (editState.screenEditing.selected) composerCommands.sendDialogue('design', areaRequest);
+        if (editState.screenEditing?.selected) composerCommands.sendDialogue('design', areaRequest);
         else editState.openingAreaRequest = areaRequest;
       } finally {
         preparingArea = undefined;
@@ -870,11 +944,11 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
     }
     conversationState.dialogueArea = undefined;
     renderAreaContext();
-    ui.message.focus({ preventScroll: true });
+    messageField().focus({ preventScroll: true });
   }
 
-  function runEditAction(action) {
-    if (action === 'view-html') return ui['edit-screen'].click();
+  function runEditAction(action: ScreenAreaAction) {
+    if (action === 'view-html') return el('edit-screen').click();
     if (action === 'reopen') {
       return openScreenEditConversation(editState.screenEditing?.editor.frameId, editState.screenEditing?.editor.designRevision);
     }
@@ -888,14 +962,14 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
       const editing = editState.screenEditing;
       const { editor } = editing;
       const payload = { frameId: editor.frameId, artifact: editor.artifact, designRevision: editor.designRevision, action };
-      const refresh = result => {
+      const refresh = (result: Workspace) => {
         workspaceState.state = result;
         editing.direct = undefined;
         editing.past.length = editing.future.length = 0;
         editing.original = false;
       };
       if (action === 'discard') {
-        if (screenEditWork()?.preview) void shellCommands.perform('', async () => refresh(await request('/api/screen-edit', payload)));
+        if (screenEditWork()?.preview) void shellCommands.perform('', async () => refresh(await request<Workspace>('/api/screen-edit', payload)));
         else refresh(workspaceState.state);
         renderScreenEdit();
       } else void creationCommands.reviewCanvasChange('/api/screen-edit', payload, refresh, undefined,

@@ -2,8 +2,8 @@ import type { PolicyInspection } from '../../../../lib/canvas-policy-review.mjs'
 import type { PmMode, PmStep, PmVersion } from '../../../../lib/canvas-preview.mjs';
 import type { Frame, Message, Policy, PolicySource, Project } from '../../../../lib/policy.mjs';
 import type { ReviewPrototype } from '../../../../lib/review-prototype.mjs';
-import type { DesignEditRule, ScreenEditValue } from '../../../../lib/composer-edit.mjs';
-import type { AreaViewControl, ScreenSelection } from '../../../../lib/screen-selection.mjs';
+import type { DesignEditRule } from '../../../../lib/composer-edit.mjs';
+import type { AreaSelection, PausedEdit, ScreenEditing } from './canvas-area-state.js';
 import type { ScreenDesign } from '../../../../lib/screen-authoring.mjs';
 import type { Proposal } from '../project.js';
 import type { Workspace } from '../workspace.js';
@@ -17,20 +17,12 @@ type PendingPolicyRequest = Omit<NonNullable<Message['policyRequest']>, 'frameId
 export type DialogueFeedback = { message?: string; stopped?: boolean; unrestoredText?: string };
 /** The in-flight dialogue request the composer owns; the transcript shows it as a pending message. */
 export type DialogueIntent = 'chat' | 'design' | 'propose';
-export type DialogueArea = ScreenSelection & { frameId: string; htmlContext?: Payload; view?: AreaViewControl[] };
+export type DialogueArea = AreaSelection;
+export type { ScreenEditing } from './canvas-area-state.js';
 export type DialoguePending = {
   id: string; key: string; frameId: string; conversationId?: string; intent: DialogueIntent; text: string;
   createdAt: string; attachments: AttachmentEntry[]; area?: DialogueArea;
   cancelling: boolean; cancelError?: string; requestStarted?: boolean; cancelledBeforeRequest?: boolean;
-};
-export type ScreenEditing = Payload & {
-  editor: FrameEditor;
-  selected?: string;
-  areaMode?: 'ai' | 'manual';
-  metrics?: Payload;
-  original?: boolean;
-  newPreview?: ScreenEditValue | null;
-  selection?: DialogueArea;
 };
 export type CanvasPolicy = Omit<Policy, 'scenarios'> & { digest?: string; scenarios: { id: string; title: string; frameId?: string }[] };
 export type CanvasFrame = Frame & { policies: CanvasPolicy[]; gap?: string; designRefs?: string[] };
@@ -86,7 +78,7 @@ export interface ConversationState {
 
 export interface EditState {
   screenEditing: ScreenEditing | undefined;
-  pausedScreenEdits: Map<string, ScreenEditing>;
+  pausedScreenEdits: Map<string, PausedEdit>;
   selectedArea: DialogueArea | undefined;
   areaPoint: { x: number; y: number } | undefined;
   areaComposerOpen: boolean;

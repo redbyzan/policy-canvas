@@ -5,33 +5,14 @@ import { createStore } from '../view-store.ts';
 
 export const areaMessageLimit = 3500;
 
-type SelectionView = {
-  label: string;
-  property: string;
-  canEdit: boolean;
-  canDirectEdit: boolean;
-  canSelectParent: boolean;
-  locked: boolean;
-  canSend: boolean;
-  ready: boolean;
-  attachedLabel?: string;
-  clearAttached: boolean;
-  progress: string;
-};
-type SelectionActions = {
-  submit: (question: boolean) => void;
-  updateDraft: () => void;
-  close: () => void;
-  edit: () => void;
-  selectParent: () => void;
-  detach: () => void;
-};
+import type { AreaSelectionView as SelectionView, AreaSelectionActions as SelectionActions, mountAreaSelection as mountContract } from '../../../../../lib/canvas-screen-area.mjs';
+
 const initial: SelectionView = {
   label: '', property: '', canEdit: false, canDirectEdit: false, canSelectParent: false,
   locked: false, canSend: false, ready: false, clearAttached: false, progress: '',
 };
 
-export function mountAreaSelection(hosts: { composer: HTMLElement; progress: HTMLElement; attached: HTMLElement }, actions: SelectionActions) {
+export function mountAreaSelection(hosts: { composer: HTMLElement; progress: HTMLElement; attached: HTMLElement }, actions: SelectionActions): ReturnType<typeof mountContract> {
   const store = createStore(initial);
 
   function Selection() {

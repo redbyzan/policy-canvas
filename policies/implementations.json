@@ -19,7 +19,8 @@
       "apps/api/src/browser/canvas-policy-workflow.ts",
       "apps/api/src/browser/canvas-preview.ts",
       "apps/api/src/browser/canvas-review-import.ts",
-      "public/canvas-screen-editing.js",
+      "apps/api/src/browser/canvas-screen-editing.ts",
+      "apps/api/src/browser/canvas-area-state.ts",
       "apps/api/src/browser/canvas-startup.ts",
       "apps/api/src/browser/canvas-web-evidence.ts",
       "public/app.js",
@@ -1267,7 +1268,7 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/canvas-screen-editing.js",
+            "path": "apps/api/src/browser/canvas-screen-editing.ts",
             "anchor": "function renderScreenEdit()",
             "lines": 21,
             "description": "편집 시안 비교와 적용 상태"

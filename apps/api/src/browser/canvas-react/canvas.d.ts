@@ -32,3 +32,7 @@ export {
   mountDevelopmentApprovalView, mountDevelopmentInboxView, mountDevelopmentOutboxView, mountDevelopmentRequestView,
   mountGitHubHandoffView, mountHandoffReviewView,
 } from '../../../../../lib/canvas-development.mjs';
+
+export {
+  manualAreaView, mountAreaSelection, mountAreaToolbar, mountManualAreaFields, mountScreenAreaStatus,
+} from '../../../../../lib/canvas-screen-area.mjs';

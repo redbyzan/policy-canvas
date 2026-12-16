@@ -1,24 +1,7 @@
-import { areaTranslateParts, type HtmlAreaPatch } from '../../../../../lib/composer-edit.mjs';
-import type { ManualAreaPatch } from './manual.tsx';
+import { areaTranslateParts } from '../../../../../lib/composer-edit.mjs';
+import type { ManualAreaPatch, manualAreaView as manualAreaViewContract } from '../../../../../lib/canvas-screen-area.mjs';
 
-type AreaMetrics = {
-  computed?: Record<string, string>;
-  size?: Partial<Record<'width' | 'height', number>>;
-  childCount?: number;
-  directText?: string;
-  parentDisplay?: string;
-  colorTokens?: Record<string, string>;
-  reorderable?: boolean;
-};
-type AreaContext = AreaMetrics & { editableText?: boolean; tokens?: Record<string, string> };
-type ManualViewInput = {
-  context: AreaContext;
-  metrics?: AreaMetrics;
-  patch?: HtmlAreaPatch;
-  spacing: Record<string, number>;
-  locked: boolean;
-  resizable: boolean;
-};
+type ManualViewInput = Parameters<typeof manualAreaViewContract>[0];
 
 function areaColor(applied: string | undefined, computed: string, tokens: Record<string, string>, originalTokens?: string) {
   const value = /^#[0-9a-f]{6}$/i.test(applied ?? '') ? applied : computed;

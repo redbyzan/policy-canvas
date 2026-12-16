@@ -3,15 +3,9 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { createStore } from '../view-store.ts';
 
-export type ScreenAreaAction = 'apply' | 'compare' | 'discard' | 'reset' | 'view-html' | 'reopen';
-export type ScreenAreaButton = { hidden: boolean; disabled: boolean; label?: string };
-export type ScreenAreaStatusView = {
-  visible: boolean;
-  status: string;
-  design: string;
-  designHidden: boolean;
-  buttons: Record<ScreenAreaAction, ScreenAreaButton>;
-};
+import type { ScreenAreaAction, ScreenAreaButton, ScreenAreaStatusView, mountScreenAreaStatus as mountContract } from '../../../../../lib/canvas-screen-area.mjs';
+
+export type { ScreenAreaAction, ScreenAreaButton, ScreenAreaStatusView } from '../../../../../lib/canvas-screen-area.mjs';
 
 const button = (): ScreenAreaButton => ({ hidden: true, disabled: false });
 const initial: ScreenAreaStatusView = {
@@ -29,7 +23,7 @@ const defaults: Record<ScreenAreaAction, { id: string; label: string; className:
 const order: ScreenAreaAction[] = ['apply', 'compare', 'view-html', 'reopen', 'discard', 'reset'];
 
 /** Presentation of the screen-edit status line and its actions; commands stay with the caller. */
-export function mountScreenAreaStatus(host: HTMLElement, act: (action: ScreenAreaAction) => void) {
+export function mountScreenAreaStatus(host: HTMLElement, act: (action: ScreenAreaAction) => void): ReturnType<typeof mountContract> {
   const store = createStore(initial);
 
   function Status() {

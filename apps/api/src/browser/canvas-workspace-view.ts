@@ -13,8 +13,6 @@ import type { WorkspaceSummaryFeed } from '@policy-canvas/contracts/canvas';
 import type { ScreenWork } from '../workspace.js';
 
 type Draft = NonNullable<ScreenWork['draft']>;
-type PausedEdit = { editing: { selection: { label: string } } };
-type ActiveEdit = { editor: { frameId?: string } };
 const el = (id: string) => ui[id]!;
 const anchor = (id: string) => ui[id] as HTMLAnchorElement;
 type Call<Args extends unknown[] = [], Result = void> = (...args: Args) => Result;
@@ -94,16 +92,17 @@ export function createShell({
     const selectedFrame = navigationState.selected === undefined ? undefined : navigationState.frames.get(navigationState.selected);
     const html = selectedFrame?.html;
     el('edit-screen').hidden = !html && (!workspaceState.frameEditor || navigationState.selected !== workspaceState.frameEditor.frameId);
-    const editingSelection = (editState.screenEditing as ActiveEdit | undefined)?.editor.frameId === navigationState.selected;
+    const editingSelection = editState.screenEditing?.editor.frameId === navigationState.selected;
     el('edit-screen').textContent = html ? editingSelection ? '수정 닫기'
       : editState.areaPicking ? '선택 모드 끝내기' : '수정할 영역 선택' : 'AI로 화면 수정';
     el('edit-screen').disabled = activity.busy;
     el('edit-screen').setAttribute('aria-pressed', String(editState.areaPicking || editingSelection));
     const paused = navigationState.selected === undefined ? undefined
-      : editState.pausedScreenEdits.get(navigationState.selected) as PausedEdit | undefined;
+      : editState.pausedScreenEdits.get(navigationState.selected);
     const resume = el('resume-screen-edit');
     resume.hidden = !html || editingSelection || !paused;
-    resume.title = paused ? paused.editing.selection.label + ' 수정 이어가기' : '';
+    const label = paused?.editing.selection?.label;
+    resume.title = label ? label + ' 수정 이어가기' : '';
     resume.disabled = activity.busy;
     el('review-bridge-import').hidden = !html;
     el('review-bridge-import').disabled = activity.busy || Boolean(editState.openingAreaRequest);

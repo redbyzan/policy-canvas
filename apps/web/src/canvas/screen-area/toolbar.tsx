@@ -3,26 +3,13 @@ import { createPortal, flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { createStore } from '../view-store.ts';
 
-type AreaMode = 'manual' | 'ai';
-type EditHistoryAction = 'undo' | 'redo';
-type AreaToolbarView = {
-  visible: boolean;
-  manual: boolean;
-  hasParent: boolean;
-  parentDisabled: boolean;
-  undoDisabled: boolean;
-  redoDisabled: boolean;
-};
-type AreaToolbarActions = {
-  setMode: (mode: AreaMode) => void;
-  selectParent: () => void;
-  history: (action: EditHistoryAction) => void;
-};
+import type { AreaToolbarView, AreaToolbarActions, mountAreaToolbar as mountContract } from '../../../../../lib/canvas-screen-area.mjs';
+
 const initial: AreaToolbarView = {
   visible: false, manual: true, hasParent: false, parentDisabled: true, undoDisabled: true, redoDisabled: true,
 };
 
-export function mountAreaToolbar(hosts: { modes: HTMLElement; history: HTMLElement }, actions: AreaToolbarActions) {
+export function mountAreaToolbar(hosts: { modes: HTMLElement; history: HTMLElement }, actions: AreaToolbarActions): ReturnType<typeof mountContract> {
   const store = createStore(initial);
   function Toolbar() {
     const view = useSyncExternalStore(store.subscribe, store.get);

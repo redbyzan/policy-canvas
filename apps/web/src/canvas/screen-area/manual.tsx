@@ -3,52 +3,13 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { createStore } from '../view-store.ts';
 
-export type ManualAreaValueId =
-  | 'text' | 'font-size' | 'font-weight' | 'text-align'
-  | 'width' | 'height' | 'width-px' | 'height-px'
-  | 'move-x' | 'move-y' | 'align-self' | 'left' | 'top'
-  | 'background' | 'foreground' | 'border-radius'
-  | 'padding-inline' | 'padding-block' | 'padding-top' | 'padding-bottom' | 'padding-left' | 'padding-right'
-  | 'border-style' | 'border-width' | 'border-color'
-  | 'gap' | 'align' | 'distribution';
-export type ManualAreaHiddenId =
-  | 'text-field' | 'resize-hint' | 'position' | 'pinned-position' | 'align-self-field'
-  | 'layout' | 'enable' | 'layout-fields' | 'direction' | 'wrap-field' | 'reorder-hint';
-export type ManualAreaColorName = 'background' | 'foreground' | 'border-color';
-export type ManualAreaValue = string | number;
-export type ManualAreaColorTokens = {
-  /** Selected token (e.g. `--brand`) or '' for the disabled placeholder. */
-  selected: string;
-  /** Token keys (with leading `--`); labels are the key without it. */
-  options: string[];
-};
-export type ManualAreaView = {
-  /** Visibility of the #area-edit-fields root. */
-  visible: boolean;
-  /** Disables the whole #area-edit-inputs fieldset. */
-  locked: boolean;
-  values: Record<ManualAreaValueId, ManualAreaValue>;
-  hidden: Record<ManualAreaHiddenId, boolean>;
-  wrap: boolean;
-  /** Current flex-direction; the matching direction button gets aria-pressed="true". */
-  direction: string | undefined;
-  alignLabel: string;
-  distributionLabel: string;
-  /** Spacing tokens for the #area-edit-gaps datalist. */
-  gaps: number[];
-  colors: Record<ManualAreaColorName, ManualAreaColorTokens>;
-  /** Translate input placeholders (shown when the value is not a plain px offset). */
-  placeholders: { x: string; y: string };
-  /** Hides the "현재 설정" option of the width/height selects once a mode is known. */
-  autoOptionHidden: { width: boolean; height: boolean };
-};
-export type ManualAreaPatch = Partial<Omit<ManualAreaView, 'values' | 'hidden' | 'colors' | 'autoOptionHidden' | 'placeholders'>> & {
-  values?: Partial<ManualAreaView['values']>;
-  hidden?: Partial<ManualAreaView['hidden']>;
-  colors?: Partial<ManualAreaView['colors']>;
-  autoOptionHidden?: Partial<ManualAreaView['autoOptionHidden']>;
-  placeholders?: Partial<ManualAreaView['placeholders']>;
-};
+import type {
+  ManualAreaValueId, ManualAreaHiddenId, ManualAreaColorName, ManualAreaValue, ManualAreaColorTokens,
+  ManualAreaView, ManualAreaPatch, mountManualAreaFields as mountContract,
+} from '../../../../../lib/canvas-screen-area.mjs';
+export type {
+  ManualAreaValueId, ManualAreaHiddenId, ManualAreaColorName, ManualAreaValue, ManualAreaColorTokens, ManualAreaView, ManualAreaPatch,
+} from '../../../../../lib/canvas-screen-area.mjs';
 
 const hiddenIds: ManualAreaHiddenId[] = [
   'text-field', 'resize-hint', 'position', 'pinned-position', 'align-self-field',
@@ -318,7 +279,7 @@ function ManualFields({ store }: { store: ReturnType<typeof createStore<ManualAr
  * labels are unchanged, so the controller can keep native input/change/focusout delegation on `host`.
  * Controls are uncontrolled; `render` applies values synchronously (flushSync) like the old setEditField.
  */
-export function mountManualAreaFields(host: HTMLElement) {
+export function mountManualAreaFields(host: HTMLElement): ReturnType<typeof mountContract> {
   const store = createStore(initialView());
   host.hidden = !store.get().visible;
   const root = createRoot(host);

@@ -173,9 +173,7 @@ export function createPreview({
     const designValue = design?.preview ?? design?.applied;
     const hasDesign = Boolean(designValue);
     const designOpen = hasDesign && previewState.activeDesign === designEditor?.designRevision;
-    const paused = selected === undefined ? undefined : editState.pausedScreenEdits.get(selected) as {
-      draft: { patch?: unknown }; editing: { editor: FrameEditor };
-    } | undefined;
+    const paused = selected === undefined ? undefined : editState.pausedScreenEdits.get(selected);
     const showingPausedDraft = Boolean(paused?.draft.patch && paused.editing.editor.designRevision === designEditor?.designRevision);
     const registered = reviewPrototypeFor(navigationState.selected);
     const workflow = workflowCommands.workflowForScreen(navigationState.selected);
