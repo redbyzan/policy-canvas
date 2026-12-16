@@ -1,0 +1,50 @@
+name: Pull request CI
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm exec -- playwright install --with-deps chromium
+      - run: npm run typecheck
+      - run: npm test
+      - name: Browser regressions with the previous package
+        shell: bash
+        run: |
+          baseline="$RUNNER_TEMP/policy-canvas-baseline"
+          npm install --prefix "$baseline" --no-audit --no-fund @redbyzan/policy-canvas@0.18.0
+          export POLICY_CANVAS_BASELINE_SCRIPT="$baseline/node_modules/@redbyzan/policy-canvas/scripts/policy-canvas.mjs"
+          node --test --test-concurrency=1 test/cucumber/*.test.mjs
+          for suite in p0 p1 p2; do
+            npm exec -- cucumber-js --import "test/cucumber/canvas-ux-$suite.steps.mjs" "policies/projects/canvas-ux-$suite.feature"
+          done
+          npm exec -- cucumber-js --import test/cucumber/canvas-product.steps.mjs policies/projects/{canvas-zoom,ai-existing-state,canvas-instance,policy-approval-detail,canvas-file-upload,canvas-minimap}.feature
+          npm exec -- cucumber-js --import test/cucumber/ai-a2ui-screen.steps.mjs policies/projects/ai-a2ui-screen.feature
+      - name: Pack and verify a clean installation
+        shell: bash
+        run: |
+          package_dir="$RUNNER_TEMP/candidate"
+          mkdir "$package_dir"
+          npm pack --pack-destination "$package_dir"
+          install_dir=$(mktemp -d)
+          cd "$install_dir"
+          printf '%s\n' '{"private":true}' > package.json
+          POLICY_CANVAS_SETUP=1 npm install --save-dev --save-exact --foreground-scripts --no-audit --no-fund "$package_dir"/*.tgz
+          test -f .agents/skills/policy-canvas/SKILL.md
+          grep -Fqx '[mcp_servers.policy_canvas]' .codex/config.toml
+          npm exec -- policy-canvas storage migrate
+          npm exec -- policy-canvas storage export --output recovered
