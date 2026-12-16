@@ -38,7 +38,8 @@ test('시안을 생성하는 동안 현재 탭과 선택 영역을 유지하고 
           document.querySelector('#transcript').innerHTML = button.textContent === '요약' ? '<p>요약</p>' :
             '<article><strong>화자 1</strong><p>금요일에 확인합니다.</p><button>이 기기 허용</button></article>';
         }, 100);
-      };</script>
+      };
+      document.querySelector('#review').setAttribute('data-fixture-ready', '');</script>
     </body></html>`, { policies: [confirmationPolicy] });
   t.after(() => project.close());
   const server = project.launch(await unusedPort());
@@ -69,6 +70,8 @@ test('시안을 생성하는 동안 현재 탭과 선택 영역을 유지하고 
   const board = page.frameLocator('#board-frame');
   const frame = board.locator('iframe.inline-frame');
   const document = frame.contentFrame();
+  // The fixture buttons appear before the inline script installs their handlers.
+  await document.locator('#review[data-fixture-ready]').waitFor();
   const original = await frame.elementHandle();
   await document.getByRole('button', { name: '대화 내용' }).click();
   const row = document.locator('article');
