@@ -1,4 +1,4 @@
-import { mountWorkflowPolicyEditor } from './canvas-react/canvas.js';
+import { mountWorkflowDialog, mountWorkflowHistory, mountWorkflowMachine, mountWorkflowPolicyEditor } from './canvas-react/canvas.js';
 import { renderPolicyStory } from './policy-document.js';
 import { prototypeObservationStatus, workflowPrototypeStatus, workflowVerification } from './canvas-conversations.js';
 import { conversationActive, formatReviewTime, notice, projectUrl, request, ui, work } from './canvas-context.js';
@@ -13,6 +13,7 @@ export function createWorkflow({ composerCommands, conversationsCommands, policy
     onSubmit: source => submitWorkflowPolicy(source),
     onCancel: () => cancelWorkflowPolicy(),
   });
+  const setWorkflowHistory = mountWorkflowHistory(ui['workflow-review-history-slot']);
   let prototypeDialog;
 
   function conversationWorkflow(entry) {
@@ -39,26 +40,13 @@ export function createWorkflow({ composerCommands, conversationsCommands, policy
     const current = workflowVerification(entry);
     const previous = [...(entry.prototypeVerifications ?? [])].reverse().filter(report => report.at !== current?.at);
     ui['workflow-review-history'].hidden = previous.length === 0;
-    ui['workflow-review-history-list'].replaceChildren(...previous.map(report => {
-      const row = document.createElement('li');
-      const details = document.createElement('details');
-      const summary = document.createElement('summary');
-      const passed = report.cases.filter(item => item.passed).length;
-      summary.textContent = [prototypeObservationStatus(report), passed + '/' + report.cases.length + '개 사례',
-        report.at && formatReviewTime(report.at)].filter(Boolean).join(' · ');
-      const version = document.createElement('p');
-      version.className = 'screen-notes';
-      version.textContent = '정책 ' + report.version.draftDigest.slice(0, 8) + ' · 실행 ' + report.version.artifact.slice(0, 8);
-      const list = document.createElement('ul');
-      for (const item of report.cases) {
-        const observation = document.createElement('li');
-        observation.textContent = item.label + ' · ' + workflowCaseText(item.observed);
-        list.append(observation);
-      }
-      details.append(summary, version, list);
-      row.append(details);
-      return row;
-    }));
+    setWorkflowHistory(previous.map((report, index) => ({
+      key: [entry.id, report.prototypeId, report.at, previous.length - index].join(':'),
+      summary: [prototypeObservationStatus(report), report.cases.filter(item => item.passed).length + '/' + report.cases.length + '개 사례',
+        report.at && formatReviewTime(report.at)].filter(Boolean).join(' · '),
+      version: '정책 ' + report.version.draftDigest.slice(0, 8) + ' · 실행 ' + report.version.artifact.slice(0, 8),
+      cases: report.cases.map(item => ({ id: item.id, text: item.label + ' · ' + workflowCaseText(item.observed) })),
+    })));
   }
 
   function usesStoryDiscussion(entry) {
@@ -243,22 +231,21 @@ export function createWorkflow({ composerCommands, conversationsCommands, policy
     { id: 'retry', from: 'error', to: 'complete', cases: ['retry'], kind: 'ok', d: 'M182 95 H248 V46', label: '수정 후 제출' },
   ];
 
-  const svgNode = (name, attrs = {}, text) => {
-    const node = document.createElementNS('http://www.w3.org/2000/svg', name);
-    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
-    if (text) node.textContent = text;
-    return node;
-  };
+  const dialog = ui['workflow-prototype-dialog'];
+  const dialogView = mountWorkflowDialog(dialog, {
+    reset: resetPrototype, register: registerPrototype, verify: verifyPrototype,
+  });
+  const { frame: prototypeFrame, closeButton, verifyButton } = dialogView;
 
-  const machineParts = { edges: new Map(), nodes: new Map(), rows: new Map() };
-  let machineBuilt = false;
+  const setMachine = mountWorkflowMachine(dialogView.machine, {
+    cases: workflowCases, edges: edgeDefs, states: workflowStates, nodeBox, inputLabels, caseText: workflowCaseText,
+  }, { select: id => selectWorkflowCase(id) });
 
-  function selectWorkflowCase(id, from) {
+  function selectWorkflowCase(id) {
     const session = prototypeDialog;
     if (!session) return;
     session.selected = id;
     renderWorkflowMachine();
-    (from ?? machineParts.rows.get(id)?.button)?.focus?.({ preventScroll: true });
   }
 
   function workflowPrototypeDetails(session, entry = workspaceState.state.conversations?.[session.conversationId]) {
@@ -276,70 +263,9 @@ export function createWorkflow({ composerCommands, conversationsCommands, policy
     });
   }
 
-  // Built once: later renders only update attributes and text, so focus and selection survive.
-  function buildWorkflowMachine() {
-    if (machineBuilt) return;
-    machineBuilt = true;
-    const graph = ui['workflow-graph'];
-    const svg = graph.querySelector('svg');
-    for (const edge of edgeDefs) {
-      const group = svgNode('g', { class: 'edge', 'data-kind': edge.kind });
-      group.append(svgNode('path', { d: edge.d, class: 'hit' }), svgNode('path', { d: edge.d, class: 'route', 'marker-end': 'url(#wf-arrow)' }));
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.dataset.edge = edge.id;
-      button.textContent = edge.label;
-      button.setAttribute('aria-label', edge.label + ' · ' + stateLabel(edge.from) + '에서 ' + stateLabel(edge.to));
-      const choose = () => {
-        const index = edge.cases.indexOf(prototypeDialog?.selected);
-        selectWorkflowCase(edge.cases[index < 0 ? 0 : index], button);
-      };
-      group.addEventListener('click', choose);
-      button.addEventListener('click', choose);
-      svg.append(group);
-      graph.append(button);
-      machineParts.edges.set(edge.id, { group, button });
-    }
-    const defs = svgNode('defs');
-    const marker = svgNode('marker', { id: 'wf-arrow', viewBox: '0 0 8 8', refX: '7', refY: '4', markerWidth: '7', markerHeight: '7', markerUnits: 'userSpaceOnUse', orient: 'auto' });
-    marker.append(svgNode('path', { d: 'M0 0 L8 4 L0 8 z', fill: 'context-stroke' }));
-    defs.append(marker);
-    svg.prepend(defs);
-    for (const { id, label } of workflowStates) {
-      const [x, y] = nodeBox[id];
-      const group = svgNode('g', { class: 'node' });
-      group.append(svgNode('rect', { x, y, width: 72, height: 34, rx: 8 }), svgNode('text', { x: x + 36, y: y + 21, 'text-anchor': 'middle' }, label));
-      svg.append(group);
-      machineParts.nodes.set(id, group);
-    }
-    const body = ui['workflow-case-results'].tBodies[0];
-    for (const item of workflowCases) {
-      const row = document.createElement('tr');
-      row.dataset.case = item.id;
-      const name = document.createElement('th');
-      name.scope = 'row';
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = item.label;
-      button.addEventListener('click', () => selectWorkflowCase(item.id, button));
-      const binding = document.createElement('small');
-      name.append(button, binding);
-      const cells = [document.createElement('td'), document.createElement('td'), document.createElement('td')];
-      cells[0].textContent = item.inputs.map(value => inputLabels[value]).join(' → ');
-      const path = document.createElement('small');
-      path.textContent = item.path.map(stateLabel).join(' → ');
-      cells[0].append(path);
-      cells[1].textContent = workflowCaseText({ error: item.expected.error, complete: item.expected.complete });
-      row.append(name, ...cells);
-      body.append(row);
-      machineParts.rows.set(item.id, { row, button, binding, observed: cells[2] });
-    }
-  }
-
   function renderWorkflowMachine() {
     const session = prototypeDialog;
     if (!session) return;
-    buildWorkflowMachine();
     const entry = workspaceState.state.conversations?.[session.conversationId];
     const preview = session.preview;
     const details = workflowPrototypeDetails(session, entry);
@@ -349,40 +275,26 @@ export function createWorkflow({ composerCommands, conversationsCommands, policy
     const actual = session.actual ?? 'input';
     const last = session.last;
     const lastEdge = last && edgeDefs.find(edge => edge.from === last.from && edge.to === last.to && (edge.kind === 'ok') === (last.inputClass === 'valid'));
-    for (const [id, group] of machineParts.nodes) group.toggleAttribute('data-actual', live && id === actual);
-    for (const edge of edgeDefs) {
-      const { group, button } = machineParts.edges.get(edge.id);
-      const onPath = edge.cases.includes(selected.id) && selected.path.some((id, index) => id === edge.to && selected.path[index - 1] === edge.from);
-      group.dataset.selected = String(onPath);
-      group.toggleAttribute('data-actual', Boolean(live && lastEdge === edge));
-      button.setAttribute('aria-pressed', String(onPath));
-    }
+    const results = {};
     for (const item of workflowCases) {
-      const parts = machineParts.rows.get(item.id);
       const result = official?.cases.find(entryCase => entryCase.id === item.id);
-      parts.row.dataset.selected = String(item.id === selected.id);
-      parts.button.setAttribute('aria-pressed', String(item.id === selected.id));
-      const text = result ? (result.passed ? '통과 · ' : '미통과 · ') + workflowCaseText(result.observed) : preview ? '등록 후 검수' : '저장된 검수 없음';
-      if (parts.observed.textContent !== text) parts.observed.textContent = text;
-      if (result) parts.observed.dataset.passed = String(result.passed); else delete parts.observed.dataset.passed;
-      const bound = details?.policy.bindings[item.id] ?? [];
-      const note = bound.length ? '정책 시나리오 · ' + bound.join(', ') : '연결된 정책 시나리오 없음';
-      if (parts.binding.textContent !== note) parts.binding.textContent = note;
+      if (result) results[item.id] = { passed: result.passed, text: (result.passed ? '통과 · ' : '미통과 · ') + workflowCaseText(result.observed) };
     }
     const status = !details ? '' : !live ? '이 실행 버전에서 실시간 전이를 보려면 프로토타입을 다시 만드세요.' :
       !last ? '현재 상태 · ' + stateLabel(actual) + ' (제출하면 갱신됩니다)' :
       '현재 상태 · ' + stateLabel(actual) + ' · 방금 ' + inputLabels[last.inputClass] + ' 제출 (' + stateLabel(last.from) + ' → ' + stateLabel(last.to) + ')' +
       (session.actualCase ? '' : ' · 연결된 검수 사례 없음');
-    if (ui['workflow-actual'].textContent !== status) ui['workflow-actual'].textContent = status;
     const policy = details?.policy;
     const bindings = policy ? Object.values(policy.bindings).some(list => list.length) : false;
-    ui['workflow-binding-note'].textContent = !policy ? '현재 정책 버전과 연결된 Gherkin을 확인할 수 없습니다.' : bindings ? '' :
-      '이 정책에는 사례 연결 태그(@workflow-empty 등)가 없습니다. 시나리오와 사례는 자동으로 연결하지 않습니다.';
-    ui['workflow-gherkin'].hidden = !policy;
-    if (policy && ui['workflow-gherkin-source'].dataset.digest !== details.draftDigest) {
-      ui['workflow-gherkin-source'].textContent = policy.source;
-      ui['workflow-gherkin-source'].dataset.digest = details.draftDigest;
-    }
+    setMachine({
+      selected: selected.id, actual, live, lastEdge: lastEdge?.id, results,
+      emptyResult: preview ? '등록 후 검수' : '저장된 검수 없음',
+      bindings: policy?.bindings ?? {},
+      actualStatus: status,
+      bindingNote: !policy ? '현재 정책 버전과 연결된 Gherkin을 확인할 수 없습니다.' : bindings ? '' :
+        '이 정책에는 사례 연결 태그(@workflow-empty 등)가 없습니다. 시나리오와 사례는 자동으로 연결하지 않습니다.',
+      policy: policy ? { source: policy.source, digest: details.draftDigest } : undefined,
+    });
   }
 
   function workflowCaseText(flags) {
@@ -394,28 +306,33 @@ export function createWorkflow({ composerCommands, conversationsCommands, policy
   function renderWorkflowDialog() {
     if (!prototypeDialog) return;
     const { conversationId, prototypeId, preview, loaded, error } = prototypeDialog;
-    ui['workflow-prototype-frame'].setAttribute('aria-busy', String(!loaded));
     const entry = workspaceState.state.conversations?.[conversationId];
-    if (!entry) return;
+    if (!entry) {
+      dialogView.set({ loading: !loaded });
+      return;
+    }
     const prototype = preview ? entry.prototypeProposal : entry.prototypeReceipt;
     const report = preview ? undefined : workflowVerification(entry);
     const isApproved = Boolean(entry.screenReceipt && policyCommands.approved(entry.screenReceipt.id));
     const current = prototype?.id === prototypeId && (preview ? entry.prototypeProposalCurrent !== false : entry.prototypeCurrent !== false);
-    ui['workflow-dialog-title'].textContent = prototype?.title ?? entry.screenReceipt?.title ?? '프로토타입';
     const policyDigest = preview ? prototype?.draftDigest : (report?.version.draftDigest ?? work(entry.screenReceipt?.id).draft?.digest);
     const version = (preview ? prototype?.artifact : report?.version.artifact) ?? prototypeId.replace(/^proto-/, '');
-    ui['workflow-dialog-meta'].textContent = '합성 동작 · ' + (preview ? '등록 전' : '실행 버전 ' + version.slice(0, 8)) +
-      (policyDigest ? ' · 정책 ' + policyDigest.slice(0, 8) : '');
-    ui['workflow-run-status'].textContent = error || (!current ? '이 실행 버전이 변경됐습니다.' :
-      !loaded ? '프로토타입을 불러오는 중입니다.' : preview ? (isApproved ? '등록 후 사례별 검수를 실행합니다.' : '등록과 공식 검수는 정책 승인 후 가능합니다.') :
-      activity.busy ? '프로토타입에서 사례를 실행하거나 저장 중입니다.' :
-      report ? [prototypeObservationStatus(report), '사례 ' + report.cases.length + '/' + workflowCases.length,
-        report.at && formatReviewTime(report.at)].filter(Boolean).join(' · ') : workflowPrototypeStatus(entry));
-    ui['register-workflow-prototype'].hidden = !preview;
-    ui['register-workflow-prototype'].disabled = !current || !isApproved || !loaded || activity.busy;
-    ui['verify-workflow-prototype'].hidden = preview;
-    ui['verify-workflow-prototype'].disabled = !current || !loaded || activity.busy || !isApproved;
-    ui['reset-workflow-prototype'].disabled = !current || !loaded || activity.busy;
+    const disabled = !current || !loaded || activity.busy;
+    dialogView.set({
+      title: prototype?.title ?? entry.screenReceipt?.title ?? '프로토타입',
+      loading: !loaded,
+      meta: '합성 동작 · ' + (preview ? '등록 전' : '실행 버전 ' + version.slice(0, 8)) +
+        (policyDigest ? ' · 정책 ' + policyDigest.slice(0, 8) : ''),
+      status: error || (!current ? '이 실행 버전이 변경됐습니다.' :
+        !loaded ? '프로토타입을 불러오는 중입니다.' : preview ? (isApproved ? '등록 후 사례별 검수를 실행합니다.' : '등록과 공식 검수는 정책 승인 후 가능합니다.') :
+        activity.busy ? '프로토타입에서 사례를 실행하거나 저장 중입니다.' :
+        report ? [prototypeObservationStatus(report), '사례 ' + report.cases.length + '/' + workflowCases.length,
+          report.at && formatReviewTime(report.at)].filter(Boolean).join(' · ') : workflowPrototypeStatus(entry)),
+      register: preview,
+      verify: !preview,
+      disabled: disabled || !isApproved,
+      resetDisabled: disabled,
+    });
     renderWorkflowMachine();
   }
 
@@ -433,15 +350,14 @@ export function createWorkflow({ composerCommands, conversationsCommands, policy
     const candidate = preview ? entry.prototypeProposal : entry.prototypeReceipt;
     if (!candidate) return;
     prototypeDialog = { conversationId: entry.id, prototypeId: candidate.id, preview, loaded: false, trigger: document.activeElement, selected: 'empty' };
-    ui['workflow-prototype-frame'].src = workflowPrototypeUrl(prototypeDialog);
-    const dialog = ui['workflow-prototype-dialog'];
+    prototypeFrame.src = workflowPrototypeUrl(prototypeDialog);
     if (!dialog.open) dialog.showModal();
     renderWorkflowDialog();
-    ui['close-workflow-dialog'].focus();
+    closeButton.focus();
   }
 
   function observeWorkflowCases(session) {
-    const source = ui['workflow-prototype-frame'].contentWindow;
+    const source = prototypeFrame.contentWindow;
     const runId = crypto.randomUUID();
     const channel = session.channel;
     const live = workflowPrototypeDetails(session)?.live;
@@ -534,7 +450,7 @@ export function createWorkflow({ composerCommands, conversationsCommands, policy
 
     window.addEventListener('message', event => {
       const session = prototypeDialog;
-      if (!session?.loaded || event.source !== ui['workflow-prototype-frame'].contentWindow || event.origin !== 'null' ||
+      if (!session?.loaded || event.source !== prototypeFrame.contentWindow || event.origin !== 'null' ||
           workflowPrototypeDetails(session)?.live !== true) return;
       const change = parseStateEvent(event.data, session.channel);
       // Only the next event of the current page, starting from the state we already show.
@@ -547,67 +463,62 @@ export function createWorkflow({ composerCommands, conversationsCommands, policy
       renderWorkflowMachine();
     });
 
-
-    ui['close-workflow-dialog'].addEventListener('click', () => ui['workflow-prototype-dialog'].close());
-
-    ui['workflow-prototype-dialog'].addEventListener('close', () => {
+    dialog.addEventListener('close', () => {
       const trigger = prototypeDialog?.trigger;
       prototypeDialog = undefined;
-      ui['workflow-prototype-frame'].removeAttribute('src');
+      prototypeFrame.removeAttribute('src');
       if (trigger?.isConnected) trigger.focus({ preventScroll: true });
     });
 
-    ui['workflow-prototype-frame'].addEventListener('load', () => {
+    prototypeFrame.addEventListener('load', () => {
       if (!prototypeDialog) return;
       prototypeDialog.loaded = true;
       renderWorkflowDialog();
     });
+  }
 
-    ui['reset-workflow-prototype'].addEventListener('click', () => {
-      if (!prototypeDialog) return;
-      const frame = ui['workflow-prototype-frame'];
-      prototypeDialog.loaded = false;
-      prototypeDialog.error = '';
-      frame.src = workflowPrototypeUrl(prototypeDialog);
-      renderWorkflowDialog();
-    });
+  function resetPrototype() {
+    if (!prototypeDialog) return;
+    prototypeDialog.loaded = false;
+    prototypeDialog.error = '';
+    prototypeFrame.src = workflowPrototypeUrl(prototypeDialog);
+    renderWorkflowDialog();
+  }
 
-    ui['register-workflow-prototype'].addEventListener('click', () => {
-      const session = prototypeDialog;
-      const entry = workspaceState.state.conversations?.[session?.conversationId];
-      if (!entry) return;
-      session.error = '';
-      void shellCommands.perform('', async () => {
-        try {
-          await changeWorkflow(entry, 'register-prototype', { prototypeId: session.prototypeId });
-          if (prototypeDialog === session) {
-            session.preview = false;
-            const receipt = workspaceState.state.conversations[entry.id].prototypeReceipt;
-            if (session.prototypeId !== receipt.id) {
-              session.prototypeId = receipt.id;
-              session.loaded = false;
-              ui['workflow-prototype-frame'].src = workflowPrototypeUrl(session);
-            }
+  function registerPrototype() {
+    const session = prototypeDialog;
+    const entry = workspaceState.state.conversations?.[session?.conversationId];
+    if (!entry) return;
+    session.error = '';
+    void shellCommands.perform('', async () => {
+      try {
+        await changeWorkflow(entry, 'register-prototype', { prototypeId: session.prototypeId });
+        if (prototypeDialog === session) {
+          session.preview = false;
+          const receipt = workspaceState.state.conversations[entry.id].prototypeReceipt;
+          if (session.prototypeId !== receipt.id) {
+            session.prototypeId = receipt.id;
+            session.loaded = false;
+            prototypeFrame.src = workflowPrototypeUrl(session);
           }
-        } catch (error) { if (prototypeDialog === session) session.error = error.message; }
-      }).then(() => {
-        if (prototypeDialog !== session || session.preview) return;
-        const verify = ui['verify-workflow-prototype'];
-        (verify.disabled ? ui['close-workflow-dialog'] : verify).focus();
-      });
+        }
+      } catch (error) { if (prototypeDialog === session) session.error = error.message; }
+    }).then(() => {
+      if (prototypeDialog !== session || session.preview) return;
+      (verifyButton.disabled ? closeButton : verifyButton).focus();
     });
+  }
 
-    ui['verify-workflow-prototype'].addEventListener('click', () => {
-      const session = prototypeDialog;
-      const entry = workspaceState.state.conversations?.[session?.conversationId];
-      if (!entry) return;
-      session.error = '';
-      void shellCommands.perform('', async () => {
-        try {
-          const observations = await observeWorkflowCases(session);
-          await changeWorkflow(entry, 'run-verification', { prototypeId: session.prototypeId, observations });
-        } catch (error) { if (prototypeDialog === session) session.error = error.message; }
-      });
+  function verifyPrototype() {
+    const session = prototypeDialog;
+    const entry = workspaceState.state.conversations?.[session?.conversationId];
+    if (!entry) return;
+    session.error = '';
+    void shellCommands.perform('', async () => {
+      try {
+        const observations = await observeWorkflowCases(session);
+        await changeWorkflow(entry, 'run-verification', { prototypeId: session.prototypeId, observations });
+      } catch (error) { if (prototypeDialog === session) session.error = error.message; }
     });
   }
 

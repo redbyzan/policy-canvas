@@ -459,7 +459,7 @@
               <div id="workflow-policy-editor-slot" class="react-slot"></div>
               <details id="workflow-review-history" hidden>
                 <summary>이전 검수 기록</summary>
-                <ul id="workflow-review-history-list" class="workflow-review-history"></ul>
+                <div id="workflow-review-history-slot" class="react-slot"></div>
               </details>
             </div>
           </section>
@@ -718,46 +718,7 @@
     </form>
   </dialog>
   <dialog id="gherkin-document" class="gherkin-document" aria-labelledby="gherkin-document-title"></dialog>
-  <dialog id="workflow-prototype-dialog" class="workflow-dialog" aria-labelledby="workflow-dialog-title">
-    <div class="workflow-dialog-layout">
-      <header class="workflow-dialog-header">
-        <div>
-          <h2 id="workflow-dialog-title"></h2>
-          <p id="workflow-dialog-meta" class="screen-notes"></p>
-        </div>
-        <button type="button" id="close-workflow-dialog" class="tool" aria-label="프로토타입 닫기">닫기</button>
-      </header>
-      <div class="workflow-dialog-content">
-        <iframe id="workflow-prototype-frame" title="동작을 직접 확인하는 프로토타입" sandbox="allow-scripts allow-forms"></iframe>
-        <aside class="workflow-verification" aria-labelledby="workflow-verification-title">
-          <h3 id="workflow-verification-title">시나리오 검수</h3>
-          <p id="workflow-run-status" class="screen-notes" role="status"></p>
-          <div id="workflow-machine" class="workflow-machine">
-            <div id="workflow-graph" class="workflow-graph" role="group" aria-label="상태도: 입력 대기, 이름 오류, 신청 완료">
-              <svg viewBox="0 0 300 118" aria-hidden="true"></svg>
-            </div>
-            <p id="workflow-actual" class="screen-notes" role="status" aria-live="polite"></p>
-            <div class="workflow-table-wrap">
-              <table id="workflow-case-results" class="workflow-case-results" aria-label="정책 결정표">
-                <thead><tr><th scope="col">사례</th><th scope="col">입력·전이</th><th scope="col">기대 화면</th><th scope="col">관찰 결과</th></tr></thead>
-                <tbody></tbody>
-              </table>
-            </div>
-            <p id="workflow-binding-note" class="screen-notes"></p>
-            <details id="workflow-gherkin" class="workflow-gherkin" hidden>
-              <summary>현재 버전 Gherkin</summary>
-              <pre id="workflow-gherkin-source" tabindex="0"></pre>
-            </details>
-          </div>
-        </aside>
-      </div>
-      <footer class="workflow-dialog-actions">
-        <button type="button" id="reset-workflow-prototype" class="secondary">처음부터 실행</button>
-        <button type="button" id="register-workflow-prototype" class="primary" hidden>프로토타입 등록</button>
-        <button type="button" id="verify-workflow-prototype" class="primary" hidden>사례 실행 및 관찰 기록</button>
-      </footer>
-    </div>
-  </dialog>
+  <dialog id="workflow-prototype-dialog" class="workflow-dialog" aria-labelledby="workflow-dialog-title"></dialog>
   <dialog id="attachment-preview" class="attachment-preview" aria-labelledby="attachment-preview-name"></dialog>
   <dialog id="development-inbox" class="handoff-dialog" aria-labelledby="development-inbox-title"></dialog>
   <dialog id="development-approval" class="handoff-dialog" aria-labelledby="development-approval-title"></dialog>

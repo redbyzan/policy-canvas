@@ -1328,6 +1328,12 @@
             "anchor": "export function mountPrototypePanel(",
             "lines": 27,
             "description": "실행 프로토타입과 검수 진입점"
+          },
+          {
+            "path": "apps/web/src/canvas/preview/workflow.tsx",
+            "anchor": "export function mountWorkflowMachine(",
+            "lines": 32,
+            "description": "실행 상태도와 결정표의 검수 판정"
           }
         ],
         "checks": [],
@@ -1353,7 +1359,8 @@
             "lib/frame.mjs",
             "lib/composer-edit.mjs",
             "test/cucumber/canvas-fixture.mjs",
-            "apps/web/src/canvas/preview/panel.tsx"
+            "apps/web/src/canvas/preview/panel.tsx",
+            "apps/web/src/canvas/preview/workflow.tsx"
           ],
           "inputGroup": "canvas-browser"
         }
@@ -1375,6 +1382,12 @@
             "anchor": "export function mountPrototypePanel(",
             "lines": 20,
             "description": "현재 프로토타입 검수 상태"
+          },
+          {
+            "path": "apps/web/src/canvas/preview/workflow.tsx",
+            "anchor": "export function mountWorkflowHistory(",
+            "lines": 15,
+            "description": "저장된 관찰 이력의 버전과 사례 표시"
           }
         ],
         "checks": [],
@@ -1400,7 +1413,8 @@
             "lib/frame.mjs",
             "lib/composer-edit.mjs",
             "test/cucumber/canvas-fixture.mjs",
-            "apps/web/src/canvas/preview/panel.tsx"
+            "apps/web/src/canvas/preview/panel.tsx",
+            "apps/web/src/canvas/preview/workflow.tsx"
           ],
           "inputGroup": "canvas-browser"
         }

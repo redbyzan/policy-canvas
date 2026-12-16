@@ -126,7 +126,19 @@ async function setup(world, { layout = false, workflow = false, observed = false
     }
   }
   await writeJson(world.stateFile, snapshot);
+  const baselineCli = process.env.POLICY_CANVAS_WORKFLOW_SQLITE_BASELINE;
+  if (workflow && baselineCli) {
+    const migration = spawnSync(process.execPath, [baselineCli, 'storage', 'migrate'], {
+      cwd: world.root, encoding: 'utf8', timeout: 10_000,
+    });
+    assert.equal(migration.status, 0, migration.stderr);
+  }
   await launch(world);
+  if (observed) {
+    const { state: stored } = await call(world);
+    assert.deepEqual(stored.conversations[chatId].prototypeVerifications, snapshot.conversations[chatId].prototypeVerifications);
+    assert.deepEqual(stored.conversations[chatId].prototypeReceipt, snapshot.conversations[chatId].prototypeReceipt);
+  }
   const width = process.env.POLICY_CANVAS_UX_VIEWPORT === 'compact' ? 390 : 1440;
   world.page = await browser.newPage({ viewport: { width, height: 900 } });
   world.page.setDefaultTimeout(8_000);
@@ -261,6 +273,13 @@ Given('선택한 화면에 실행 프로토타입이 있고 현재 버전의 검
 });
 When('사용자가 실행 프로토타입을 열어 조작한다', async function () {
   await prototype(this);
+  const retry = byId(this, 'workflow-graph').locator('button[data-edge="retry"]');
+  await retry.click();
+  assert.equal(await retry.getAttribute('aria-pressed'), 'true');
+  assert.equal(await retry.evaluate(button => button === document.activeElement), true);
+  const valid = byId(this, 'workflow-case-results').locator('[data-case="valid"] button');
+  await valid.click();
+  assert.equal(await valid.getAttribute('aria-pressed'), 'true');
   await this.page.frameLocator('#workflow-prototype-frame').locator('#workflow-submit').click();
 });
 Then('검수 상태는 {string}로 유지된다', async function (label) {
@@ -285,6 +304,7 @@ Then('{string} 또는 {string}가 수동 관찰 결과로 기록된다', async f
 Then('기록에서 실행 프로토타입 버전, 연결된 정책 버전과 확인 시각을 확인할 수 있다', async function () {
   const report = (await call(this)).state.conversations[chatId].prototypeVerification;
   await byId(this, 'close-workflow-dialog').click();
+  await this.page.waitForFunction(() => document.activeElement?.id === 'run-workflow-prototype');
   await textAt(this, 'workflow-prototype-summary', report.version.draftDigest.slice(0, 8));
   await textAt(this, 'workflow-prototype-summary', report.version.artifact.slice(0, 8));
   await textAt(this, 'workflow-prototype-summary', /\d{4}/);

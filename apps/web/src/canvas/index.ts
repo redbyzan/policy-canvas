@@ -21,5 +21,6 @@ export { renderPolicyDocument, renderPolicyStory } from './policy-review/render.
 export { isWorkbenchApproved, mountBatchWorkView, workbenchPolicyStatus } from './workbench/view.tsx';
 export { mountWorkspaceSummary } from './workspace/index.ts';
 export { mountScreenRegistration, renderChangeScope as renderReactChangeScope } from './screen-creation/index.ts';
-export { mountPmReview, mountPreviewOverview, mountPrototypePanel } from './preview/index.ts';
+export { mountPmReview, mountPreviewOverview, mountPrototypePanel, mountWorkflowDialog, mountWorkflowHistory, mountWorkflowMachine } from './preview/index.ts';
+export type { WorkflowHistoryReport, WorkflowMachineConfig, WorkflowMachineView } from './preview/index.ts';
 export type { PrototypeActions, PrototypeScenario, PrototypeView, WorkflowPrototypeView } from './preview/index.ts';
