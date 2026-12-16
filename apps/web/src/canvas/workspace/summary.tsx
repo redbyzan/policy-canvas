@@ -3,21 +3,9 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { createStore } from '../view-store.ts';
 
-export type ScreenSummary = {
-  notes: string;
-  size: string;
-  version: string;
-  designSystem: string;
-  sources: readonly string[];
-  designScreens: readonly { id: string; title: string }[];
-};
-export type PolicySummary = {
-  status: string;
-  available: boolean;
-  summary: string;
-  action: string;
-};
-export type SpecificationRow = readonly [label: string, value: string];
+import type { PolicySummary, ScreenSummary, SpecificationRow } from '@policy-canvas/contracts/canvas';
+
+export type { PolicySummary, ScreenSummary, SpecificationRow };
 type View = { screen: ScreenSummary; policy: PolicySummary; specifications: readonly SpecificationRow[] };
 export type WorkspaceSummaryActions = {
   openPolicy: () => void;

@@ -67,3 +67,26 @@ export type AttachmentViews = {
   openPreview: (name: string, kind: AttachmentEntry['kind'], trigger: HTMLElement,
     load: (signal: AbortSignal) => Promise<AttachmentPreview>) => Promise<void>;
 };
+
+export type ScreenSummary = {
+  notes: string;
+  size: string;
+  version: string;
+  designSystem: string;
+  sources: readonly string[];
+  designScreens: readonly { id: string; title: string }[];
+};
+export type PolicySummary = {
+  status: string;
+  available: boolean;
+  summary: string;
+  action: string;
+};
+export type SpecificationRow = readonly [label: string, value: string];
+
+/** The setters the browser shell uses to feed the React workspace summary. */
+export type WorkspaceSummaryFeed = {
+  setScreen: (screen: ScreenSummary) => void;
+  setPolicy: (policy: PolicySummary) => void;
+  setSpecifications: (rows: readonly SpecificationRow[]) => void;
+};
