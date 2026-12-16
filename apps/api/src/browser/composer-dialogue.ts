@@ -21,7 +21,7 @@ type Options = {
     areaPatch: (edit: ScreenEditing) => ScreenEditValue | null;
     sameAreaPatch: (before: ScreenEditValue | null | undefined, after: ScreenEditValue | null | undefined) => boolean;
     screenEditWork: (editor: FrameEditor) => ScreenWork['screenEdit'];
-    recordAreaStep: (edit: ScreenEditing, before: ScreenEditValue | null | undefined) => void;
+    recordAreaStep: (edit: ScreenEditing, before: ScreenEditValue | null) => void;
   };
   attachmentsCommands: {
     attachmentDrafts: Map<string, DraftAttachment[]>;
@@ -141,7 +141,7 @@ export function createDialogueRequests({
           return;
         }
         const edit = editing && current() ? editState.screenEditing : undefined;
-        const previousPatch = edit && areaCommands.areaPatch(edit);
+        const previousPatch = edit ? areaCommands.areaPatch(edit) : null;
         workspaceState.state = result;
         if (edit) {
           edit.original = false;

@@ -144,7 +144,7 @@ export function createOutbox({ creationCommands, deliveryCommands }: OutboxOptio
   }
 
   function open({ frames, openBatchAction, trigger = ui['open-development-outbox'] }: {
-    frames?: OutboxFrame[]; openBatchAction?: (action: OutboxBatchAction) => void; trigger?: HTMLElement | null;
+    frames?: readonly OutboxFrame[]; openBatchAction?: (action: OutboxBatchAction) => void; trigger?: HTMLElement | null;
   } = {}) {
     clearTimeout(outboxRefresh);
     const session: OutboxSession = { trigger, openBatchAction,

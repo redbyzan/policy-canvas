@@ -49,7 +49,7 @@ type Options = {
   composerCommands: {
     loadComposer: () => void;
     requestedPolicyDraft: (text: string) => unknown;
-    proposeFromAuthoring: (action: string) => unknown;
+    proposeFromAuthoring: (action: 'open' | 'create' | 'revise') => unknown;
   };
   navigationCommands: Pick<ReturnType<typeof createNavigation>, 'select' | 'openTab'>;
   policyCommands: {

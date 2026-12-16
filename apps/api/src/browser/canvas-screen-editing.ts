@@ -435,8 +435,8 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
       const history = screenEditWork(editor)?.history;
       if (!history?.length) return [];
       return [{ id: 'screen-edit:' + editor.designRevision, designRevision: editor.designRevision, frameId: editor.frameId,
-        frameTitle: navigationState.frames.get(editor.frameId)?.title, areaLabel: editor.label, history,
-        updatedAt: history.at(-1)?.createdAt }];
+        frameTitle: navigationState.frames.get(editor.frameId)?.title ?? editor.frameId, areaLabel: editor.label, history,
+        updatedAt: history.at(-1)?.createdAt ?? '' }];
     }).sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
   }
 

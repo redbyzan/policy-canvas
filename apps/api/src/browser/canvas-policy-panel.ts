@@ -38,7 +38,7 @@ type PolicyOptions = {
   composerCommands: Pick<ReturnType<typeof createComposer>, 'renderComposer' | 'proposeFromAuthoring'>;
   conversationsCommands: Pick<ReturnType<typeof createConversations>,
     'chatReferences' | 'chatWork' | 'conversationKey' | 'currentConversation' | 'activateConversation'>;
-  creationCommands: { singleLine: (value: unknown) => string };
+  creationCommands: { singleLine: (value: string) => string };
   navigationCommands: Pick<ReturnType<typeof createNavigation>, 'openTab' | 'select'>;
   previewCommands: Pick<ReturnType<typeof createPreview>, 'selectScenario' | 'runExample'>;
   reviewCommands: Pick<ReturnType<typeof createReview>, 'inspectionFor' | 'setInlinePolicy' | 'openSavedDraftReview'>;
@@ -352,7 +352,7 @@ export function createPolicy({
   }
 
   function policyInput(form: HTMLFormElement): Record<string, string> {
-    return Object.fromEntries(Array.from(new FormData(form), ([name, value]) => [name, creationCommands.singleLine(value)]));
+    return Object.fromEntries(Array.from(new FormData(form), ([name, value]) => [name, creationCommands.singleLine(typeof value === 'string' ? value : '')]));
   }
 
   function mount() {

@@ -1,5 +1,6 @@
 import { mountPmReview, mountPreviewOverview, mountPrototypePanel, mountWorkspaceSummary } from './canvas-react/canvas.js';
 import { boardAction, boardTransport, ui } from './canvas-context.js';
+import type { BoardMessagePayloads } from './canvas-board-transport.js';
 import { createStartup } from './canvas-startup.js';
 import { createNavigation } from './canvas-navigation.js';
 import { createConversations } from './canvas-conversation-flow.js';
@@ -22,25 +23,25 @@ import { createWeb } from './canvas-web-evidence.js';
 import { createBatchSelection } from './canvas-batch-selection.js';
 
 // Connect feature commands before mounting listeners. Some flows call back into navigation or the workspace view.
-const startupCommands = {};
-const navigationCommands = {};
-const conversationsCommands = {};
-const creationCommands = {};
-const policyCommands = {};
-const reviewCommands = {};
-const workflowCommands = {};
-const composerCommands = {};
-const areaCommands = {};
-const attachmentsCommands = {};
-const previewCommands = {};
-const shellCommands = {};
-const deliveryCommands = {};
-const testsCommands = {};
-const filesCommands = {};
-const bridgeCommands = {};
-const authoringCommands = {};
-const outboxCommands = {};
-const webCommands = {};
+const startupCommands = {} as ReturnType<typeof createStartup>;
+const navigationCommands = {} as ReturnType<typeof createNavigation>;
+const conversationsCommands = {} as ReturnType<typeof createConversations>;
+const creationCommands = {} as ReturnType<typeof createCreation>;
+const policyCommands = {} as ReturnType<typeof createPolicy>;
+const reviewCommands = {} as ReturnType<typeof createReview>;
+const workflowCommands = {} as ReturnType<typeof createWorkflow>;
+const composerCommands = {} as ReturnType<typeof createComposer>;
+const areaCommands = {} as ReturnType<typeof createArea>;
+const attachmentsCommands = {} as ReturnType<typeof createAttachments>;
+const previewCommands = {} as ReturnType<typeof createPreview>;
+const shellCommands = {} as ReturnType<typeof createShell>;
+const deliveryCommands = {} as ReturnType<typeof createDelivery>;
+const testsCommands = {} as ReturnType<typeof createTests>;
+const filesCommands = {} as ReturnType<typeof createFiles>;
+const bridgeCommands = {} as ReturnType<typeof createBridge>;
+const authoringCommands = {} as ReturnType<typeof createAuthoring>;
+const outboxCommands = {} as ReturnType<typeof createOutbox>;
+const webCommands = {} as ReturnType<typeof createWeb>;
 
 Object.assign(startupCommands, createStartup({
   composerCommands,
@@ -134,7 +135,7 @@ Object.assign(previewCommands, createPreview({
   workflowCommands,
 }));
 const summary = mountWorkspaceSummary({
-  notes: ui['screen-notes'], policy: ui['overview-policy-card'], details: ui['screen-details'],
+  notes: ui['screen-notes']!, policy: ui['overview-policy-card']!, details: ui['screen-details']!,
 }, {
   openPolicy: () => policyCommands.openPolicyAction(),
   showScreen: id => boardAction('workspace:show-screen', { id }),
@@ -185,7 +186,11 @@ outboxCommands.mount();
 batchCommands.mount();
 
 // The page registers handlers once, including when restored from the back-forward cache.
-boardTransport.listen(
+type BoardPayloads = BoardMessagePayloads<
+  typeof startupCommands.boardMessages & typeof navigationCommands.boardMessages & typeof areaCommands.boardMessages &
+  typeof previewCommands.boardMessages & typeof filesCommands.boardMessages & typeof batchCommands.boardMessages
+>;
+boardTransport.listen<BoardPayloads>(
   startupCommands.boardMessages,
   navigationCommands.boardMessages,
   areaCommands.boardMessages,

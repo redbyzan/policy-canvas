@@ -1,4 +1,4 @@
-import type { ConversationViews, ConversationViewSlots, AttachmentViewHost, AttachmentViews, ProductTestOverviewState, ProductTestReport, ProductTestViewHost, ProductTestViews } from '@policy-canvas/contracts/canvas';
+import type { WorkspaceSummaryFeed, ConversationViews, ConversationViewSlots, AttachmentViewHost, AttachmentViews, ProductTestOverviewState, ProductTestReport, ProductTestViewHost, ProductTestViews } from '@policy-canvas/contracts/canvas';
 
 export function mountAttachmentViews(options: AttachmentViewHost): AttachmentViews;
 
@@ -16,7 +16,7 @@ export { mountCanvasNavigation } from '../../../../../lib/canvas-navigation.mjs'
 
 export { mountConversationComposer, mountConversationModelPicker } from '../../../../../lib/canvas-composer.mjs';
 
-export { mountPolicyApproval, mountPolicyReader } from '../../../../../lib/canvas-policy-review.mjs';
+export { mountPolicyApproval, mountPolicyReader, renderPolicyDocument, renderPolicyStory } from '../../../../../lib/canvas-policy-review.mjs';
 
 export { isWorkbenchApproved, mountBatchSelection, mountBatchWorkView, workbenchPolicyStatus } from '../../../../../lib/canvas-batch.mjs';
 
@@ -36,3 +36,9 @@ export {
 export {
   manualAreaView, mountAreaSelection, mountAreaToolbar, mountManualAreaFields, mountScreenAreaStatus,
 } from '../../../../../lib/canvas-screen-area.mjs';
+
+export { mountPmReview, mountPreviewOverview, mountPrototypePanel } from '../../../../../lib/canvas-preview.mjs';
+
+export type WorkspaceSummarySlots = { notes: HTMLElement; policy: HTMLElement; details: HTMLElement };
+export type WorkspaceSummaryActions = { openPolicy: () => void; showScreen: (id: string) => void };
+export function mountWorkspaceSummary(slots: WorkspaceSummarySlots, actions: WorkspaceSummaryActions): WorkspaceSummaryFeed;

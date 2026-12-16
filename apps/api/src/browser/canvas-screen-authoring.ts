@@ -25,10 +25,10 @@ type Options = {
 };
 
 export function createAuthoring({ conversationsCommands, creationCommands, reviewCommands, startupCommands, workflowCommands }: Options) {
-  function renderScreenAuthoring(frameId: string) {
+  function renderScreenAuthoring(frameId: string | undefined) {
     const entry = conversationsCommands.currentConversation(frameId);
     const { screenProposal, screenReceipt } = conversationsCommands.chatWork(frameId);
-    const canAuthor = Boolean((workspaceState.screenAuthoring || entry?.canvasFileId) && !editState.screenEditing && !policyState.reviewFrame && (navigationState.frames.has(frameId) || conversationsCommands.isProjectPolicyConversation(entry)));
+    const canAuthor = Boolean((workspaceState.screenAuthoring || entry?.canvasFileId) && !editState.screenEditing && !policyState.reviewFrame && ((frameId !== undefined && navigationState.frames.has(frameId)) || conversationsCommands.isProjectPolicyConversation(entry)));
     ui['author-screen']!.hidden = !canAuthor || Boolean(workflowCommands.conversationWorkflow(entry));
     ui['author-screen']!.disabled = activity.busy;
     const staleProposal = screenProposal?.policyDigest && screenProposal.policyDigest !== entry?.workflowPolicy?.digest;
@@ -38,7 +38,7 @@ export function createAuthoring({ conversationsCommands, creationCommands, revie
     const preview = ui['authored-screen-preview'] as HTMLIFrameElement;
     if (showProposal) {
       ui['authored-screen-title']!.textContent = screenProposal.spec.title;
-      const params = new URLSearchParams({ screen: frameId, proposal: screenProposal.id });
+      const params = new URLSearchParams({ screen: String(frameId), proposal: screenProposal.id });
       if (entry) params.set('conversation', entry.id);
       const url = projectUrl('/frame?' + params);
       if (preview.getAttribute('src') !== url) preview.src = url;

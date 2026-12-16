@@ -12,7 +12,7 @@ const browserRoot = fileURLToPath(new URL('../browser/', import.meta.url));
 const contractsRoot = fileURLToPath(new URL('../../../../packages/contracts/dist/', import.meta.url));
 
 const staticFiles = new Map<string, [file: string, type: string, directory?: string]>([
-  ['/', ['index.html', 'text/html']], ['/conversations', ['index.html', 'text/html']], ['/app.js', ['app.js', 'text/javascript']],
+  ['/', ['index.html', 'text/html']], ['/conversations', ['index.html', 'text/html']], ['/app.js', ['app.js', 'text/javascript', browserRoot]],
   ['/canvas-conversations.js', ['conversations.js', 'text/javascript', browserRoot]],
   ['/canvas-files.js', ['canvas-files.js', 'text/javascript', browserRoot]],
   ['/attachment-encoding.js', ['attachment-encoding.js', 'text/javascript', browserRoot]],
@@ -47,7 +47,7 @@ const staticFiles = new Map<string, [file: string, type: string, directory?: str
   ['/composer-dialogue.js', ['composer-dialogue.js', 'text/javascript', browserRoot]],
   ['/composer-model.js', ['composer-model.js', 'text/javascript', browserRoot]],
   ['/composer-suggestion.js', ['composer-suggestion.js', 'text/javascript', browserRoot]],
-  ['/policy-document.js', ['policy-document.js', 'text/javascript']],
+  ['/policy-document.js', ['policy-document.js', 'text/javascript', browserRoot]],
   ['/review-prototype.mjs', ['review-prototype.mjs', 'text/javascript', fileURLToPath(new URL('../../../../lib/', import.meta.url))]],
   ['/workflow-machine.mjs', ['workflow-machine.mjs', 'text/javascript', contractsRoot]],
   ['/review-bridge-import.mjs', ['review-bridge-import.mjs', 'text/javascript', fileURLToPath(new URL('../../../../lib/', import.meta.url))]],

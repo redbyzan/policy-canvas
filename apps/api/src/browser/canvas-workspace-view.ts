@@ -31,7 +31,7 @@ type Options = {
   reviewCommands: { changedReviewLink: Call<[string | undefined], boolean>; setInlinePolicy: Call<[string, string | undefined]> };
   summary: WorkspaceSummaryFeed;
   testsCommands: { renderProductTestOverview: Call };
-  workflowCommands: { renderWorkflowDialog: Call; workflowDraftLink: Call<[string | undefined], string> };
+  workflowCommands: { renderWorkflowDialog: Call; workflowDraftLink: Call<[string], string> };
 };
 
 export function createShell({
@@ -130,7 +130,7 @@ export function createShell({
     el('review-note').textContent = draft && !valid ? '화면 버전이 변경됐습니다. 현재 정책을 다시 검토해 주세요.' : '';
     el('policy-link-change').hidden = !staleLink;
     el('current-version-link').hidden = !staleLink || !valid;
-    if (staleLink && valid) {
+    if (staleLink && valid && id) {
       anchor('current-version-link').href = workflowCommands.workflowDraftLink(id);
       el('current-version-link').textContent = '현재 버전 검토 · ' + draft!.digest.slice(0, 12);
     }

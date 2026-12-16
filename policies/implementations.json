@@ -24,7 +24,8 @@
       "apps/api/src/browser/canvas-area-state.ts",
       "apps/api/src/browser/canvas-startup.ts",
       "apps/api/src/browser/canvas-web-evidence.ts",
-      "public/app.js",
+      "apps/api/src/browser/app.ts",
+      "apps/api/src/browser/policy-document.ts",
       "apps/api/src/canvas/assets.ts",
       "apps/api/src/browser/attachment-encoding.ts",
       "apps/api/src/browser/canvas-board-transport.ts",
@@ -119,7 +120,7 @@
           },
           {
             "path": "apps/api/src/browser/canvas-screen-authoring.ts",
-            "anchor": "function renderScreenAuthoring(frameId: string)",
+            "anchor": "function renderScreenAuthoring(frameId:",
             "lines": 27,
             "description": "같은 AI 대화에 시안과 정책 원문 표시"
           }
