@@ -19,8 +19,17 @@ async function baseline(t) {
   for (const [label, script] of [['이전', cli], ['현재', currentCli]]) {
     const packageRoot = join(dirname(script), '..');
     const { version } = JSON.parse(await readFile(join(packageRoot, 'package.json'), 'utf8'));
-    const bundle = await readFile(join(packageRoot, 'apps/web/dist/canvas/canvas.js'));
-    t.diagnostic(label + ' CLI ' + script + ' (' + version + ', canvas sha256 ' + createHash('sha256').update(bundle).digest('hex') + ')');
+    let frontendPath = 'apps/web/dist/canvas/canvas.js';
+    let frontend;
+    try {
+      frontend = await readFile(join(packageRoot, frontendPath));
+    } catch (error) {
+      if (label !== '이전' || error.code !== 'ENOENT') throw error;
+      frontendPath = 'public/app.js';
+      frontend = await readFile(join(packageRoot, frontendPath));
+    }
+    t.diagnostic(label + ' CLI ' + script + ' (' + version + ', ' + frontendPath + ' sha256 ' +
+      createHash('sha256').update(frontend).digest('hex') + ')');
   }
   return cli;
 }
