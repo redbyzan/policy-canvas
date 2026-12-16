@@ -551,7 +551,7 @@ button.attachment-open:hover { background: var(--tint); }
   display: flex; flex-direction: column; gap: 12px; padding: 14px; overscroll-behavior: contain;
   background: var(--canvas);
 }
-.policy-scroll > * { min-width: 0; flex-shrink: 0; }
+.policy-scroll > *, #policy-editor-slot > .policy-editor { min-width: 0; flex-shrink: 0; }
 .policy-scroll > #no-linked-policy { padding: 12px; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); }
 .policy-scroll > #policy-request-context {
   padding: 11px 12px; border: 1px solid var(--pc-accent-line); border-radius: 7px; background: var(--tint);
@@ -611,7 +611,7 @@ button.attachment-open:hover { background: var(--tint); }
 .policy-utility[open] { padding-bottom: 10px; }
 .policy-utility > :not(summary) { margin-inline: 10px; }
 .policy-utility input { width: calc(100% - 20px); }
-.policy-scroll > .policy-editor { margin-top: 0; padding: 12px; border-radius: 8px; background: var(--paper); }
+#policy-editor-slot > .policy-editor { margin-top: 0; padding: 12px; border-radius: 8px; background: var(--paper); }
 #panel-policy .panel-footer { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 14px; }
 #panel-policy .panel-footer button { min-height: 37px; white-space: normal; }
 #panel-policy .panel-footer:not(:has(#approve:not([hidden]))) #write-with-ai:not(:disabled) {

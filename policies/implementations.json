@@ -35,7 +35,6 @@
       "public/development-inbox.js",
       "apps/api/src/browser/canvas-files.ts",
       "apps/api/src/browser/conversations.ts",
-      "apps/api/src/browser/policy-reader.ts",
       "apps/api/src/policies/authoring.ts",
       "lib/frame-area-view.mjs",
       "lib/frame-inline-edit.mjs",
@@ -48,7 +47,17 @@
       "packages/contracts/src/canvas.mts",
       "public/canvas-batch-work.js",
       "public/index.html",
-      "public/styles.css"
+      "public/styles.css",
+      "apps/web/src/canvas/policy-authoring/draft-editor.tsx",
+      "apps/web/src/canvas/policy-authoring/fields.tsx",
+      "apps/web/src/canvas/policy-authoring/index.ts",
+      "apps/web/src/canvas/policy-authoring/mount-fields.tsx",
+      "apps/web/src/canvas/policy-authoring/store.ts",
+      "apps/web/src/canvas/policy-authoring/workflow-editor.tsx",
+      "apps/web/src/canvas/policy-review/approval.tsx",
+      "apps/web/src/canvas/policy-review/document.tsx",
+      "apps/web/src/canvas/policy-review/index.ts",
+      "apps/web/src/canvas/policy-review/reader.tsx"
     ]
   },
   "projects": {
@@ -564,9 +573,9 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "apps/api/src/browser/policy-reader.ts",
-            "anchor": "function renderApproval(approval?: ReviewApproval)",
-            "lines": 10,
+            "path": "apps/web/src/canvas/policy-review/reader.tsx",
+            "anchor": "const approval = s.approval;",
+            "lines": 26,
             "description": "열람 화면의 대상과 승인 대기 버전"
           },
           {
@@ -601,8 +610,8 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "apps/api/src/browser/policy-reader.ts",
-            "anchor": "approveButton.addEventListener(",
+            "path": "apps/web/src/canvas/policy-review/reader.tsx",
+            "anchor": "function approve() {",
             "lines": 28,
             "description": "읽은 버전에 대한 명시적 승인"
           },
@@ -687,7 +696,7 @@
             "description": "현재 검토 링크 표시"
           },
           {
-            "path": "apps/api/src/browser/policy-reader.ts",
+            "path": "apps/web/src/canvas/policy-review/reader.tsx",
             "anchor": "function showConflict()",
             "lines": 7,
             "description": "동시 변경 이후 승인 차단 및 복구"

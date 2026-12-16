@@ -1,3 +1,4 @@
+import { mountWorkflowPolicyEditor } from './canvas-react/canvas.js';
 import { renderPolicyStory } from './policy-document.js';
 import { prototypeObservationStatus, workflowPrototypeStatus, workflowVerification } from './canvas-conversations.js';
 import { conversationActive, formatReviewTime, notice, projectUrl, request, ui, work } from './canvas-context.js';
@@ -7,6 +8,11 @@ import { parseStateEvent, verificationCases, workflowStates } from './workflow-m
 export function createWorkflow({ composerCommands, conversationsCommands, policyCommands, reviewCommands, shellCommands }) {
   const workflowPanels = new Map();
   let workflowPolicyEditor;
+  const policyEditor = mountWorkflowPolicyEditor({
+    slot: ui['workflow-policy-editor-slot'],
+    onSubmit: source => submitWorkflowPolicy(source),
+    onCancel: () => cancelWorkflowPolicy(),
+  });
   let prototypeDialog;
 
   function conversationWorkflow(entry) {
@@ -123,8 +129,8 @@ export function createWorkflow({ composerCommands, conversationsCommands, policy
     }
     ui['workflow-policy-actions'].hidden = !policy || editing;
     ui['edit-workflow-policy'].disabled = activity.busy;
-    ui['workflow-policy-editor'].hidden = !editing;
-    ui['save-workflow-policy'].disabled = activity.busy;
+    policyEditor.setOpen(editing);
+    policyEditor.setBusy(activity.busy);
     ui['workflow-preview-early'].hidden = !screenId || !policy || policyApproved || Boolean(prototypeProposal);
     ui['workflow-preview-early'].disabled = activity.busy || !ui.model.value;
     const screenLink = ui['workflow-screen-link'];
@@ -461,6 +467,22 @@ export function createWorkflow({ composerCommands, conversationsCommands, policy
     });
   }
 
+  function cancelWorkflowPolicy() {
+    workflowPolicyEditor = undefined;
+    composerCommands.renderComposer();
+    ui['edit-workflow-policy'].focus();
+  }
+
+  function submitWorkflowPolicy(source) {
+    const entry = conversationsCommands.currentConversation();
+    if (entry?.id !== workflowPolicyEditor) return;
+    void shellCommands.perform('정책 원문을 저장하고 있습니다.', async () => {
+      await changeWorkflow(entry, 'save-policy', { source });
+      workflowPolicyEditor = undefined;
+      notice('정책 원문을 저장했습니다.');
+    });
+  }
+
   function mount() {
     ui['workflow-toggle'].addEventListener('click', () => {
       const entry = conversationsCommands.currentConversation();
@@ -505,27 +527,9 @@ export function createWorkflow({ composerCommands, conversationsCommands, policy
       const entry = conversationsCommands.currentConversation();
       if (!entry?.workflowPolicy) return;
       workflowPolicyEditor = entry.id;
-      ui['workflow-policy-input'].value = entry.workflowPolicy.source;
+      policyEditor.setSource(entry.workflowPolicy.source);
       composerCommands.renderComposer();
-      ui['workflow-policy-input'].focus();
-    });
-
-    ui['cancel-workflow-policy'].addEventListener('click', () => {
-      workflowPolicyEditor = undefined;
-      composerCommands.renderComposer();
-      ui['edit-workflow-policy'].focus();
-    });
-
-    ui['workflow-policy-editor'].addEventListener('submit', event => {
-      event.preventDefault();
-      const entry = conversationsCommands.currentConversation();
-      if (entry?.id !== workflowPolicyEditor) return;
-      const source = ui['workflow-policy-input'].value;
-      void shellCommands.perform('정책 원문을 저장하고 있습니다.', async () => {
-        await changeWorkflow(entry, 'save-policy', { source });
-        workflowPolicyEditor = undefined;
-        notice('정책 원문을 저장했습니다.');
-      });
+      policyEditor.focus();
     });
 
     window.addEventListener('message', event => {

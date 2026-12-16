@@ -87,8 +87,8 @@ export function createShell({
     ui['review-bridge-import'].hidden = !html;
     ui['review-bridge-import'].disabled = activity.busy || Boolean(editState.openingAreaRequest);
     ui['no-linked-policy'].hidden = Boolean(policyCommands.framePolicies(id).length || policyCommands.activePolicy(id) || record.sourcePolicy || editing || draft || selectedWork.draft);
-    ui['policy-editor'].hidden = !editing;
-    ui['save-policy-draft'].disabled = activity.busy;
+    policyCommands.policyEditor.setOpen(Boolean(editing));
+    policyCommands.policyEditor.setBusy(activity.busy);
     ui['edit-policy-draft'].hidden = !draft?.input || confirmed || editing;
     ui['write-with-ai'].disabled = !frame || activity.busy;
     ui['write-manually'].disabled = !frame || activity.busy;

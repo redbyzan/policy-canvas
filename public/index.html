@@ -363,13 +363,7 @@
             <p id="origin-policy-version" class="screen-notes"></p>
             <button type="button" class="secondary" id="open-origin-policy" aria-haspopup="dialog">참고한 원문 보기</button>
           </section>
-          <form id="policy-editor" class="policy-editor" hidden>
-            <h2>정책 초안 작성</h2>
-            <div class="form-actions">
-              <button id="cancel-policy-editor" class="secondary" type="button">닫기</button>
-              <button id="save-policy-draft" class="primary" type="submit">정책 초안 저장</button>
-            </div>
-          </form>
+          <div id="policy-editor-slot" class="react-slot"></div>
           <section class="policy-card" id="draft-content" aria-labelledby="draft-policy-title" hidden>
             <p class="policy-card-status" id="policy-status"></p>
             <h2 id="draft-policy-title">작성한 정책</h2>
@@ -602,14 +596,7 @@
                 <button type="button" id="open-workflow-policy-document" class="secondary" aria-haspopup="dialog">정책 내용 보기</button>
                 <button type="button" id="edit-workflow-policy" class="secondary">원문 직접 편집</button>
               </div>
-              <form id="workflow-policy-editor" hidden>
-                <label for="workflow-policy-input">정책 원문 직접 편집</label>
-                <textarea id="workflow-policy-input" rows="8" required spellcheck="false"></textarea>
-                <div class="workflow-actions">
-                  <button type="submit" id="save-workflow-policy" class="primary">원문 저장</button>
-                  <button type="button" id="cancel-workflow-policy" class="secondary">취소</button>
-                </div>
-              </form>
+              <div id="workflow-policy-editor-slot" class="react-slot"></div>
               <details id="workflow-review-history" hidden>
                 <summary>이전 검수 기록</summary>
                 <ul id="workflow-review-history-list" class="workflow-review-history"></ul>
@@ -690,7 +677,7 @@
             <p class="screen-notes" id="ai-approval-hint">승인하려면 정책 내용을 먼저 여세요.</p>
             <div class="ai-draft-actions">
               <button type="button" id="ai-revise" class="secondary">수정 요청</button>
-              <button type="button" id="ai-approve" class="primary" aria-describedby="ai-approval-hint" disabled>이 버전 승인</button>
+              <span id="ai-approve-slot" class="react-slot"></span>
               <button type="button" id="ai-send-development-request" class="primary" aria-haspopup="dialog" hidden>개발 요청</button>
             </div>
           </footer>
@@ -883,13 +870,6 @@
       </footer>
     </form>
   </dialog>
-  <template id="policy-fields-template">
-    <label>정책 제목<textarea name="title" rows="2" maxlength="90" required></textarea></label>
-    <label>시나리오 이름<textarea name="scenario" rows="2" maxlength="100" required></textarea></label>
-    <label>조건<textarea name="given" rows="3" maxlength="280" required placeholder="어떤 상태에서 시작합니까?"></textarea></label>
-    <label>사용자 행동<textarea name="when" rows="3" maxlength="280" required placeholder="사용자가 어떤 동작을 합니까?"></textarea></label>
-    <label>기대 결과<textarea name="then" rows="3" maxlength="280" required placeholder="어떤 결과가 나타납니까?"></textarea></label>
-  </template>
   <dialog id="unlinked-policies-dialog" class="canvas-create-dialog" aria-labelledby="unlinked-policies-title">
     <header>
       <h2 id="unlinked-policies-title">연결 대기 정책</h2>
@@ -924,26 +904,7 @@
       </footer>
     </form>
   </dialog>
-  <dialog id="gherkin-document" class="gherkin-document" aria-labelledby="gherkin-document-title">
-    <header class="gherkin-document-header">
-      <div>
-        <p class="screen-notes">정책 내용</p>
-        <h2 id="gherkin-document-title" tabindex="-1" autofocus></h2>
-      </div>
-      <div class="gherkin-document-actions">
-        <button type="button" id="copy-gherkin-source" class="secondary">원문 복사</button>
-        <button type="button" id="close-gherkin-document" class="tool">닫기</button>
-      </div>
-    </header>
-    <p class="screen-notes gherkin-copy-status" id="gherkin-copy-status" role="status"></p>
-    <article id="gherkin-document-scroll" class="policy-document-content" tabindex="0" aria-label="정책 문서"></article>
-    <footer class="gherkin-approval" id="gherkin-approval" hidden>
-      <p class="screen-notes" id="gherkin-approval-meta"></p>
-      <p class="screen-notes canvas-create-error" id="gherkin-approval-error" role="alert" hidden></p>
-      <button type="button" id="reload-policy-review" class="secondary" hidden>현재 버전 확인</button>
-      <button type="button" id="approve-in-document" class="primary">이 버전 승인</button>
-    </footer>
-  </dialog>
+  <dialog id="gherkin-document" class="gherkin-document" aria-labelledby="gherkin-document-title"></dialog>
   <dialog id="workflow-prototype-dialog" class="workflow-dialog" aria-labelledby="workflow-dialog-title">
     <div class="workflow-dialog-layout">
       <header class="workflow-dialog-header">

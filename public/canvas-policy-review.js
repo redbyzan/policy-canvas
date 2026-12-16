@@ -1,4 +1,4 @@
-import { setupPolicyReader } from './policy-reader.js';
+import { mountPolicyApproval, mountPolicyReader } from './canvas-react/canvas.js';
 import {
   boardAction,
   conversationLibrary,
@@ -14,7 +14,6 @@ import {
   work,
 } from './canvas-context.js';
 import { activity, conversationState, navigationState, policyState, workspaceState } from './canvas-state.js';
-import { renderPolicyDocument } from './policy-document.js';
 
 export function createReview({
   composerCommands,
@@ -30,6 +29,14 @@ export function createReview({
   }
 
   let policyDocuments;
+  let approval;
+  let pendingApproval = { hidden: true, disabled: true };
+
+  // The composer owns visibility/disabled; React owns the button.
+  function setApproval(next) {
+    pendingApproval = next;
+    approval?.set(next);
+  }
 
   function openPolicyDocument(...args) { return policyDocuments.open(...args); }
   function setInlinePolicy(id, source) { return policyDocuments.setInline(ui[id], source); }
@@ -110,17 +117,11 @@ export function createReview({
   }
 
   function mount() {
-    policyDocuments = setupPolicyReader({
-      elements: {
-        dialog: ui['gherkin-document'], title: ui['gherkin-document-title'], contents: ui['gherkin-document-scroll'],
-        closeButton: ui['close-gherkin-document'], copyButton: ui['copy-gherkin-source'], copyStatus: ui['gherkin-copy-status'],
-        approvalFooter: ui['gherkin-approval'], approvalMeta: ui['gherkin-approval-meta'], approvalError: ui['gherkin-approval-error'],
-        approveButton: ui['approve-in-document'], reloadButton: ui['reload-policy-review'],
-        approvedTitle: ui['policy-doc-title'], policyTab: ui['tab-policy'],
-      },
+    policyDocuments = mountPolicyReader({
+      dialog: ui['gherkin-document'], approvedTitle: ui['policy-doc-title'], policyTab: ui['tab-policy'],
       collapsibleSources: ['pm-source', 'candidate-source', 'previous-source', 'authored-screen-source',
         'ai-draft-base-source', 'handoff-review-gherkin'].map(id => ui[id]),
-      renderPolicyDocument, parsePolicy: source => request('/api/policy-document', { source }),
+      parsePolicy: source => request('/api/policy-document', { source }),
       copyText, perform: shellCommands.perform, isBusy: () => activity.busy, inspectionFor,
       frameTitle: frameId => navigationState.frames.get(frameId)?.title ?? '',
       canApprove: frameId => policyCommands.currentDraft(frameId) && !policyCommands.approved(frameId) && !policyCommands.declined(frameId) && !changedReviewLink(frameId),
@@ -193,7 +194,8 @@ export function createReview({
       ui.message.focus({ preventScroll: true });
     });
 
-    ui['ai-approve'].addEventListener('click', () => approveDraft(dialogueTarget()));
+    approval = mountPolicyApproval({ slot: ui['ai-approve-slot'], onApprove: () => approveDraft(dialogueTarget()) });
+    approval.set(pendingApproval);
   }
 
   return {
@@ -204,6 +206,7 @@ export function createReview({
     openLinkedReview,
     openPolicyDocument,
     openSavedDraftReview,
+    setApproval,
     setInlinePolicy,
   };
 }

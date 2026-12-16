@@ -1,3 +1,4 @@
+import { mountPolicyFields } from './canvas-react/canvas.js';
 import {
   board,
   boardAction,
@@ -27,7 +28,6 @@ export function createCreation({
   const unlinkedPoliciesDialog = ui['unlinked-policies-dialog'];
   const deletedScreensDialog = ui['deleted-screens-dialog'];
   const screenChangeDialog = ui['screen-change-dialog'];
-  const policyFields = ui['policy-fields-template'].content;
 
   function unlinkedPolicyOptions() {
     return Object.values(workspaceState.state.unlinkedPolicyDrafts ?? {}).map(policy => new Option(policy.title, policy.id));
@@ -394,9 +394,7 @@ export function createCreation({
   }
 
   function mount() {
-    ui['policy-editor'].querySelector('h2').after(policyFields.cloneNode(true));
-
-    ui['unlinked-policy-fields'].append(policyFields.cloneNode(true));
+    mountPolicyFields({ container: ui['unlinked-policy-fields'] });
 
     ui['add-screen-creation-section'].addEventListener('click', () => addCreationSection(true));
 
@@ -564,7 +562,7 @@ export function createCreation({
         policyState.editingFrame = policyState.newPolicyFrame = id;
       }
       navigationCommands.openTab('policy');
-      ui['policy-editor'].elements.namedItem('title').focus();
+      policyCommands.focusPolicyEditor('title');
     });
 
     ui['open-unlinked-policies'].addEventListener('click', () => openUnlinkedPolicies());

@@ -198,8 +198,7 @@ export function createComposer({
     ui['ai-revise'].disabled = activity.busy || !frame;
     ui['ai-send-development-request'].hidden = !confirmed;
     ui['ai-send-development-request'].disabled = activity.busy;
-    ui['ai-approve'].hidden = !valid || confirmed;
-    ui['ai-approve'].disabled = activity.busy || !inspected;
+    reviewCommands.setApproval({ hidden: !valid || confirmed, disabled: activity.busy || !inspected });
     ui['ai-send-development-request'].hidden = !confirmed;
     ui['ai-send-development-request'].disabled = activity.busy;
     ui['ai-approval-hint'].hidden = !valid || confirmed || Boolean(inspected);

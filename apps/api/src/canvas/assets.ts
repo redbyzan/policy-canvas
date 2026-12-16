@@ -14,7 +14,6 @@ const contractsRoot = fileURLToPath(new URL('../../../../packages/contracts/dist
 const staticFiles = new Map<string, [file: string, type: string, directory?: string]>([
   ['/', ['index.html', 'text/html']], ['/conversations', ['index.html', 'text/html']], ['/app.js', ['app.js', 'text/javascript']],
   ['/canvas-conversations.js', ['conversations.js', 'text/javascript', browserRoot]],
-  ['/policy-reader.js', ['policy-reader.js', 'text/javascript', browserRoot]],
   ['/canvas-files.js', ['canvas-files.js', 'text/javascript', browserRoot]],
   ['/attachment-encoding.js', ['attachment-encoding.js', 'text/javascript', browserRoot]],
   ['/canvas-review-import.js', ['canvas-review-import.js', 'text/javascript']],

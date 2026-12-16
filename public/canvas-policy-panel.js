@@ -1,4 +1,5 @@
 import { canvasHistory } from './canvas-context.js';
+import { mountPolicyDraftEditor } from './canvas-react/canvas.js';
 import {
   boardAction,
   conversationActive,
@@ -32,6 +33,13 @@ export function createPolicy({
   shellCommands,
   workflowCommands,
 }) {
+  // React owns the draft form; it is mounted synchronously so early renders and programmatic fill/focus work.
+  const policyEditor = mountPolicyDraftEditor({
+    slot: ui['policy-editor-slot'],
+    onSubmit: form => submitPolicyEditor(form),
+    onCancel: () => cancelPolicyEditor(),
+  });
+
   function framePolicies(id) {
     return [...(navigationState.frames.get(id)?.policies ?? []), ...(work(id).links ?? [])];
   }
@@ -162,7 +170,7 @@ export function createPolicy({
   }
 
   function fillPolicyEditor(input) {
-    for (const field of ui['policy-editor'].querySelectorAll('textarea')) field.value = input[field.name] ?? '';
+    policyEditor.fill(input);
   }
 
   function renderProposals(id) {
@@ -214,7 +222,7 @@ export function createPolicy({
         policyState.newPolicyFrame = undefined;
         policyState.editingFrame = id;
         navigationCommands.openTab('policy');
-        ui['policy-editor'].elements.namedItem('scenario').focus();
+        policyEditor.focus('scenario');
       });
       if (item.id === focused) focusTarget = title;
       content.append(steps, evidence, button);
@@ -266,7 +274,7 @@ export function createPolicy({
     }
     navigationCommands.openTab('policy');
     shellCommands.renderWork();
-    ui['policy-editor'].elements.namedItem('scenario').focus();
+    policyEditor.focus('scenario');
   }
 
   function openPolicyAction() {
@@ -377,32 +385,31 @@ export function createPolicy({
       composerCommands.renderComposer();
     });
 
-    ui['cancel-policy-editor'].addEventListener('click', () => {
-      policyState.editingFrame = undefined;
-      policyState.newPolicyFrame = undefined;
-      shellCommands.renderWork();
-    });
-
-    ui['policy-editor'].addEventListener('submit', event => {
-      event.preventDefault();
-      const frameId = policyTarget();
-      if (policyState.editingFrame !== frameId) return;
-      const createOnly = policyState.newPolicyFrame === frameId;
-      const input = policyInput(event.currentTarget);
-      void shellCommands.perform('정책 초안을 저장하고 있습니다.', async () => {
-        workspaceState.state = await request('/api/draft', { frameId, input, ...(createOnly && { createOnly }) });
-        if (policyState.editingFrame === frameId) policyState.editingFrame = policyState.newPolicyFrame = undefined;
-        if (createOnly && work(frameId).draft?.digest) {
-          location.assign(projectUrl('/?' + new URLSearchParams({ screen: frameId, panel: 'policy', draft: work(frameId).draft.digest })));
-          return;
-        }
-        notice('이 화면의 정책 초안을 저장했습니다.');
-      });
-    });
-
     ui['write-with-ai'].addEventListener('click', () => {
       const frameId = navigationState.selected;
       if (frameId) startPolicyAuthoring({ frameId, generate: false });
+    });
+  }
+
+  function cancelPolicyEditor() {
+    policyState.editingFrame = undefined;
+    policyState.newPolicyFrame = undefined;
+    shellCommands.renderWork();
+  }
+
+  function submitPolicyEditor(form) {
+    const frameId = policyTarget();
+    if (policyState.editingFrame !== frameId) return;
+    const createOnly = policyState.newPolicyFrame === frameId;
+    const input = policyInput(form);
+    void shellCommands.perform('정책 초안을 저장하고 있습니다.', async () => {
+      workspaceState.state = await request('/api/draft', { frameId, input, ...(createOnly && { createOnly }) });
+      if (policyState.editingFrame === frameId) policyState.editingFrame = policyState.newPolicyFrame = undefined;
+      if (createOnly && work(frameId).draft?.digest) {
+        location.assign(projectUrl('/?' + new URLSearchParams({ screen: frameId, panel: 'policy', draft: work(frameId).draft.digest })));
+        return;
+      }
+      notice('이 화면의 정책 초안을 저장했습니다.');
     });
   }
 
@@ -461,6 +468,8 @@ export function createPolicy({
     currentDraft,
     declined,
     fillPolicyEditor,
+    focusPolicyEditor: name => policyEditor.focus(name),
+    policyEditor,
     framePolicies,
     mount,
     openEditor,
