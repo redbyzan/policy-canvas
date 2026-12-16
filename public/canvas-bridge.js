@@ -78,7 +78,8 @@
   const notify = (type, detail = {}) => parent.postMessage({ type, ...detail }, location.origin);
   const legacyInspector = byId('policy-inspector');
   const zoom = document.querySelector('.canvas-tools output');
-  if (parent !== window && new URLSearchParams(location.search).get('controls') === 'host') {
+  const hostControls = parent !== window && new URLSearchParams(location.search).get('controls') === 'host';
+  if (hostControls) {
     zoom.closest('.canvas-tools').hidden = true;
   }
   const makeButton = (label, onClick) => {
@@ -1317,8 +1318,16 @@
     updateMinimap?.();
     publishAreaPosition();
   }).observe(world, { subtree: true, attributes: true, attributeFilter: ['style'] });
+  // A compact inspector can resize the iframe while the browser viewport stays the same.
+  let outerWidth = parent.innerWidth;
+  let outerHeight = parent.innerHeight;
   new ResizeObserver(() => {
-    if (firstVisible && !overview) focus(selected, true);
+    const width = parent.innerWidth;
+    const height = parent.innerHeight;
+    const hostLayoutResize = hostControls && compact.matches && width === outerWidth && height === outerHeight;
+    outerWidth = width;
+    outerHeight = height;
+    if (firstVisible && !overview && !hostLayoutResize) focus(selected, true);
     updateImages();
     updateMinimap?.();
     publishAreaPosition();
