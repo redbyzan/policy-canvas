@@ -13,3 +13,5 @@ export const productTestLabels: Record<'passed' | 'failed' | 'unverified' | 'una
 export const noProductTest: string;
 
 export { mountCanvasNavigation } from '../../../../../lib/canvas-navigation.mjs';
+
+export { mountConversationComposer, mountConversationModelPicker } from '../../../../../lib/canvas-composer.mjs';

@@ -3,24 +3,10 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { createStore } from '../view-store.ts';
 
-type Option = { id: string; label: string };
-type View = {
-  models: readonly Option[];
-  model: string;
-  label: string;
-  effort: string;
-  efforts: readonly Option[];
-  defaultEffortLabel: string;
-  status: string;
-  refreshing: boolean;
-};
+import type { ModelPickerActions, ModelPickerView } from '../../../../../lib/canvas-composer.mjs';
 
-export function mountConversationModelPicker(trigger: HTMLElement, popover: HTMLElement, actions: {
-  refresh: () => void;
-  select: (model: string) => void;
-  effort: (effort: string) => void;
-}) {
-  const store = createStore<View>({
+export function mountConversationModelPicker(trigger: HTMLElement, popover: HTMLElement, actions: ModelPickerActions) {
+  const store = createStore<ModelPickerView>({
     models: [], model: '', label: '모델 확인 중', effort: '', efforts: [], defaultEffortLabel: '모델 기본값',
     status: '모델을 확인하고 있습니다.', refreshing: false,
   });

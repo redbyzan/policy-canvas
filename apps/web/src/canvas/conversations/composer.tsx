@@ -3,23 +3,9 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { createStore } from '../view-store.ts';
 
-type ComposerView = {
-  placeholder: string;
-  suggestion: string;
-  hint: string;
-  action: string;
-  disabled: boolean;
-  pending: boolean;
-};
-type Actions = {
-  input: () => void;
-  composition: (composing: boolean) => void;
-  beforeInput: (event: InputEvent) => void;
-  keyDown: (event: KeyboardEvent) => void;
-  stop: () => void;
-};
+import type { ComposerActions, ComposerView } from '../../../../../lib/canvas-composer.mjs';
 
-export function mountConversationComposer(input: HTMLElement, submit: HTMLElement, placeholder: string, actions: Actions) {
+export function mountConversationComposer(input: HTMLElement, submit: HTMLElement, placeholder: string, actions: ComposerActions) {
   const store = createStore<ComposerView>({ placeholder, suggestion: '', hint: '', action: '보내기', disabled: true, pending: false });
   let message: HTMLTextAreaElement | null = null;
   let send: HTMLButtonElement | null = null;

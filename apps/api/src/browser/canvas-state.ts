@@ -31,7 +31,7 @@ export type ScreenEditing = Payload & {
   newPreview?: ScreenEditValue | null;
   selection?: DialogueArea;
 };
-export type CanvasPolicy = Omit<Policy, 'scenarios'> & { scenarios: { id: string; title: string }[] };
+export type CanvasPolicy = Omit<Policy, 'scenarios'> & { scenarios: { id: string; title: string; frameId?: string }[] };
 export type CanvasFrame = Frame & { policies: CanvasPolicy[]; gap?: string; designRefs?: string[] };
 export type FrameEditor = DesignEditRule & { artifact: string; designRevision: string; design: ScreenDesign };
 export type PrototypeRun = { frame: string; token: string; frameId: string };
@@ -78,7 +78,7 @@ export interface ConversationState {
   activeConversationId: string | undefined;
   ready: boolean;
   dialoguePending: DialoguePending | undefined;
-  policyStartFailures: Map<string, unknown>;
+  policyStartFailures: Map<string, string>;
 }
 
 export interface EditState {
@@ -100,7 +100,7 @@ export interface PolicyState {
   reviewMode: 'changes' | 'source' | 'preview';
   reviewFrame: string | undefined;
   inspection: Payload | undefined;
-  inspectionFailure: Payload | undefined;
+  inspectionFailure: { frameId: string | undefined; revision: number; digest: string; message: string } | undefined;
   editingFrame: string | undefined;
   newPolicyFrame: string | undefined;
   savedDraft: { frameId: string; digest: string } | undefined;
