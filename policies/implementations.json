@@ -612,7 +612,7 @@
           {
             "path": "apps/web/src/canvas/policy-review/reader.tsx",
             "anchor": "function approve() {",
-            "lines": 28,
+            "lines": 23,
             "description": "읽은 버전에 대한 명시적 승인"
           },
           {
@@ -698,7 +698,7 @@
           {
             "path": "apps/web/src/canvas/policy-review/reader.tsx",
             "anchor": "function showConflict()",
-            "lines": 7,
+            "lines": 3,
             "description": "동시 변경 이후 승인 차단 및 복구"
           }
         ],

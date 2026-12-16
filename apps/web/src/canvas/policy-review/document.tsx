@@ -49,7 +49,7 @@ function Sections({ sections, level }: { sections: readonly Section[]; level: nu
 
 /** Typed Gherkin body. All text is rendered as React text nodes (escaped). */
 export function GherkinBody({ policy, source, level = 3 }: { policy: PolicyDocument | null; source: string; level?: number }) {
-  if (!policy?.sections.length) return source ? <p className="policy-document-text">{source}</p> : null;
+  if (!policy || (!policy.sections.length && !policy.description)) return source ? <p className="policy-document-text">{source}</p> : null;
   return <>
     {policy.description ? <p className="policy-document-description">{policy.description}</p> : null}
     <Sections sections={policy.sections} level={level} />
@@ -62,20 +62,21 @@ function MarkdownBody({ policy, level }: { policy: PolicyMarkdown; level: number
   const html = useMemo(() => ({ __html: policy.html }), [policy.html]);
   const [blocks, setBlocks] = useState<HTMLElement[]>([]);
   useLayoutEffect(() => {
-    const found = [...(ref.current?.querySelectorAll<HTMLElement>('[data-policy-gherkin]') ?? [])];
-    for (const block of found) block.replaceChildren();
-    setBlocks(found);
+    setBlocks([...(ref.current?.querySelectorAll<HTMLElement>('[data-policy-gherkin]') ?? [])]);
   }, [html]);
   return <>
     <div className="policy-document-markdown" ref={ref} dangerouslySetInnerHTML={html} />
     {blocks.map(block => {
       const nested = policy.gherkin[Number(block.dataset.policyGherkin)];
-      return nested ? createPortal(<GherkinBody policy={nested} source="" level={level + 1} />, block, block.dataset.policyGherkin) : null;
+      if (!nested || (!nested.sections.length && !nested.description)) return null;
+      return createPortal(<GherkinBody policy={nested} source="" level={level + 1} />, block, block.dataset.policyGherkin);
     })}
   </>;
 }
 
 export function PolicyContent({ policy, source }: { policy: ParsedPolicy; source: string }) {
-  if (policy && 'html' in policy) return <MarkdownBody policy={policy} level={3} />;
+  if (policy && 'html' in policy) {
+    return policy.html.trim() ? <MarkdownBody policy={policy} level={3} /> : <GherkinBody policy={null} source={source} />;
+  }
   return <GherkinBody policy={policy} source={source} />;
 }

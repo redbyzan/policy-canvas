@@ -49,8 +49,9 @@ export function mountPolicyReader(host: PolicyReaderHost) {
     set({ conflict: true, error: '승인되지 않았습니다. 현재 정책 버전을 다시 확인해 주세요.' });
   }
 
-  function open(title: string | undefined, source: string | undefined, opener?: HTMLElement, approval?: ReviewApproval) {
-    if (!source) return;
+  function open(title: string | undefined, requestedSource: string | undefined, opener?: HTMLElement, approval?: ReviewApproval) {
+    const source = approval ? approval.source : requestedSource;
+    if (!source?.trim()) return;
     const mine = ++session;
     trigger = opener;
     const cached = cache?.source === source ? cache : undefined;
@@ -189,7 +190,8 @@ export function mountPolicyReader(host: PolicyReaderHost) {
     </>;
   }
 
-  createRoot(dialog).render(<Dialog />);
+  const root = createRoot(dialog);
+  flushSync(() => root.render(<Dialog />));
   return { open, setInline };
 }
 export type PolicyReaderMount = ReturnType<typeof mountPolicyReader>;

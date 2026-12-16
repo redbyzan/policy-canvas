@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { hash } from '../../lib/policy.mjs';
+import { policyReadingView } from '../../lib/policy-document.mjs';
 import { chromium } from 'playwright';
 import { api, approve, fixture, sample, unusedPort, waitForServer } from './canvas-fixture.mjs';
 
@@ -117,4 +118,69 @@ test('대화의 정책 원문 편집에서 입력한 줄바꿈과 정확한 정�
   const { state } = await api(server);
   assert.equal(state.conversations[conversationId].workflowPolicy.source, edited);
   assert.equal(state.conversations[conversationId].workflowPolicy.digest, hash(edited));
+});
+
+test('승인 화면은 검토한 원문만 표시·복사하고 Gherkin 폴백을 보존한다', { timeout: 25_000 }, async t => {
+  const project = await fixture('승인 원문 대조');
+  t.after(() => project.close());
+  const server = project.launch(await unusedPort());
+  await waitForServer(server, server.origin);
+
+  const browser = await chromium.launch({ channel: 'chrome' }).catch(() => chromium.launch());
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route('**/policy-reader-probe', route => route.fulfill({
+    contentType: 'text/html',
+    body: '<!doctype html><html lang="ko"><button id="opener">열기</button><dialog></dialog></html>',
+  }));
+  await page.goto(server.origin + '/policy-reader-probe');
+
+  const source = [
+    '## 검토된 정책',
+    '```gherkin\nFeature: 설명만 있는 정책\n  아직 시나리오가 없다\n```',
+    '```gherkin\n구문으로 해석할 수 없는 상세\n```',
+  ].join('\n\n');
+  const parsed = policyReadingView(source);
+  assert.ok('html' in parsed);
+  await page.evaluate(async ({ source, parsed }) => {
+    const { mountPolicyReader } = await import('/canvas-react/canvas.js');
+    const opener = document.querySelector('#opener');
+    const approval = { frameId: 'target', digest: 'a'.repeat(64), source, inspection: 'fixture' };
+    window.readerProbe = { approved: [], copied: [], parsed: [] };
+    const reader = mountPolicyReader({
+      dialog: document.querySelector('dialog'),
+      policyTab: opener,
+      approvedTitle: opener,
+      collapsibleSources: [],
+      parsePolicy: async visibleSource => {
+        window.readerProbe.parsed.push(visibleSource);
+        return { document: {
+          html: parsed.html + '<div data-policy-gherkin="0"></div><div data-policy-gherkin="5">서버가 렌더링한 원문</div>',
+          gherkin: [{ title: '설명', description: '시나리오 없이 설명을 표시한다', sections: [] }],
+        } };
+      },
+      copyText: async value => { window.readerProbe.copied.push(value); },
+      perform: async (_message, action) => action(),
+      isBusy: () => false,
+      frameTitle: () => '대화 상세',
+      inspectionFor: () => approval,
+      canApprove: () => true,
+      approve: async record => { window.readerProbe.approved.push(record); },
+    });
+    reader.open('검토 중', '검토하지 않은 다른 원문', opener, approval);
+  }, { source, parsed });
+
+  const dialog = page.locator('dialog[open]');
+  for (const text of ['아직 시나리오가 없다', '구문으로 해석할 수 없는 상세', '시나리오 없이 설명을 표시한다', '서버가 렌더링한 원문']) {
+    await dialog.getByText(text, { exact: false }).waitFor();
+  }
+  await dialog.getByRole('button', { name: '원문 복사' }).click();
+  await dialog.getByRole('status').getByText('원문을 복사했습니다.').waitFor();
+  await dialog.getByRole('button', { name: '이 버전 승인' }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  assert.deepEqual(await page.evaluate(() => window.readerProbe), {
+    approved: [{ frameId: 'target', digest: 'a'.repeat(64), source, inspection: 'fixture' }],
+    copied: [source],
+    parsed: [source],
+  });
 });
