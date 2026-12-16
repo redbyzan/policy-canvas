@@ -70,12 +70,17 @@ test('시안을 생성하는 동안 현재 탭과 선택 영역을 유지하고 
   const board = page.frameLocator('#board-frame');
   const frame = board.locator('iframe.inline-frame');
   const document = frame.contentFrame();
+  await page.locator('#frame-empty').waitFor({ state: 'hidden' });
   // The fixture buttons appear before the inline script installs their handlers.
   await document.locator('#review[data-fixture-ready]').waitFor();
   const original = await frame.elementHandle();
-  await document.getByRole('button', { name: '대화 내용' }).click();
+  // Open the fixture tab without relying on the board's initial camera position.
+  const transcriptTab = document.getByRole('button', { name: '대화 내용' });
+  await transcriptTab.press('Enter');
+  await transcriptTab.locator('xpath=self::*[@aria-pressed="true"]').waitFor();
   const row = document.locator('article');
   await row.locator('p').click();
+  await page.locator('#canvas-selection-name').filter({ hasText: /^화자 1$/ }).waitFor();
   const request = '버튼 이름을 기기 승인으로 바꾸고 클릭하면 입력 시작';
   const areaMessage = page.locator('#canvas-message');
   const canvasProgress = page.locator('#canvas-area-progress');
