@@ -14,3 +14,6 @@ export { mountConversationModelPicker } from './conversations/model-picker.tsx';
 export { mountProductTests, noProductTest, productTestLabels, productTestSummary } from './product-tests/index.tsx';
 export { mountDevelopmentInboxView } from './development/inbox.tsx';
 export { mountDevelopmentOutboxView } from './development/outbox.tsx';
+export { mountDevelopmentRequestView } from './development/request.tsx';
+export { mountGitHubHandoffView, mountHandoffReviewView } from './development/handoff.tsx';
+export { mountDevelopmentApprovalView } from './development/approval.tsx';

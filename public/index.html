@@ -915,22 +915,7 @@
   </dialog>
   <dialog id="attachment-preview" class="attachment-preview" aria-labelledby="attachment-preview-name"></dialog>
   <dialog id="development-inbox" class="handoff-dialog" aria-labelledby="development-inbox-title"></dialog>
-  <dialog id="development-approval" class="handoff-dialog" aria-labelledby="development-approval-title">
-    <header class="handoff-header">
-      <h2 id="development-approval-title">개발 승인 요청</h2>
-      <a id="development-approval-inbox" class="tool">개발 수신함</a>
-    </header>
-    <div class="handoff-body">
-      <h3 id="development-approval-brief"></h3>
-      <p id="development-approval-target" class="screen-notes"></p>
-      <p id="development-approval-status" class="screen-notes" role="status">개발지시서를 불러오는 중입니다.</p>
-      <pre id="development-approval-scope" class="development-request-gherkin" tabindex="0" aria-label="개발지시서" hidden></pre>
-    </div>
-    <footer class="handoff-actions" id="development-approval-actions" hidden>
-      <button type="button" id="development-approval-decline" class="secondary" value="declined">반려</button>
-      <button type="button" id="development-approval-accept" class="primary" value="approved">개발 승인</button>
-    </footer>
-  </dialog>
+  <dialog id="development-approval" class="handoff-dialog" aria-labelledby="development-approval-title"></dialog>
   <dialog id="batch-policy-dialog" class="handoff-dialog" aria-labelledby="batch-policy-title">
     <header class="handoff-header">
       <h2 id="batch-policy-title"></h2>
@@ -1047,100 +1032,8 @@
     </footer>
   </dialog>
   <dialog id="development-outbox" class="handoff-dialog" aria-labelledby="development-outbox-title"></dialog>
-  <dialog id="development-request-dialog" class="handoff-dialog" aria-labelledby="development-request-title">
-    <header class="handoff-header">
-      <h2 id="development-request-title">개발 요청</h2>
-      <button type="button" id="development-request-close" class="tool" autofocus>닫기</button>
-    </header>
-    <div class="handoff-body">
-      <p id="development-request-status" class="screen-notes" role="status" hidden></p>
-      <div class="development-channel">
-        <label for="development-request-channel">전달 방법</label>
-        <select id="development-request-channel">
-          <option value="inbox">에이전트 수신함</option>
-          <option value="github">GitHub 이슈</option>
-          <option value="file">JSON 파일</option>
-        </select>
-      </div>
-      <dl class="specs" id="development-request-facts" hidden>
-        <div><dt>전달 대상</dt><dd id="development-request-project"></dd></div>
-        <div><dt>대상 저장소</dt><dd id="development-request-repository"></dd></div>
-        <div><dt>화면</dt><dd id="development-request-screen"></dd></div>
-        <div><dt>화면 버전</dt><dd id="development-request-build"></dd></div>
-        <div><dt>정책 버전</dt><dd id="development-request-digest"></dd></div>
-        <div><dt>포함하는 검수</dt><dd id="development-request-verification"></dd></div>
-        <div><dt>전달 요건</dt><dd id="development-request-requirements"></dd></div>
-      </dl>
-      <section id="development-request-policy" hidden>
-        <h3 id="development-request-policy-title"></h3>
-        <pre id="development-request-gherkin" class="development-request-gherkin" tabindex="0" aria-label="승인된 Gherkin 원문"></pre>
-      </section>
-      <div id="development-request-receipt" class="handoff-result" hidden>
-        <p class="handoff-result-heading">프로젝트 전송함에 기록했습니다.</p>
-        <code id="development-request-id"></code>
-        <p class="screen-notes" id="development-request-receipt-note"></p>
-        <a id="development-request-details" class="secondary">요청 상세 보기</a>
-        <button type="button" id="development-request-copy" class="secondary">에이전트에 붙여넣을 문구 복사</button>
-      </div>
-    </div>
-    <footer class="handoff-actions" id="development-request-actions" hidden>
-      <a id="development-request-policy-link" class="secondary" hidden>정책 검토 열기</a>
-      <button type="button" id="development-request-send" class="primary">수신함에 보내기</button>
-      <button type="button" id="development-request-github" class="primary" hidden>GitHub 전송 내용 보기</button>
-      <button type="button" id="development-request-download" class="primary" hidden>JSON 파일 내려받기</button>
-    </footer>
-  </dialog>
-  <dialog id="handoff-dialog" class="handoff-dialog" aria-labelledby="handoff-dialog-title">
-    <header class="handoff-header">
-      <h2 id="handoff-dialog-title">개발 요청 보내기</h2>
-      <button type="button" id="handoff-dialog-close" class="tool" aria-label="개발 요청 닫기">닫기</button>
-    </header>
-    <div class="handoff-body">
-      <p id="handoff-status" class="screen-notes" role="status" hidden></p>
-      <dl class="specs" id="handoff-facts" hidden>
-        <div><dt>대상 저장소</dt><dd id="handoff-repository"></dd></div>
-        <div><dt>화면</dt><dd id="handoff-screen"></dd></div>
-        <div><dt>화면 버전</dt><dd id="handoff-build"></dd></div>
-        <div><dt>디자인</dt><dd id="handoff-design"></dd></div>
-        <div><dt>전달용 수동 확인</dt><dd id="handoff-review-note"></dd></div>
-      </dl>
-      <section id="handoff-policy" hidden>
-        <h3>정책</h3>
-        <p id="handoff-policy-title" class="handoff-policy-title"></p>
-        <div id="handoff-gherkin" aria-label="개발 요청에 포함된 정책" class="policy-document-content"></div>
-      </section>
-      <section id="handoff-files-section" hidden>
-        <h3>파일 <span id="handoff-file-count"></span></h3>
-        <ul id="handoff-files" class="handoff-files" aria-label="개발 요청 파일 미리보기"></ul>
-      </section>
-      <div id="handoff-result" class="handoff-result" hidden></div>
-    </div>
-    <footer class="handoff-actions">
-      <button type="button" id="handoff-cancel" class="secondary">취소</button>
-      <button type="button" id="handoff-retry" class="secondary" hidden>다시 시도</button>
-      <button type="button" id="handoff-confirm" class="primary" hidden>개발 요청 확정</button>
-    </footer>
-  </dialog>
-  <dialog id="handoff-review-dialog" class="handoff-dialog handoff-review-dialog" aria-labelledby="handoff-review-dialog-title">
-    <header class="handoff-header">
-      <h2 id="handoff-review-dialog-title">전달용 프로토타입 수동 확인</h2>
-      <button type="button" id="handoff-review-dialog-close" class="tool" aria-label="전달용 수동 확인 닫기">닫기</button>
-    </header>
-    <div class="handoff-body">
-      <p id="handoff-review-status" class="screen-notes" role="status" hidden></p>
-      <details open>
-        <summary>승인 정책 내용</summary>
-        <div id="handoff-review-gherkin" aria-label="승인 정책 내용" class="policy-document-content"></div>
-      </details>
-      <iframe id="handoff-review-frame" title="검수할 프로토타입" sandbox="allow-scripts allow-forms" hidden></iframe>
-      <label class="handoff-observed-label" for="handoff-review-observed">확인한 동작과 결과 (1~400자)</label>
-      <textarea id="handoff-review-observed" rows="3" minlength="1" maxlength="400"
-        placeholder="프로토타입에서 확인한 동작과 결과를 적어 주세요."></textarea>
-    </div>
-    <footer class="handoff-actions">
-      <button type="button" id="handoff-review-cancel" class="secondary">취소</button>
-      <button type="button" id="handoff-review-finish" class="primary" disabled>수동 확인 기록</button>
-    </footer>
-  </dialog>
+  <dialog id="development-request-dialog" class="handoff-dialog" aria-labelledby="development-request-title"></dialog>
+  <dialog id="handoff-dialog" class="handoff-dialog" aria-labelledby="handoff-dialog-title"></dialog>
+  <dialog id="handoff-review-dialog" class="handoff-dialog handoff-review-dialog" aria-labelledby="handoff-review-dialog-title"></dialog>
 </body>
 </html>

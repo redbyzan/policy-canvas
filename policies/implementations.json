@@ -977,6 +977,8 @@
             "test/cucumber/canvas-ux-p1.steps.mjs"
           ],
           "inputs": [
+            "apps/web/src/canvas/development/request.tsx",
+            "apps/web/src/canvas/development/handoff.tsx",
             "test/cucumber/canvas-fixture.mjs",
             "public/index.html",
             "public/styles.css",
@@ -1014,6 +1016,8 @@
             "test/cucumber/canvas-ux-p1.steps.mjs"
           ],
           "inputs": [
+            "apps/web/src/canvas/development/request.tsx",
+            "apps/web/src/canvas/development/handoff.tsx",
             "apps/web/src/canvas/development/inbox.tsx",
             "apps/web/src/canvas/development/outbox.tsx",
             "test/cucumber/canvas-fixture.mjs",
@@ -1087,7 +1091,7 @@
           },
           {
             "path": "public/canvas-development.js",
-            "anchor": "ui['development-request-download'].addEventListener",
+            "anchor": "function downloadDevelopmentRequest()",
             "lines": 26,
             "description": "JSON 파일명과 외부 수신 확인 여부"
           }
@@ -1098,6 +1102,8 @@
             "test/cucumber/canvas-ux-p1.steps.mjs"
           ],
           "inputs": [
+            "apps/web/src/canvas/development/request.tsx",
+            "apps/web/src/canvas/development/handoff.tsx",
             "test/cucumber/canvas-fixture.mjs",
             "public/index.html",
             "public/styles.css",
@@ -1385,6 +1391,8 @@
             "test/cucumber/canvas-ux-p2.steps.mjs"
           ],
           "inputs": [
+            "apps/web/src/canvas/development/request.tsx",
+            "apps/web/src/canvas/development/handoff.tsx",
             "apps/web/src/canvas/product-tests/index.tsx",
             "apps/web/src/canvas/product-tests/summary.ts",
             "apps/web/src/canvas/product-tests/view.tsx",
