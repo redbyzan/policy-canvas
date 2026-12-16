@@ -643,7 +643,18 @@
       requestAnimationFrame(() => requestAnimationFrame(() => {
         if (ticket !== focusRequest) return;
         const currentView = viewport.getBoundingClientRect();
-        const currentFrame = boundsOf(targets.map(target => target.getBoundingClientRect()));
+        let currentFrame = boundsOf(targets.map(target => target.getBoundingClientRect()));
+        // The captions compensate for zoom, which can widen the grid after the initial measurement.
+        const fitWidth = currentView.width - 48;
+        const currentScale = cameraScale();
+        if (targets.length > 1 && fitWidth > 0 && currentFrame.width > fitWidth && currentScale > .03) {
+          const adjusted = Math.max(.03, currentScale * fitWidth / currentFrame.width);
+          wheel({
+            ctrlKey: true, deltaY: -300 * Math.log(adjusted / currentScale),
+            clientX: currentView.left + currentView.width / 2, clientY: currentView.top + currentView.height / 2,
+          });
+          currentFrame = boundsOf(targets.map(target => target.getBoundingClientRect()));
+        }
         const room = Math.max(currentView.height * .75, currentView.height - (compact.matches ? 68 : 0));
         const visible = Math.min(Math.max(room * .8, room - 48), currentFrame.height);
         wheel({

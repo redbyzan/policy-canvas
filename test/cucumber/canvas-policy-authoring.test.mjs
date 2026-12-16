@@ -39,6 +39,7 @@ async function send(page, text) {
 test('시안 확정에서 정책 작성을 시작하고 새로고침 후 답변해 검토 화면으로 이어진다', { timeout: 40_000 }, async t => {
   const { server, page, canvas } = await setup(t);
   await page.goto(canvas);
+  await page.locator('#frame-empty').waitFor({ state: 'hidden' });
   const board = page.frameLocator('#board-frame');
   const row = board.frameLocator('iframe.inline-frame').locator('#speaker');
   await row.locator('p').click();

@@ -44,13 +44,17 @@ test('캔버스에서 묶어 선택한 화면의 정책과 개발 요청을 확�
   const second = card('frame-2');
   await second.waitFor();
   await board.locator('iframe.inline-frame').waitFor();
+  await page.locator('#frame-empty').waitFor({ state: 'hidden' });
   await page.locator('#fit-menu-toggle').click();
   await page.locator('#fit-all').click();
   await page.waitForFunction(() => {
     const frame = document.querySelector('#board-frame');
     const viewport = frame?.contentDocument?.querySelector('#policy-canvas-viewport')?.getBoundingClientRect();
-    const last = frame?.contentDocument?.querySelector('[data-frame-id="frame-2"]')?.getBoundingClientRect();
-    return viewport && last && last.left >= 0 && last.right < viewport.width;
+    const cards = frame?.contentDocument?.querySelectorAll('.canvas-artboard');
+    return viewport && cards?.length === 3 && Array.from(cards).every(card => {
+      const bounds = card.getBoundingClientRect();
+      return bounds.left >= viewport.left && bounds.right <= viewport.right;
+    });
   });
   const [view, box1, box2] = await Promise.all([viewport.boundingBox(), first.boundingBox(), second.boundingBox()]);
   const right = Math.min(box2.x + box2.width - 4, view.x + view.width - 4);
