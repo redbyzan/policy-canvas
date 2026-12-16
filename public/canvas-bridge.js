@@ -1319,14 +1319,15 @@
     publishAreaPosition();
   }).observe(world, { subtree: true, attributes: true, attributeFilter: ['style'] });
   // A compact inspector can resize the iframe while the browser viewport stays the same.
-  let outerWidth = parent.innerWidth;
-  let outerHeight = parent.innerHeight;
+  const hostWindow = hostControls ? parent : window;
+  let hostWidth = hostWindow.innerWidth;
+  let hostHeight = hostWindow.innerHeight;
   new ResizeObserver(() => {
-    const width = parent.innerWidth;
-    const height = parent.innerHeight;
-    const hostLayoutResize = hostControls && compact.matches && width === outerWidth && height === outerHeight;
-    outerWidth = width;
-    outerHeight = height;
+    const width = hostWindow.innerWidth;
+    const height = hostWindow.innerHeight;
+    const hostLayoutResize = hostControls && compact.matches && width === hostWidth && height === hostHeight;
+    hostWidth = width;
+    hostHeight = height;
     if (firstVisible && !overview && !hostLayoutResize) focus(selected, true);
     updateImages();
     updateMinimap?.();
