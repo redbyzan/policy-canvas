@@ -1313,7 +1313,7 @@ button { min-height: var(--control-h); padding: 0 10px; border-radius: var(--con
 .ai-panel[data-area-manual] .composer-box { border: 0; background: transparent; }
 .ai-panel[data-area-manual] .composer-context { padding-inline: 0; }
 .ai-panel[data-area-manual] .composer-box > :not(.composer-context),
-.ai-panel[data-area-manual] .composer-context > :not(#ai-area-context, #area-edit-modes) { display: none; }
+.ai-panel[data-area-manual] .composer-context > :not(#ai-area-context-slot, #area-edit-modes-slot) { display: none; }
 
 .area-edit-more > label { margin-bottom: 8px; }
 .area-edit-more summary { color: var(--muted); font-size: 12px; }

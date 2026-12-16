@@ -5,8 +5,6 @@ import { navigationState, workspaceState } from './canvas-state.js';
 
 const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(element => [element.id, element]));
 const board = ui['board-frame'];
-const areaComposer = ui['canvas-selection'];
-const areaMessage = ui['canvas-message'];
 const workspace = document.querySelector('.workspace');
 const {
   projectPath, projectUrl, conversationLibrary, pmMode,
@@ -76,8 +74,6 @@ function formatReviewTime(value) {
 }
 
 export {
-  areaComposer,
-  areaMessage,
   board,
   boardAction,
   canvasHistory,

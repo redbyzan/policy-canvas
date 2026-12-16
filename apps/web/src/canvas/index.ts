@@ -24,3 +24,5 @@ export { mountScreenRegistration, renderChangeScope as renderReactChangeScope } 
 export { mountPmReview, mountPreviewOverview, mountPrototypePanel, mountWorkflowDialog, mountWorkflowHistory, mountWorkflowMachine } from './preview/index.ts';
 export type { WorkflowHistoryReport, WorkflowMachineConfig, WorkflowMachineView } from './preview/index.ts';
 export type { PrototypeActions, PrototypeScenario, PrototypeView, WorkflowPrototypeView } from './preview/index.ts';
+export { areaMessageLimit, mountAreaSelection, mountAreaToolbar, mountManualAreaFields, mountScreenAreaStatus, manualAreaView } from './screen-area/index.ts';
+export type { ScreenAreaAction } from './screen-area/index.ts';

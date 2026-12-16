@@ -1,4 +1,5 @@
-import { areaMessage, boardAction, notice, projectPath, projectUrl, ui } from './canvas-context.js';
+import { areaMessageLimit } from './canvas-react/canvas.js';
+import { boardAction, notice, projectPath, projectUrl, ui } from './canvas-context.js';
 import { activity, bridgeState, editState, navigationState } from './canvas-state.js';
 import { bridgeReviewLimit, bridgeReviewTarget, parseBridgeReview } from './review-bridge-import.mjs';
 
@@ -11,7 +12,7 @@ export function createBridge({ areaCommands, shellCommands }) {
     const comment = bridgeReview?.comments[commentPicker.value];
     const frame = navigationState.frames.get(navigationState.selected);
     const anchor = bridgeReviewTarget(bridgeReview, comment, frame, projectPath, location.origin);
-    const tooLong = comment && comment.text.length > areaMessage.maxLength;
+    const tooLong = comment && comment.text.length > areaMessageLimit;
     ui['review-bridge-load'].disabled = !comment || tooLong;
     ui['review-bridge-load'].textContent = anchor?.strictPath ? '현재 화면에서 요소 찾기' :
       anchor ? '영역과 요청 불러오기' : '캔버스에서 영역 선택';
@@ -66,7 +67,7 @@ export function createBridge({ areaCommands, shellCommands }) {
       event.preventDefault();
       const frame = navigationState.frames.get(navigationState.selected);
       const comment = bridgeReview?.comments[ui['review-bridge-comment'].value];
-      if (activity.busy || !frame?.html || !comment || comment.text.length > areaMessage.maxLength) return;
+      if (activity.busy || !frame?.html || !comment || comment.text.length > areaMessageLimit) return;
       if (editState.screenEditing?.direct) {
         const editing = editState.screenEditing;
         await shellCommands.perform('', () => areaCommands.stageDirectEdit(editing));

@@ -235,7 +235,15 @@ Given('선택한 화면에 적용 전 편집 시안이 있다', async function (
     history: [], preview: '--space-2' };
   await this.server.stop();
   await writeJson(this.stateFile, snapshot);
+  const baselineCli = process.env.POLICY_CANVAS_AREA_SQLITE_BASELINE;
+  if (baselineCli) {
+    const migration = spawnSync(process.execPath, [baselineCli, 'storage', 'migrate'], {
+      cwd: this.root, encoding: 'utf8', timeout: 10_000,
+    });
+    assert.equal(migration.status, 0, migration.stderr);
+  }
   await launch(this);
+  assert.deepEqual((await call(this)).state.screens.layout.screenEdit, snapshot.screens.layout.screenEdit);
   await canvas(this);
 });
 When('사용자가 {string}를 열어 변경 영역을 확인한다', async function (label) {

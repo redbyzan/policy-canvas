@@ -1275,6 +1275,18 @@
             "anchor": "export function mountPreviewOverview(",
             "lines": 24,
             "description": "선택 영역과 시안 보기·적용 진입점"
+          },
+          {
+            "path": "apps/web/src/canvas/screen-area/status.tsx",
+            "anchor": "export function mountScreenAreaStatus(",
+            "lines": 21,
+            "description": "편집 시안 비교와 저장 동작 표시"
+          },
+          {
+            "path": "apps/web/src/canvas/screen-area/manual-view.ts",
+            "anchor": "export function manualAreaView(",
+            "lines": 28,
+            "description": "선택 영역의 계산된 속성 표시"
           }
         ],
         "checks": [],
@@ -1300,7 +1312,9 @@
             "lib/frame.mjs",
             "lib/composer-edit.mjs",
             "test/cucumber/canvas-fixture.mjs",
-            "apps/web/src/canvas/preview/overview.tsx"
+            "apps/web/src/canvas/preview/overview.tsx",
+            "apps/web/src/canvas/screen-area/status.tsx",
+            "apps/web/src/canvas/screen-area/manual-view.ts"
           ],
           "inputGroup": "canvas-browser"
         }
