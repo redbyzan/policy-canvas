@@ -1,48 +1,107 @@
 (() => {
-  const byId = id => document.getElementById(id);
-  const viewport = byId('policy-canvas-viewport');
-  const world = byId('canvas-world');
-  const layout = viewport?.closest('.canvas-layout');
-  if (!world || !layout) return;
+  type Point = { x: number; y: number };
+  type Edges = { left: number; top: number; right: number; bottom: number };
+  type PolicyScenario = { id: string; title: string; frameId: string };
+  type PolicyRule = { id: string; title: string; markdown: string; status: string; source: string; scenarios: PolicyScenario[] };
+  type CatalogFrame = {
+    id: string; title: string; surface: string; device: string; policyIds: string[];
+    capture?: boolean; image?: unknown; imageUrl?: string; html?: boolean; sources?: unknown[];
+    width: number; height: number; gap?: string;
+  };
+  type Screen = Omit<CatalogFrame, 'image' | 'imageUrl'>;
+  type Catalog = { frames: CatalogFrame[]; policies: PolicyRule[]; proposals?: unknown };
+  type CanvasFile = { id: string; name: string; preview?: string; pages?: number; x: number; y: number };
+  type ArrangementState = {
+    frames: Record<string, Point>;
+    files: Record<string, Point>;
+    labels: (Point & { text: string })[];
+  };
+  type ScreenGroup = { anchor: string; members: string[] };
+  type ScreenPlacement = { target: HTMLElement; group: ScreenGroup };
+  type PausedDraft = { component?: string; patch?: unknown; conversation?: string };
+  type ReviewImport = { reviewImportId?: unknown; anchor?: unknown };
+  type Preview = {
+    frameId: string; frame: HTMLIFrameElement; node: HTMLElement; image: HTMLElement | null; hit: HTMLElement;
+    controls: HTMLElement; status: HTMLElement; draftConversation: HTMLButtonElement;
+    loaded?: boolean; editOpen?: Record<string, unknown>; editing?: boolean; liveEditing?: boolean;
+    designView?: boolean; designConversation?: string; designRevision?: string; pmMode?: string;
+    htmlMode?: 'view' | 'inspect'; token?: string; restoredDraft?: string;
+    returnToInspect?: boolean; returnToHtml?: string; areaPoint?: Point; reviewImport?: ReviewImport;
+  };
+  type Marquee = { pointer: number; start: Point; add: boolean; moved: boolean };
+  type FrameDrag = {
+    id: string; placed: boolean; target: HTMLElement; pointer: number; startX: number; startY: number;
+    originX: number; originY: number; moved?: boolean;
+  };
+  // Embedded-frame data enters through the existing message checks.
+  type FrameMessage = {
+    type?: unknown; dx?: unknown; dy?: unknown; deltaY?: unknown; x?: unknown; y?: unknown; point?: { x?: unknown; y?: unknown };
+    anchor?: unknown; section?: unknown; label?: unknown; htmlContext?: unknown; reviewImportId?: unknown; view?: unknown;
+    step?: unknown; version?: unknown; component?: unknown; area?: unknown; width?: unknown; height?: unknown;
+    translate?: unknown; childOrder?: unknown; visible?: unknown; check?: unknown; changed?: unknown;
+    changedSinceRequest?: unknown; metrics?: unknown; token?: unknown;
+  };
+  type HostAction = {
+    type?: string; files?: unknown; x?: unknown; y?: unknown; id: string; keepBatch?: unknown; enabled?: unknown;
+    increment: number; scenario: string; designRevision: string; conversation?: string; mode: string; inspect?: unknown;
+    reviewImportId?: unknown; anchor?: unknown; version?: unknown; spacing?: unknown; run: Run; sample: string;
+    frameId: string; draft?: PausedDraft; selector?: string; status?: unknown; applied?: unknown; patch?: unknown;
+    resizable?: unknown; reorderable?: unknown; verify?: unknown; comparePrevious?: unknown;
+    tags: Record<string, string>; target?: string; references: Iterable<string>;
+    preselected?: string; resume?: unknown;
+  };
+  type Run = { frameId: string; token: string; frame: string };
+
+  const byId = (id: string) => document.getElementById(id);
+  const finite = (value: unknown): value is number => Number.isFinite(value);
+  // Pointer and click listeners on page elements always receive element targets.
+  const targetElement = (event: Event) => event.target as Element;
+  const maybeViewport = byId('policy-canvas-viewport');
+  const maybeWorld = byId('canvas-world');
+  const maybeLayout = maybeViewport?.closest<HTMLElement>('.canvas-layout');
+  if (!maybeViewport || !maybeWorld || !maybeLayout) return;
+  const viewport = maybeViewport;
+  const layout = maybeLayout;
+  const world = maybeWorld;
   const projectPath = location.pathname.slice(0, -'/canvas-board'.length);
-  const catalog = JSON.parse(byId('policy-canvas-data').textContent);
-  const deleted = new Set(JSON.parse(byId('policy-canvas-deleted-screens')?.textContent ?? '[]'));
+  const catalog: Catalog = JSON.parse(byId('policy-canvas-data')!.textContent!);
+  const deleted = new Set<string>(JSON.parse(byId('policy-canvas-deleted-screens')?.textContent ?? '[]'));
   const sourceFrames = catalog.frames;
   catalog.frames = sourceFrames.filter(frame => !deleted.has(frame.id));
-  for (const node of world.querySelectorAll('.canvas-artboard')) {
-    if (!deleted.has(node.dataset.frameId)) continue;
+  for (const node of world.querySelectorAll<HTMLElement>('.canvas-artboard')) {
+    if (!deleted.has(node.dataset.frameId!)) continue;
     const pair = node.closest('.screen-pair');
     node.remove();
     if (pair && !pair.querySelector('.canvas-artboard')) pair.remove();
   }
-  for (const row of byId('canvas-screens')?.querySelectorAll('[data-choice-key]') ?? []) {
-    if (deleted.has(row.dataset.choiceKey)) row.remove();
+  for (const row of byId('canvas-screens')?.querySelectorAll<HTMLElement>('[data-choice-key]') ?? []) {
+    if (deleted.has(row.dataset.choiceKey!)) row.remove();
   }
-  const created = JSON.parse(byId('policy-canvas-created-screens')?.textContent ?? '[]');
+  const created: Screen[] = JSON.parse(byId('policy-canvas-created-screens')?.textContent ?? '[]');
   for (const item of created) {
     const pair = document.createElement('div');
     pair.className = 'screen-pair';
     pair.innerHTML = '<article class="canvas-artboard" data-created><div class="artboard-text">' +
       '<strong class="canvas-frame-title"></strong><span>제품 화면 · 등록된 HTML</span><div class="inline-controls"></div></div>' +
       '<div class="artboard-preview"><div class="artboard-gap">등록된 HTML 화면</div><button type="button" class="frame-hit"></button></div></article>';
-    pair.firstElementChild.dataset.frameId = item.id;
-    pair.querySelector('.canvas-frame-title').textContent = item.title;
-    pair.querySelector('.frame-hit').setAttribute('aria-label', item.title + ' 선택');
+    (pair.firstElementChild as HTMLElement).dataset.frameId = item.id;
+    pair.querySelector('.canvas-frame-title')!.textContent = item.title;
+    pair.querySelector('.frame-hit')!.setAttribute('aria-label', item.title + ' 선택');
     world.append(pair);
     const row = document.createElement('div');
     row.dataset.choiceKey = item.id;
     row.innerHTML = '<button type="button" class="choice-list-button"><strong></strong><span>제품 화면</span></button>';
-    row.querySelector('strong').textContent = item.title;
-    byId('canvas-screens').append(row);
+    row.querySelector('strong')!.textContent = item.title;
+    byId('canvas-screens')!.append(row);
   }
-  const policies = new Map(catalog.policies.map(policy => [policy.id, policy]));
-  const imageUrls = new Map(catalog.frames.map(frame => [frame.id, frame.imageUrl?.startsWith('/agent-screens/') ? projectPath + frame.imageUrl : frame.imageUrl]));
-  const frames = new Map(catalog.frames.map(({ image, imageUrl, ...screen }) => [screen.id, screen]));
-  const nodes = new Map([...world.querySelectorAll('.canvas-artboard')].map(node => [node.dataset.frameId, node]));
-  const fileNodes = new Map();
-  const pairFor = node => node.parentElement;
-  const screenGroups = new Map();
-  const screenPlacements = new Map();
+  const policies = new Map(catalog.policies.map(policy => [policy.id, policy] as const));
+  const imageUrls = new Map(catalog.frames.map(frame => [frame.id, frame.imageUrl?.startsWith('/agent-screens/') ? projectPath + frame.imageUrl : frame.imageUrl] as const));
+  const frames = new Map<string, Screen>(catalog.frames.map(({ image, imageUrl, ...screen }) => [screen.id, screen] as const));
+  const nodes = new Map([...world.querySelectorAll<HTMLElement>('.canvas-artboard')].map(node => [node.dataset.frameId!, node] as const));
+  const fileNodes = new Map<string, HTMLElement>();
+  const pairFor = (node: HTMLElement) => node.parentElement!;
+  const screenGroups = new Map<HTMLElement, ScreenGroup>();
+  const screenPlacements = new Map<string, ScreenPlacement>();
   for (const [id, node] of nodes) {
     const pair = pairFor(node);
     const wrapper = pair === world ? node : pair;
@@ -57,7 +116,7 @@
   const scope = projectPath === '/p/unad-agent' ? '' : projectPath;
   const arrangementKey = 'policy-canvas.arrangement.' + (scope ? scope + '.' : '') + sourceFrames.filter(frame => !frame.capture).map(frame => frame.id).join('.');
   for (const item of created) frames.set(item.id, { ...item, gap: '등록된 HTML 화면' });
-  let positions = {};
+  let positions: Record<string, Point> = {};
   try {
     const saved = JSON.parse(localStorage.getItem(arrangementKey) || '{}');
     if (saved && typeof saved === 'object' && !Array.isArray(saved)) positions = saved;
@@ -65,31 +124,31 @@
   for (const [id, node] of nodes) {
     const screen = frames.get(id);
     if (screen?.html && screen.sources?.length) {
-      const paths = [...node.querySelectorAll('.artboard-text > span')].find(row => row.textContent.startsWith('출처 '));
+      const paths = [...node.querySelectorAll<HTMLElement>('.artboard-text > span')].find(row => row.textContent!.startsWith('출처 '));
       if (paths) paths.hidden = true;
     }
     const position = positions[id];
-    if (Number.isFinite(position?.x) && Number.isFinite(position?.y)) {
+    if (position && Number.isFinite(position.x) && Number.isFinite(position.y)) {
       pairFor(node).style.translate = position.x + 'px ' + position.y + 'px';
     }
   }
   const compact = parent.matchMedia('(max-width: 1024px), (pointer: coarse) and (max-width: 1440px)');
   const portrait = parent.matchMedia('(orientation: portrait)');
-  const notify = (type, detail = {}) => parent.postMessage({ type, ...detail }, location.origin);
-  const legacyInspector = byId('policy-inspector');
-  const zoom = document.querySelector('.canvas-tools output');
+  const notify = (type: string, detail: Record<string, unknown> = {}) => parent.postMessage({ type, ...detail }, location.origin);
+  const legacyInspector = byId('policy-inspector')!;
+  const zoom = document.querySelector<HTMLOutputElement>('.canvas-tools output')!;
   const hostControls = parent !== window && new URLSearchParams(location.search).get('controls') === 'host';
   if (hostControls) {
-    zoom.closest('.canvas-tools').hidden = true;
+    zoom.closest<HTMLElement>('.canvas-tools')!.hidden = true;
   }
-  const makeButton = (label, onClick) => {
+  const makeButton = (label: string, onClick: (event: MouseEvent) => void) => {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = label;
     button.addEventListener('click', onClick);
     return button;
   };
-  function placeFiles(files, clientX, clientY) {
+  function placeFiles(files: unknown[], clientX: number, clientY: number) {
     if (!files.length) return;
     const bounds = world.getBoundingClientRect();
     const scale = parseFloat(viewport.style.getPropertyValue('--camera-zoom')) || 1;
@@ -103,7 +162,7 @@
     viewport.setAttribute('data-file-drop', '');
   });
   viewport.addEventListener('dragleave', event => {
-    if (!event.relatedTarget || !viewport.contains(event.relatedTarget)) viewport.removeAttribute('data-file-drop');
+    if (!event.relatedTarget || !viewport.contains(event.relatedTarget as Node)) viewport.removeAttribute('data-file-drop');
   });
   viewport.addEventListener('drop', event => {
     viewport.removeAttribute('data-file-drop');
@@ -112,10 +171,10 @@
     placeFiles(Array.from(event.dataTransfer.files), event.clientX, event.clientY);
   });
 
-  function fileDraftButton(fileId, label, purpose) {
-    const inside = (box, event) => event.clientX >= box.left && event.clientX <= box.right &&
+  function fileDraftButton(fileId: string, label: string, purpose: string) {
+    const inside = (box: DOMRect, event: MouseEvent) => event.clientX >= box.left && event.clientX <= box.right &&
       event.clientY >= box.top && event.clientY <= box.bottom;
-    let pressedBounds;
+    let pressedBounds: DOMRect | undefined;
     const button = makeButton(label, event => {
       const start = pressedBounds;
       pressedBounds = undefined;
@@ -132,36 +191,36 @@
     return button;
   }
 
-  const relations = JSON.parse(byId('policy-canvas-relations')?.textContent ?? '{}');
+  const relations: ArrangementInput['relations'] = JSON.parse(byId('policy-canvas-relations')?.textContent ?? '{}');
   const layoutKey = 'policy-canvas.layout.v1.' + projectPath;
-  const validPoint = point => Number.isFinite(point?.x) && Number.isFinite(point?.y);
-  const readPositions = saved => Object.assign(Object.create(null),
+  const validPoint = <T extends Partial<Point>>(point: T | null | undefined): point is T & Point => Number.isFinite(point?.x) && Number.isFinite(point?.y);
+  const readPositions = (saved?: Record<string, Partial<Point>> | null): Record<string, Point> => Object.assign(Object.create(null),
     Object.fromEntries(Object.entries(saved ?? {}).filter(([, point]) => validPoint(point))));
-  let arranged = { frames: readPositions(), files: readPositions(), labels: [] };
+  let arranged: ArrangementState = { frames: readPositions(), files: readPositions(), labels: [] };
   try {
     const saved = JSON.parse(localStorage.getItem(layoutKey) || 'null');
     if (saved) arranged = {
       frames: readPositions(saved.frames),
       files: readPositions(saved.files),
-      labels: Array.isArray(saved.labels) ? saved.labels.filter(item => validPoint(item) && typeof item.text === 'string') : [],
+      labels: Array.isArray(saved.labels) ? saved.labels.filter((item: Partial<Point> & { text?: unknown }): item is Point & { text: string } => validPoint(item) && typeof item.text === 'string') : [],
     };
   } catch { /* no saved arrangement */ }
   const cameraScale = () => parseFloat(viewport.style.getPropertyValue('--camera-zoom')) || 1;
-  function prepareScreen(id, node) {
-    const { target } = screenPlacements.get(id);
+  function prepareScreen(id: string, node: HTMLElement) {
+    const { target } = screenPlacements.get(id)!;
     target.dataset.arrangedCard = '';
     target.style.translate = '';
     node.dataset.arrangedScreen = '';
   }
 
-  function positionCard(node, { x, y }) {
+  function positionCard(node: HTMLElement, { x, y }: Point) {
     node.style.left = x + 'px';
     node.style.top = y + 'px';
   }
 
-  function positionScreen(id) {
-    const { target, group } = screenPlacements.get(id);
-    const point = arranged.frames[id];
+  function positionScreen(id: string) {
+    const { target, group } = screenPlacements.get(id)!;
+    const point = arranged.frames[id]!;
     // The first screen takes its wrapper and sibling controls with it. Any other
     // artboard in that wrapper uses a position relative to the first screen's card.
     const anchor = group.anchor === id ? undefined : arranged.frames[group.anchor];
@@ -175,7 +234,8 @@
       positionScreen(id);
     }
     for (const [id, card] of fileNodes) {
-      if (arranged.files[id]) positionCard(card, arranged.files[id]);
+      const point = arranged.files[id];
+      if (point) positionCard(card, point);
     }
     for (const label of world.querySelectorAll('[data-arrange-label]')) label.remove();
     for (const item of arranged.labels) {
@@ -200,14 +260,14 @@
     world.dataset.arrangeMeasuring = '';
     for (const [id, node] of nodes) {
       prepareScreen(id, node);
-      const media = node.querySelector('.artboard-preview');
+      const media = node.querySelector<HTMLElement>('.artboard-preview');
       const screen = frames.get(id);
       if (media && screen?.html) {
         media.style.setProperty('--arrange-preview-width', screen.width + 'px');
         media.style.setProperty('--arrange-preview-height', screen.height + 'px');
       }
     }
-    const sized = element => ({ width: element.offsetWidth, height: element.offsetHeight });
+    const sized = (element: HTMLElement) => ({ width: element.offsetWidth, height: element.offsetHeight });
     const screens = [...screenPlacements].map(([id, { target }]) => ({ id, ...sized(target) }));
     const files = [...fileNodes].map(([id, card]) => ({ id, ...sized(card) }));
     delete world.dataset.arrangeMeasuring;
@@ -218,7 +278,7 @@
     overviewMode();
   }
 
-  function showFiles(files) {
+  function showFiles(files: CanvasFile[]) {
     for (const file of files) {
       if (fileNodes.has(file.id)) continue;
       const card = document.createElement('article');
@@ -228,7 +288,7 @@
       const heading = document.createElement('strong');
       heading.textContent = file.name;
       heading.title = file.name;
-      const view = document.createElement(file.preview === 'html' ? 'iframe' : 'img');
+      const view: HTMLIFrameElement | HTMLImageElement = file.preview === 'html' ? document.createElement('iframe') : document.createElement('img');
       view.className = 'canvas-file-preview';
       if (view instanceof HTMLIFrameElement) {
         view.title = file.name + ' 미리보기';
@@ -242,7 +302,7 @@
       open.href = base;
       open.target = '_blank';
       open.rel = 'noopener noreferrer';
-      if (file.preview === 'pages' && file.pages > 1) {
+      if (file.preview === 'pages' && file.pages && file.pages > 1) {
         const pagination = document.createElement('div');
         pagination.className = 'canvas-file-pages';
         const count = document.createElement('output');
@@ -250,7 +310,7 @@
         let page = 1;
         const previous = makeButton('이전', () => goTo(page - 1));
         const next = makeButton('다음', () => goTo(page + 1));
-        function goTo(target) {
+        function goTo(target: number) {
           page = target;
           count.textContent = page + ' / ' + file.pages;
           previous.disabled = page === 1;
@@ -272,19 +332,20 @@
   placeArranged();
   const requestedScreen = new URLSearchParams(location.search).get('screen');
   const firstCapture = Array.isArray(catalog.proposals) ? catalog.frames.find(frame => frame.capture)?.id : undefined;
-  let selected = frames.has(requestedScreen) ? requestedScreen :
-    frames.has('agent-pc-chat') ? 'agent-pc-chat' : firstCapture ?? frames.keys().next().value;
+  // An empty catalog leaves this undefined at runtime, as before.
+  let selected: string = requestedScreen && frames.has(requestedScreen) ? requestedScreen :
+    frames.has('agent-pc-chat') ? 'agent-pc-chat' : firstCapture ?? frames.keys().next().value!;
   let overview = !compact.matches;
   let focusRequest = 0;
-  let preview;
-  let activeExample;
-  let draftTags = {};
-  let workTarget;
-  let references = new Set();
-  let batch = new Set();
+  let preview: Preview | undefined;
+  let activeExample: string | undefined;
+  let draftTags: Record<string, string> = {};
+  let workTarget: string | undefined;
+  let references = new Set<string>();
+  let batch = new Set<string>();
   let marqueeMode = false;
-  let marquee;
-  let marqueeClick;
+  let marquee: Marquee | undefined;
+  let marqueeClick: number | undefined;
   const selectionSurface = document.createElement('div');
   selectionSurface.className = 'canvas-batch-surface';
   selectionSurface.hidden = true;
@@ -295,14 +356,14 @@
   selectionBox.setAttribute('aria-hidden', 'true');
   viewport.append(selectionSurface, selectionBox);
   let firstVisible = false;
-  const unloaded = new Set([...nodes.values()].filter(node => imageUrls.get(node.dataset.frameId)));
+  const unloaded = new Set([...nodes.values()].filter(node => imageUrls.get(node.dataset.frameId!)));
   let updateImagesPending = false;
 
-  function showImage(node) {
+  function showImage(node: HTMLElement | undefined) {
     if (!node || !unloaded.delete(node)) return;
-    const image = node.querySelector('img');
+    const image = node.querySelector('img')!;
     image.decoding = 'async';
-    image.src = imageUrls.get(node.dataset.frameId);
+    image.src = imageUrls.get(node.dataset.frameId!)!;
   }
 
   function updateImages() {
@@ -320,7 +381,7 @@
     });
   }
 
-  async function showFirstFrame(id) {
+  async function showFirstFrame(id: string) {
     const node = nodes.get(id);
     const image = node?.querySelector('img');
     if (!image) {
@@ -348,15 +409,15 @@
     }
   }
 
-  const navigationHeading = byId('screens-heading');
+  const navigationHeading = byId('screens-heading')!;
   navigationHeading.textContent = '화면 목록';
   navigationHeading.tabIndex = -1;
-  const navigationPane = byId('canvas-navigation');
+  const navigationPane = byId('canvas-navigation')!;
   navigationPane.setAttribute('aria-labelledby', navigationHeading.id);
   const closeNavigation = makeButton('닫기', () => setNavigation(false, true));
   closeNavigation.setAttribute('aria-label', '화면 목록 닫기');
-  navigationHeading.parentElement.append(closeNavigation);
-  const navigation = byId('canvas-screens');
+  navigationHeading.parentElement!.append(closeNavigation);
+  const navigation = byId('canvas-screens')!;
   const filters = document.createElement('div');
   filters.className = 'screen-filters';
   const search = document.createElement('input');
@@ -379,14 +440,14 @@
   group.addEventListener('change', refreshSelection);
   missing.addEventListener('change', refreshSelection);
 
-  const stage = viewport.parentElement;
+  const stage = viewport.parentElement!;
   const tablet = document.createElement('div');
   tablet.className = 'tablet-tools';
   tablet.setAttribute('role', 'group');
   tablet.setAttribute('aria-label', '태블릿 화면 이동');
   const name = document.createElement('span');
   name.setAttribute('aria-live', 'polite');
-  const move = step => {
+  const move = (step: number) => {
     const ids = [...frames.keys()];
     const target = ids[ids.indexOf(selected) + step];
     if (target) select(target, true);
@@ -398,29 +459,29 @@
   tablet.append(name, previous, next);
   stage.append(tablet);
 
-  function wheel(values) {
+  function wheel(values: WheelEventInit) {
     viewport.dispatchEvent(new WheelEvent('wheel', { cancelable: true, ...values }));
   }
 
-  function zoomFromPointer(deltaY, clientX, clientY) {
+  function zoomFromPointer(deltaY: number, clientX: number, clientY: number) {
     focusRequest++;
     wheel({ ctrlKey: true, deltaY, clientX, clientY });
   }
 
-  function panBy(dx, dy) {
+  function panBy(dx: number, dy: number) {
     focusRequest++;
     wheel({ deltaX: -dx, deltaY: -dy });
   }
 
-  let touchPan;
+  let touchPan: { id: number; x: number; y: number; started?: boolean } | undefined;
   viewport.addEventListener('touchstart', event => {
     if (marqueeMode) return;
     const touch = event.touches[0];
-    touchPan = event.touches.length === 1 ? { id: touch.identifier, x: touch.screenX, y: touch.screenY } : undefined;
+    touchPan = event.touches.length === 1 && touch ? { id: touch.identifier, x: touch.screenX, y: touch.screenY } : undefined;
   }, { passive: true });
   viewport.addEventListener('touchmove', event => {
     const touch = event.touches[0];
-    if (!touchPan || event.touches.length !== 1 || touch.identifier !== touchPan.id) return;
+    if (!touchPan || event.touches.length !== 1 || !touch || touch.identifier !== touchPan.id) return;
     const dx = touch.screenX - touchPan.x;
     const dy = touch.screenY - touchPan.y;
     if (!touchPan.started && Math.hypot(dx, dy) < 6) return;
@@ -448,7 +509,7 @@
     zoomFromPointer(event.deltaY * unit, event.clientX, event.clientY);
   }, { capture: true, passive: false });
 
-  function boundsOf(boxes) {
+  function boundsOf(boxes: Edges[]) {
     const left = Math.min(...boxes.map(box => box.left));
     const top = Math.min(...boxes.map(box => box.top));
     return { left, top, width: Math.max(...boxes.map(box => box.right)) - left,
@@ -461,13 +522,13 @@
     map.className = 'canvas-minimap';
     map.setAttribute('aria-label', '캔버스 미니맵');
     map.innerHTML = '<strong>미니맵</strong><div class="canvas-minimap-plot"></div>';
-    const plot = map.lastElementChild;
+    const plot = map.lastElementChild as HTMLElement;
     const marks = [...nodes].map(([id, node]) => {
       const mark = document.createElement('span');
       mark.className = 'canvas-minimap-frame';
       mark.dataset.frameId = id;
       plot.append(mark);
-      return { mark, preview: node.querySelector('.artboard-preview') ?? node };
+      return { mark, preview: node.querySelector<HTMLElement>('.artboard-preview') ?? node };
     });
     const visible = document.createElement('button');
     visible.type = 'button';
@@ -476,8 +537,8 @@
     plot.append(visible);
     stage.append(map);
 
-    let projection;
-    let drag;
+    let projection: { scale: number; x: number; y: number } | undefined;
+    let drag: { id: number; x: number; y: number } | undefined;
 
     function render() {
       const view = viewport.getBoundingClientRect();
@@ -496,14 +557,14 @@
           y: (height - extent.height * scale) / 2 + (worldBox.top - extent.top) * scale,
         };
       }
-      const { scale, x, y } = projection;
-      function place(mark, box) {
+      const { scale, x, y } = projection!;
+      function place(mark: HTMLElement, box: DOMRect) {
         mark.style.left = x + (box.left - worldBox.left) * scale + 'px';
         mark.style.top = y + (box.top - worldBox.top) * scale + 'px';
         mark.style.width = box.width * scale + 'px';
         mark.style.height = box.height * scale + 'px';
       }
-      marks.forEach(({ mark }, index) => place(mark, boxes[index]));
+      marks.forEach(({ mark }, index) => place(mark, boxes[index]!));
       place(visible, view);
     }
 
@@ -531,20 +592,20 @@
       const { x, y } = drag;
       drag.x = event.clientX;
       drag.y = event.clientY;
-      wheel({ deltaX: (drag.x - x) / projection.scale, deltaY: (drag.y - y) / projection.scale });
+      wheel({ deltaX: (drag.x - x) / projection!.scale, deltaY: (drag.y - y) / projection!.scale });
     });
-    function finishDrag(event) {
+    function finishDrag(event: PointerEvent) {
       if (drag?.id !== event.pointerId) return;
       drag = undefined;
       visible.toggleAttribute('data-dragging', false);
       update();
     }
-    for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) visible.addEventListener(name, finishDrag);
+    for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) visible.addEventListener(name, finishDrag);
 
-    const arrowMovement = { ArrowLeft: [-48, 0], ArrowRight: [48, 0], ArrowUp: [0, -48], ArrowDown: [0, 48] };
+    const arrowMovement: Record<string, [number, number]> = { ArrowLeft: [-48, 0], ArrowRight: [48, 0], ArrowUp: [0, -48], ArrowDown: [0, 48] };
     visible.addEventListener('keydown', event => {
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      const delta = Object.hasOwn(arrowMovement, event.key) && arrowMovement[event.key];
+      const delta = Object.hasOwn(arrowMovement, event.key) ? arrowMovement[event.key] : undefined;
       if (!delta) return;
       event.preventDefault();
       focusRequest++;
@@ -560,7 +621,7 @@
 
   const updateMinimap = mountMinimap();
 
-  function fitFrames(targets, fullHeight) {
+  function fitFrames(targets: HTMLElement[], fullHeight: boolean) {
     if (!targets.length) return;
     const ticket = ++focusRequest;
     requestAnimationFrame(() => {
@@ -570,8 +631,9 @@
       if (!view.width || !view.height || !frame.width || !frame.height) return;
       const scale = parseFloat(viewport.style.getPropertyValue('--camera-zoom')) || 1;
       const height = Math.max(view.height * .65, view.height - (compact.matches ? 96 : 48));
-      const nativeWidth = targets.length === 1 ? targets[0].offsetWidth : frame.width / scale;
-      const nativeHeight = targets.length === 1 ? targets[0].offsetHeight : frame.height / scale;
+      const only = targets.length === 1 ? targets[0] : undefined;
+      const nativeWidth = only ? only.offsetWidth : frame.width / scale;
+      const nativeHeight = only ? only.offsetHeight : frame.height / scale;
       const limit = fullHeight ? height / nativeHeight : 1;
       const nextZoom = Math.max(.03, Math.min(1, (view.width - 48) / nativeWidth, limit));
       wheel({
@@ -593,25 +655,25 @@
     });
   }
 
-  function focus(id, fullHeight = false) {
+  function focus(id: string, fullHeight = false) {
     const target = nodes.get(id);
     fitFrames(target ? [target] : [], fullHeight);
   }
 
   function overviewMode() {
     overview = true;
-    const screens = [...nodes].map(([id, node]) => arranged.frames[id] ? screenPlacements.get(id).target : node);
+    const screens = [...nodes].map(([id, node]) => arranged.frames[id] ? screenPlacements.get(id)!.target : node);
     fitFrames([...screens, ...fileNodes.values()], true);
     refreshSelection();
   }
 
-  function setNavigation(open, restoreFocus = false) {
+  function setNavigation(open: boolean, restoreFocus = false) {
     layout.toggleAttribute('data-screens-open', open);
     if (open) navigationHeading.focus({ preventScroll: true });
     notify('board:screens', { open, restoreFocus });
   }
 
-  function statusFor(frame) {
+  function statusFor(frame: Screen) {
     return draftTags[frame.id] || (frame.policyIds.length ? '정책 연결' : '정책 미연결');
   }
 
@@ -632,22 +694,23 @@
     }
     const query = search.value.trim().normalize('NFC').toLowerCase();
     let shown = 0;
-    for (const row of navigation.querySelectorAll('[data-choice-key]')) {
-      const frame = frames.get(row.dataset.choiceKey);
+    for (const row of navigation.querySelectorAll<HTMLElement>('[data-choice-key]')) {
+      const key = row.dataset.choiceKey!;
+      const frame = frames.get(key);
       if (!frame) continue;
       row.hidden = Boolean((group.value && frame.surface !== group.value) ||
         (query && ![frame.title, frame.surface, frame.device].some(value => value.normalize('NFC').toLowerCase().includes(query))) ||
-        (missing.checked && (frame.policyIds.length || ['정책 연결', '정책 승인', '검수 통과'].includes(draftTags[frame.id]))));
+        (missing.checked && (frame.policyIds.length || new Set<string | undefined>(['정책 연결', '정책 승인', '검수 통과']).has(draftTags[frame.id]))));
       if (!row.hidden) shown++;
-      const active = row.dataset.choiceKey === selected;
+      const active = key === selected;
       row.toggleAttribute('data-workspace-current', !marqueeMode && active);
-      row.toggleAttribute('data-batch-selected', batch.has(row.dataset.choiceKey));
-      row.querySelector('button')?.setAttribute('aria-pressed', String(marqueeMode ? batch.has(row.dataset.choiceKey) : active));
+      row.toggleAttribute('data-batch-selected', batch.has(key));
+      row.querySelector('button')?.setAttribute('aria-pressed', String(marqueeMode ? batch.has(key) : active));
     }
     results.textContent = shown ? shown + '개 화면' : '조건에 맞는 화면이 없습니다.';
   }
 
-  function select(id, fit = false, keepBatch = false) {
+  function select(id: string, fit = false, keepBatch = false) {
     if (!frames.has(id)) return;
     if (!keepBatch && (batch.size || marqueeMode)) changeBatch(new Set(), false);
     if ((preview?.editing || preview?.designView || preview?.pmMode || preview?.htmlMode) && preview.frameId !== id) closePreview({ switchingScreen: true });
@@ -672,7 +735,7 @@
     preview = undefined;
   }
 
-  function closePreview({ switchingScreen = false } = {}) {
+  function closePreview({ switchingScreen = false }: { switchingScreen?: boolean } = {}) {
     if (!preview) return;
     const { designView, editing, pmMode, htmlMode, token, frameId, designRevision } = preview;
     endPreview();
@@ -696,37 +759,37 @@
     else if (returnToInspect) openPmPilot(frameId, 'inspect');
   }
 
-  const pausedAreas = new Map();
+  const pausedAreas = new Map<string, PausedDraft>();
 
-  function updatePausedArea(frameId, draft) {
+  function updatePausedArea(frameId: string, draft: PausedDraft | undefined) {
     if (draft) pausedAreas.set(frameId, draft);
     else pausedAreas.delete(frameId);
     if (preview?.frameId === frameId) syncPausedArea(preview);
   }
 
-  function syncPausedArea(current) {
+  function syncPausedArea(current: Preview) {
     if (!current.loaded || !current.htmlMode || current.editing) return;
     const draft = pausedAreas.get(current.frameId);
     const restoreView = Boolean(draft && current.restoredDraft !== draft.component);
-    if (restoreView) current.restoredDraft = draft.component;
-    current.frame.contentWindow.postMessage({ type: 'policy-canvas:area-draft', draft, restoreView }, '*');
+    if (restoreView) current.restoredDraft = draft?.component;
+    current.frame.contentWindow!.postMessage({ type: 'policy-canvas:area-draft', draft, restoreView }, '*');
     renderPausedArea(current, draft);
   }
 
-  function renderPausedArea(current, draft) {
+  function renderPausedArea(current: Preview, draft: PausedDraft | undefined) {
     current.status.textContent = current.htmlMode === 'inspect' ? '수정할 요소를 클릭하세요.'
       : draft?.patch ? '시안 미리보기 · 적용 전' : '등록된 HTML 화면';
     current.draftConversation.hidden = current.htmlMode !== 'view' || !draft?.conversation;
   }
 
-  function mountPreview(frameId, src, title, closeLabel, initialStatus) {
-    const node = nodes.get(frameId);
+  function mountPreview(frameId: string, src: string, title: string, closeLabel: string, initialStatus: string) {
+    const node = nodes.get(frameId)!;
     closePreview();
-    world.querySelector('.canvas-artboard[data-live] .inline-actions > button:last-child')?.click();
-    const media = node.querySelector('.artboard-preview');
-    const image = media.querySelector('img, .artboard-gap');
-    const hit = media.querySelector('.frame-hit');
-    const controls = node.querySelector('.inline-controls');
+    world.querySelector<HTMLElement>('.canvas-artboard[data-live] .inline-actions > button:last-child')?.click();
+    const media = node.querySelector<HTMLElement>('.artboard-preview')!;
+    const image = media.querySelector<HTMLElement>('img, .artboard-gap');
+    const hit = media.querySelector<HTMLElement>('.frame-hit')!;
+    const controls = node.querySelector<HTMLElement>('.inline-controls')!;
     const frame = document.createElement('iframe');
     const close = makeButton(closeLabel, closePreviewFromControl);
     const status = document.createElement('span');
@@ -739,7 +802,7 @@
     draftConversation.hidden = true;
     controls.append(status, close, draftConversation);
     frame.className = 'inline-frame';
-    const screen = frames.get(frameId);
+    const screen = frames.get(frameId)!;
     frame.title = screen.title + ' · ' + title;
     if (screen.html) {
       frame.width = String(screen.width);
@@ -762,7 +825,7 @@
       }
       syncPausedArea(preview);
       if (preview.editOpen) {
-        frame.contentWindow.postMessage(preview.editOpen, '*');
+        frame.contentWindow!.postMessage(preview.editOpen, '*');
         preview.editOpen = undefined;
       }
       selectImportedArea();
@@ -772,14 +835,14 @@
     return preview;
   }
 
-  function startReview(run, sample) {
-    if (!nodes.has(run?.frameId) || !/^[a-f0-9]{48}$/.test(run.token) || run.frame !== projectPath + '/frame?run=' + run.token) return;
+  function startReview(run: Run | undefined, sample: string) {
+    if (!run || !nodes.has(run.frameId) || !/^[a-f0-9]{48}$/.test(run.token) || run.frame !== projectPath + '/frame?run=' + run.token) return;
     const result = mountPreview(run.frameId, run.frame, '프로토타입 응답 확인', '실행 닫기',
       '확인용 문장 «' + sample + '»을 보내고 응답 완료를 누르세요.');
     result.token = run.token;
   }
 
-  function startEdit({ frameId, designRevision, preselected, selector, resume }) {
+  function startEdit({ frameId, designRevision, preselected, selector, resume }: Pick<HostAction, 'frameId' | 'designRevision' | 'preselected' | 'selector' | 'resume'>) {
     if (!nodes.has(frameId) || !/^[a-f0-9]{64}$/.test(designRevision)) return;
     if (resume && (preview?.frameId !== frameId || !preview.htmlMode)) openHtmlScreen(frameId, false);
     if (selector && preview?.frameId === frameId && preview.htmlMode) {
@@ -788,9 +851,9 @@
       preview.draftConversation.hidden = true;
       preview.designRevision = designRevision;
       preview.status.textContent = '선택한 영역을 준비하는 중…';
-      preview.controls.querySelector('button').textContent = '수정 닫기';
+      preview.controls.querySelector('button')!.textContent = '수정 닫기';
       const open = { type: 'policy-canvas:live-edit-open', selector, component: preselected, resume };
-      if (preview.loaded) preview.frame.contentWindow.postMessage(open, '*');
+      if (preview.loaded) preview.frame.contentWindow!.postMessage(open, '*');
       else preview.editOpen = open;
       return;
     }
@@ -807,7 +870,7 @@
     result.returnToHtml = returnToHtml;
   }
 
-  function openHtmlScreen(frameId, inspect) {
+  function openHtmlScreen(frameId: string, inspect: boolean) {
     if (frameId !== selected || !nodes.has(frameId) || !frames.get(frameId)?.html) return;
     const mode = inspect ? 'inspect' : 'view';
     if (preview?.frameId === frameId && preview.htmlMode) {
@@ -815,7 +878,7 @@
         preview.htmlMode = mode;
         preview.frame.toggleAttribute('data-area-inspect', inspect);
         notify('board:area-mode', { frameId, active: inspect });
-        preview.frame.contentWindow.postMessage({ type: 'policy-canvas:inspect-mode', active: inspect }, '*');
+        preview.frame.contentWindow!.postMessage({ type: 'policy-canvas:inspect-mode', active: inspect }, '*');
         syncPausedArea(preview);
       }
       return;
@@ -835,7 +898,7 @@
     preview.reviewImport = undefined;
   }
 
-  function showDesign(frameId, designRevision, conversation) {
+  function showDesign(frameId: string, designRevision: string, conversation: string | undefined) {
     if (!nodes.has(frameId) || !/^[a-f0-9]{64}$/.test(designRevision)) return;
     const query = new URLSearchParams({ edit: frameId, design: designRevision, view: 'design' });
     const result = mountPreview(frameId, projectPath + '/frame?' + query,
@@ -848,7 +911,7 @@
     notify('board:design', { frameId, designRevision });
   }
 
-  function openPmPilot(frameId, mode) {
+  function openPmPilot(frameId: string, mode: string) {
     if (frameId !== 'layout' || !nodes.has(frameId) || !['send', 'no-reply', 'compare', 'inspect'].includes(mode)) return;
     const comparison = mode === 'compare';
     const title = mode === 'inspect' ? 'HTML 화면' : comparison ? '입력창 여백 비교' : '메시지 전송 검토';
@@ -858,15 +921,15 @@
     if (mode !== 'inspect') notify('board:pm-open', { frameId, mode });
   }
 
-  function startOriginal(id, scenarioId) {
+  function startOriginal(id: string, scenarioId: string) {
     const screen = frames.get(id);
     const rule = screen?.policyIds.map(key => policies.get(key)).find(item =>
-      item.scenarios.some(scenario => scenario.frameId === id && scenario.id === scenarioId));
+      item!.scenarios.some(scenario => scenario.frameId === id && scenario.id === scenarioId));
     const node = nodes.get(id);
     if (!rule || !node) return;
     closePreview();
-    node.parentElement.querySelector(`[data-policy-id="${CSS.escape(rule.id)}"]`)?.click();
-    legacyInspector.querySelector(`[data-scenario-id="${CSS.escape(scenarioId)}"]`)?.click();
+    node.parentElement!.querySelector<HTMLElement>(`[data-policy-id="${CSS.escape(rule.id)}"]`)?.click();
+    legacyInspector.querySelector<HTMLElement>(`[data-scenario-id="${CSS.escape(scenarioId)}"]`)?.click();
     select(id);
     if (node.dataset.run) {
       activeExample = id;
@@ -880,20 +943,19 @@
     notify('board:example');
   }).observe(world, { subtree: true, attributes: true, attributeFilter: ['data-run'] });
 
-  function areaPosition() {
-    const { x, y } = preview.areaPoint;
-    const box = preview.frame.getBoundingClientRect();
+  function areaPosition(current: Preview, { x, y }: Point) {
+    const box = current.frame.getBoundingClientRect();
     return { x: box.left + x * box.width, y: box.top + y * box.height };
   }
 
   function publishAreaPosition() {
-    if (preview?.areaPoint) notify('board:area-position', { frameId: preview.frameId, point: areaPosition() });
+    if (preview?.areaPoint) notify('board:area-position', { frameId: preview.frameId, point: areaPosition(preview, preview.areaPoint) });
   }
 
   function publish() {
     const frameList = [...frames.values()].map(frame => ({
       ...frame, policies: frame.policyIds.map(id => {
-        const rule = policies.get(id);
+        const rule = policies.get(id)!;
         return {
           id, title: rule.title, markdown: rule.markdown, status: rule.status, source: rule.source,
           scenarios: rule.scenarios.filter(scenario => scenario.frameId === frame.id)
@@ -907,12 +969,12 @@
 
   function refreshTags() {
     for (const [id, node] of nodes) {
-      const label = node.querySelector('.artboard-text span');
-      if (label) label.dataset.policyState = statusFor(frames.get(id));
+      const label = node.querySelector<HTMLElement>('.artboard-text span');
+      if (label) label.dataset.policyState = statusFor(frames.get(id)!);
     }
   }
 
-  function changeBatch(ids, mode = marqueeMode) {
+  function changeBatch(ids: Set<string>, mode = marqueeMode) {
     batch = ids;
     marqueeMode = mode;
     viewport.toggleAttribute('data-marquee-mode', mode);
@@ -921,14 +983,14 @@
     notify('board:batch', { ids: [...batch], mode });
   }
 
-  function toggleBatch(id) {
+  function toggleBatch(id: string) {
     if (!frames.has(id)) return;
     const next = new Set(batch);
     if (!next.delete(id)) next.add(id);
     changeBatch(next);
   }
 
-  function marqueePoint(event) {
+  function marqueePoint(event: MouseEvent): Point {
     const bounds = viewport.getBoundingClientRect();
     return {
       x: Math.max(0, Math.min(viewport.clientWidth, event.clientX - bounds.left)),
@@ -936,12 +998,12 @@
     };
   }
 
-  function marqueeBounds(from, to) {
+  function marqueeBounds(from: Point, to: Point): Edges {
     return { left: Math.min(from.x, to.x), top: Math.min(from.y, to.y),
       right: Math.max(from.x, to.x), bottom: Math.max(from.y, to.y) };
   }
 
-  function marqueeHits(area) {
+  function marqueeHits(area: Edges) {
     const view = viewport.getBoundingClientRect();
     return [...nodes].filter(([, node]) => {
       const bounds = node.getBoundingClientRect();
@@ -967,7 +1029,7 @@
 
   viewport.addEventListener('pointerdown', event => {
     if (!event.isPrimary || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey) return;
-    const blank = !event.target.closest('.canvas-artboard, .canvas-file, .canvas-arrange-label, button, a, input');
+    const blank = !targetElement(event).closest('.canvas-artboard, .canvas-file, .canvas-arrange-label, button, a, input');
     if (!marqueeMode && (event.pointerType !== 'mouse' || (!event.shiftKey && !blank))) return;
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -1016,7 +1078,7 @@
     } else if (batch.size) changeBatch(new Set());
   }, true);
 
-  for (const name of ['pointercancel', 'lostpointercapture']) viewport.addEventListener(name, event => {
+  for (const name of ['pointercancel', 'lostpointercapture'] as const) viewport.addEventListener(name, event => {
     if (marquee?.pointer === event.pointerId) cancelMarquee();
   }, true);
   viewport.addEventListener('click', event => {
@@ -1025,20 +1087,20 @@
     event.stopImmediatePropagation();
   }, true);
 
-  let drag;
+  let drag: FrameDrag | undefined;
   let suppressClick = false;
   world.addEventListener('pointerdown', event => {
     if (event.pointerType !== 'mouse' || event.button !== 0 || event.shiftKey) return;
-    const title = event.target.closest('.canvas-frame-title');
+    const title = targetElement(event).closest<HTMLElement>('.canvas-frame-title');
     if (!title) return;
-    const node = title.closest('.canvas-artboard');
-    const id = node.dataset.frameId;
+    const node = title.closest<HTMLElement>('.canvas-artboard')!;
+    const id = node.dataset.frameId!;
     const placed = arranged.frames[id];
     const position = placed ?? positions[id];
     focusRequest++;
-    drag = { id, placed: Boolean(placed), target: placed ? screenPlacements.get(id).target : pairFor(node),
+    drag = { id, placed: Boolean(placed), target: placed ? screenPlacements.get(id)!.target : pairFor(node),
       pointer: event.pointerId, startX: event.clientX, startY: event.clientY,
-      originX: Number.isFinite(position?.x) ? position.x : 0, originY: Number.isFinite(position?.y) ? position.y : 0 };
+      originX: position && Number.isFinite(position.x) ? position.x : 0, originY: position && Number.isFinite(position.y) ? position.y : 0 };
     title.setPointerCapture(event.pointerId);
     event.stopPropagation();
   }, true);
@@ -1052,7 +1114,7 @@
     const position = { x: Math.round(drag.originX + x / scale), y: Math.round(drag.originY + y / scale) };
     if (drag.placed) {
       arranged.frames[drag.id] = position;
-      const { anchor, members } = screenPlacements.get(drag.id).group;
+      const { anchor, members } = screenPlacements.get(drag.id)!.group;
       const changed = drag.id === anchor ? members : [drag.id];
       for (const id of changed) if (arranged.frames[id]) positionScreen(id);
     } else {
@@ -1061,7 +1123,7 @@
     }
     drag.target.classList.add('frame-dragging');
   });
-  function finishDrag(event) {
+  function finishDrag(event: PointerEvent) {
     if (drag?.pointer !== event.pointerId) return;
     const completed = drag;
     drag = undefined;
@@ -1075,11 +1137,11 @@
     }
     select(completed.id);
   }
-  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) world.addEventListener(event, finishDrag);
+  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) world.addEventListener(event, finishDrag);
 
   world.addEventListener('click', event => {
-    const control = event.target.closest('.frame-hit, .canvas-frame-title');
-    const id = control?.closest('.canvas-artboard')?.dataset.frameId;
+    const control = targetElement(event).closest('.frame-hit, .canvas-frame-title');
+    const id = control?.closest<HTMLElement>('.canvas-artboard')?.dataset.frameId;
     if (!id) return;
     event.stopPropagation();
     if (suppressClick) return;
@@ -1088,15 +1150,15 @@
     if (!preview && frames.get(id)?.html) openHtmlScreen(id, false);
   }, true);
   navigation.addEventListener('click', event => {
-    const entry = event.target.closest('[data-choice-key]');
+    const entry = targetElement(event).closest<HTMLElement>('[data-choice-key]');
     if (!entry) return;
     event.stopPropagation();
-    if (marqueeMode || event.shiftKey) return toggleBatch(entry.dataset.choiceKey);
+    if (marqueeMode || event.shiftKey) return toggleBatch(entry.dataset.choiceKey!);
     setNavigation(false, true);
-    select(entry.dataset.choiceKey, true);
+    select(entry.dataset.choiceKey!, true);
   }, true);
   document.addEventListener('pointerdown', event => {
-    if (layout.hasAttribute('data-screens-open') && !navigationPane.contains(event.target)) setNavigation(false);
+    if (layout.hasAttribute('data-screens-open') && !navigationPane.contains(event.target as Node | null)) setNavigation(false);
   });
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || event.isComposing) return;
@@ -1131,94 +1193,96 @@
   });
 
   addEventListener('message', event => {
-    if (['policy-canvas:zoom-wheel', 'policy-canvas:touch-pan'].includes(event.data?.type)) {
+    // Anything may be posted to this window: the checks below validate each field before use.
+    const data: FrameMessage | null | undefined = event.data;
+    if (data && new Set<unknown>(['policy-canvas:zoom-wheel', 'policy-canvas:touch-pan']).has(data.type)) {
       const embedded = event.origin === 'null' ? preview?.frame :
-        event.origin === location.origin ? nodes.get(activeExample)?.querySelector('iframe.inline-frame') : undefined;
+        event.origin === location.origin ? (activeExample === undefined ? undefined : nodes.get(activeExample))?.querySelector<HTMLIFrameElement>('iframe.inline-frame') : undefined;
       if (!embedded || event.source !== embedded.contentWindow) return;
-      if (event.data.type === 'policy-canvas:touch-pan') {
-        const { dx, dy } = event.data;
-        if ([dx, dy].every(delta => Number.isFinite(delta) && Math.abs(delta) <= 4096)) panBy(dx, dy);
+      if (data.type === 'policy-canvas:touch-pan') {
+        const { dx, dy } = data;
+        if (finite(dx) && finite(dy) && Math.abs(dx) <= 4096 && Math.abs(dy) <= 4096) panBy(dx, dy);
         return;
       }
-      const { deltaY, x, y } = event.data;
-      if (!Number.isFinite(deltaY) || !deltaY || ![x, y].every(value => Number.isFinite(value) && value >= 0 && value <= 1)) return;
+      const { deltaY, x, y } = data;
+      if (!finite(deltaY) || !deltaY || !finite(x) || !finite(y) || x < 0 || x > 1 || y < 0 || y > 1) return;
       const bounds = embedded.getBoundingClientRect();
       if (bounds.width && bounds.height) zoomFromPointer(deltaY, bounds.left + x * bounds.width, bounds.top + y * bounds.height);
       return;
     }
     if (preview && event.source === preview.frame.contentWindow && event.origin === 'null') {
-      if (event.data?.type === 'policy-canvas:area') {
+      if (data?.type === 'policy-canvas:area') {
         if (preview.pmMode !== 'inspect' && !preview.htmlMode && !preview.editing &&
             !(preview.designView && frames.get(preview.frameId)?.html)) return;
-        const { anchor, section, label, point, htmlContext, reviewImportId, view } = event.data;
-        preview.areaPoint = [point?.x, point?.y].every(value => Number.isFinite(value) && value >= 0 && value <= 1)
-          ? point : { x: .5, y: .5 };
+        const { anchor, section, label, point, htmlContext, reviewImportId, view } = data;
+        preview.areaPoint = point && finite(point.x) && finite(point.y) && point.x >= 0 && point.x <= 1 && point.y >= 0 && point.y <= 1
+          ? { x: point.x, y: point.y } : { x: .5, y: .5 };
         notify('board:area', { frameId: preview.frameId, anchor, section, label, htmlContext, reviewImportId, view,
           inspectHtml: preview.editing && Boolean(frames.get(preview.frameId)?.html),
-          point: areaPosition() });
-      } else if (preview.htmlMode === 'inspect' && event.data?.type === 'policy-canvas:review-import-miss') {
-        notify('board:review-import-miss', { frameId: preview.frameId, reviewImportId: event.data.reviewImportId });
+          point: areaPosition(preview, preview.areaPoint) });
+      } else if (preview.htmlMode === 'inspect' && data?.type === 'policy-canvas:review-import-miss') {
+        notify('board:review-import-miss', { frameId: preview.frameId, reviewImportId: data.reviewImportId });
       } else if (preview.pmMode) {
-        const { type, step, version } = event.data ?? {};
+        const { type, step, version } = data ?? {};
         const comparison = preview.pmMode === 'compare';
-        if (comparison && type === 'policy-canvas:pm-compared' && ['before', 'after'].includes(version)) {
+        if (comparison && type === 'policy-canvas:pm-compared' && (version === 'before' || version === 'after')) {
           preview.status.textContent = version === 'after' ? '비교용 시안' : '현재 기준 화면';
           notify('board:pm-compared', { frameId: preview.frameId, version });
           return;
         }
         const status = comparison
-          ? { 'policy-canvas:edit-ready': 'ready', 'policy-canvas:edit-unavailable': 'unavailable' }[type]
+          ? type === 'policy-canvas:edit-ready' ? 'ready' : type === 'policy-canvas:edit-unavailable' ? 'unavailable' : undefined
           : type === 'policy-canvas:pm-step' ? step : undefined;
-        if (!['ready', 'unavailable', 'sent', 'answered', 'missing'].includes(status)) return;
+        if (!new Set<unknown>(['ready', 'unavailable', 'sent', 'answered', 'missing']).has(status)) return;
         preview.status.textContent = status === 'unavailable' ? '검토 화면을 불러오지 못했습니다.' :
           comparison ? '현재 기준 화면' : '메시지 전송 검토';
         notify('board:pm-step', { frameId: preview.frameId, mode: preview.pmMode, step: status });
-      } else if (preview.designView && event.data?.type === 'policy-canvas:edit-ready') {
+      } else if (preview.designView && data?.type === 'policy-canvas:edit-ready') {
         preview.status.textContent = '편집 시안';
-      } else if (preview.designView && event.data?.type === 'policy-canvas:edit-unavailable') {
+      } else if (preview.designView && data?.type === 'policy-canvas:edit-unavailable') {
         closePreview();
         notify('board:design-unavailable');
-      } else if (preview.editing && event.data?.type === 'policy-canvas:edit-ready') {
+      } else if (preview.editing && data?.type === 'policy-canvas:edit-ready') {
         preview.status.textContent = '수정할 컴포넌트를 선택하세요.';
-      } else if (preview.editing && event.data?.type === 'policy-canvas:edit-selected') {
+      } else if (preview.editing && data?.type === 'policy-canvas:edit-selected') {
         preview.status.textContent = '수정할 영역 선택됨';
         if (preview.liveEditing) pausedAreas.delete(preview.frameId);
-        notify('board:edit-selected', { frameId: preview.frameId, designRevision: preview.designRevision, component: event.data.component,
-          verifiesPreview: Boolean(preview.liveEditing), area: event.data.area });
-      } else if (preview.editing && event.data?.type === 'policy-canvas:edit-resize') {
-        notify('board:edit-resize', { designRevision: preview.designRevision, width: event.data.width, height: event.data.height });
-      } else if (preview.editing && event.data?.type === 'policy-canvas:edit-move') {
-        notify('board:edit-move', { designRevision: preview.designRevision, translate: event.data.translate });
-      } else if (preview.editing && event.data?.type === 'policy-canvas:edit-order') {
-        notify('board:edit-order', { designRevision: preview.designRevision, component: event.data.component, childOrder: event.data.childOrder });
-      } else if (preview.htmlMode === 'view' && !preview.editing && event.data?.type === 'policy-canvas:area-draft-visible') {
+        notify('board:edit-selected', { frameId: preview.frameId, designRevision: preview.designRevision, component: data.component,
+          verifiesPreview: Boolean(preview.liveEditing), area: data.area });
+      } else if (preview.editing && data?.type === 'policy-canvas:edit-resize') {
+        notify('board:edit-resize', { designRevision: preview.designRevision, width: data.width, height: data.height });
+      } else if (preview.editing && data?.type === 'policy-canvas:edit-move') {
+        notify('board:edit-move', { designRevision: preview.designRevision, translate: data.translate });
+      } else if (preview.editing && data?.type === 'policy-canvas:edit-order') {
+        notify('board:edit-order', { designRevision: preview.designRevision, component: data.component, childOrder: data.childOrder });
+      } else if (preview.htmlMode === 'view' && !preview.editing && data?.type === 'policy-canvas:area-draft-visible') {
         if (pausedAreas.get(preview.frameId)?.patch) {
-          preview.status.textContent = event.data.visible ? '시안 미리보기 · 적용 전' : '시안 영역이 현재 화면에 숨겨져 있습니다.';
+          preview.status.textContent = data.visible ? '시안 미리보기 · 적용 전' : '시안 영역이 현재 화면에 숨겨져 있습니다.';
         }
-      } else if (preview.liveEditing && event.data?.type === 'policy-canvas:preview-result') {
-        notify('board:preview-result', { designRevision: preview.designRevision, component: event.data.component,
-          check: event.data.check, changed: event.data.changed === true, changedSinceRequest: event.data.changedSinceRequest });
-      } else if (preview.editing && event.data?.type === 'policy-canvas:edit-metrics') {
-        notify('board:edit-metrics', { designRevision: preview.designRevision, component: event.data.component, metrics: event.data.metrics });
-      } else if (preview.editing && event.data?.type === 'policy-canvas:edit-unavailable') {
+      } else if (preview.liveEditing && data?.type === 'policy-canvas:preview-result') {
+        notify('board:preview-result', { designRevision: preview.designRevision, component: data.component,
+          check: data.check, changed: data.changed === true, changedSinceRequest: data.changedSinceRequest });
+      } else if (preview.editing && data?.type === 'policy-canvas:edit-metrics') {
+        notify('board:edit-metrics', { designRevision: preview.designRevision, component: data.component, metrics: data.metrics });
+      } else if (preview.editing && data?.type === 'policy-canvas:edit-unavailable') {
         notify('board:edit-unavailable', { frameId: preview.frameId, designRevision: preview.designRevision });
         if (!preview.liveEditing) closePreviewFromControl();
-      } else if (!preview.editing && event.data?.type === 'policy-canvas:pass' && event.data.token === preview.token) {
+      } else if (!preview.editing && data?.type === 'policy-canvas:pass' && data.token === preview.token) {
         preview.status.textContent = '질문과 최종 답변이 같은 대화에 표시됐습니다.';
         notify('board:pass', { token: preview.token });
       }
       return;
     }
     if (event.source !== parent || event.origin !== location.origin) return;
-    const action = event.data;
+    const action: HostAction | null | undefined = event.data;
     switch (action?.type) {
       case 'workspace:ping': publish(); break;
       case 'workspace:canvas-files': if (Array.isArray(action.files)) showFiles(action.files); break;
       case 'workspace:place-files': {
         if (!Array.isArray(action.files)) break;
         const bounds = viewport.getBoundingClientRect();
-        placeFiles(action.files, Number.isFinite(action.x) ? action.x : bounds.left + bounds.width * .25,
-          Number.isFinite(action.y) ? action.y : bounds.top + bounds.height * .25);
+        placeFiles(action.files, finite(action.x) ? action.x : bounds.left + bounds.width * .25,
+          finite(action.y) ? action.y : bounds.top + bounds.height * .25);
         break;
       }
       case 'workspace:focus': focus(selected, true); break;
@@ -1234,7 +1298,7 @@
       case 'workspace:screens': setNavigation(!layout.hasAttribute('data-screens-open')); break;
       case 'workspace:example': startOriginal(action.id, action.scenario); break;
       case 'workspace:example-close':
-        if (action.id === activeExample) nodes.get(action.id)?.querySelector('.inline-actions > button:last-child')?.click();
+        if (action.id === activeExample) nodes.get(action.id)?.querySelector<HTMLElement>('.inline-actions > button:last-child')?.click();
         break;
       case 'workspace:design-open': showDesign(action.id, action.designRevision, action.conversation); break;
       case 'workspace:design-close':
@@ -1253,7 +1317,7 @@
         if (preview?.pmMode) closePreview();
         break;
       case 'workspace:pm-compare':
-        if (preview?.pmMode === 'compare' && ['before', 'after'].includes(action.version)) {
+        if (preview?.pmMode === 'compare' && (action.version === 'before' || action.version === 'after')) {
           preview.frame.contentWindow?.postMessage({ type: 'policy-canvas:edit-spacing', spacing: action.spacing }, '*');
         }
         break;
@@ -1262,7 +1326,7 @@
       case 'workspace:store-area-draft': updatePausedArea(action.frameId, action.draft); break;
       case 'workspace:area-progress':
         if (preview?.frameId === action.frameId) {
-          preview.frame.contentWindow.postMessage({ type: 'policy-canvas:area-progress', selector: action.selector, status: action.status }, '*');
+          preview.frame.contentWindow!.postMessage({ type: 'policy-canvas:area-progress', selector: action.selector, status: action.status }, '*');
         }
         break;
       case 'workspace:area-parent':
@@ -1274,7 +1338,7 @@
         break;
       case 'workspace:edit-close':
         if (preview?.liveEditing) {
-          preview.frame.contentWindow.postMessage({ type: 'policy-canvas:live-edit-close', draft: action.draft, applied: action.applied }, '*');
+          preview.frame.contentWindow!.postMessage({ type: 'policy-canvas:live-edit-close', draft: action.draft, applied: action.applied }, '*');
           if (action.draft) {
             pausedAreas.set(preview.frameId, action.draft);
             preview.restoredDraft = action.draft.component;
@@ -1286,7 +1350,7 @@
           preview.frame.removeAttribute('data-area-inspect');
           notify('board:area-mode', { frameId: preview.frameId, active: false });
           renderPausedArea(preview, action.draft);
-          preview.controls.querySelector('button').textContent = 'HTML 닫기';
+          preview.controls.querySelector('button')!.textContent = 'HTML 닫기';
           if (preview.areaPoint) {
             preview.areaPoint = undefined;
             notify('board:area-closed', { frameId: preview.frameId });

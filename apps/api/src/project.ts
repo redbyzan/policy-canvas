@@ -1459,7 +1459,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         return res.end(demo.replace(/<head(?:\s[^>]*)?>/i, head => head + canvasZoomBridge));
       }
       const css = ['colors.css', 'canvas-bridge.css'].map(file => readFileSync(resolve(publicRoot, file), 'utf8')).join('\n');
-      const script = readFileSync(resolve(publicRoot, 'canvas-bridge.js'), 'utf8');
+      const script = readFileSync(new URL('./board/canvas-bridge.js', import.meta.url), 'utf8');
       const created = [...createdFrames.values()];
       const liveBoard = board.replace(/(<meta http-equiv="Content-Security-Policy" content=")([^"]+)(")/i,
         (_match, before, directives, after) => {

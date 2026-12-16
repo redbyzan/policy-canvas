@@ -4,7 +4,8 @@
     "canvas-browser": [
       "apps/api/src/browser/canvas-batch-selection.ts",
       "public/canvas-bridge.css",
-      "public/canvas-bridge.js",
+      "apps/api/src/board/canvas-bridge.ts",
+      "apps/api/src/board/canvas-arrange.ts",
       "apps/api/src/browser/canvas-composer.ts",
       "apps/api/src/browser/composer-dialogue.ts",
       "apps/api/src/browser/composer-model.ts",
@@ -193,7 +194,7 @@
         "scenario": "캔버스에서 플랫폼별 단축키로 확대하고 축소한다",
         "implementation": [
           {
-            "path": "public/canvas-bridge.js",
+            "path": "apps/api/src/board/canvas-bridge.ts",
             "anchor": "if (!(event.ctrlKey || event.metaKey) || !event.deltaY) return;",
             "lines": 22,
             "description": "키보드 보조 키와 커서 중심 확대 계산"
@@ -341,14 +342,14 @@
         "baseCommit": "bd0cf4c54b369befb137ed58d9f14efa6beceb80",
         "implementation": [
           {
-            "path": "public/canvas-bridge.js",
-            "anchor": "function placeFiles(files, clientX, clientY)",
+            "path": "apps/api/src/board/canvas-bridge.ts",
+            "anchor": "function placeFiles(files:",
             "lines": 22,
             "description": "파일 드롭을 캔버스 좌표로 변환"
           },
           {
-            "path": "public/canvas-bridge.js",
-            "anchor": "function showFiles(files)",
+            "path": "apps/api/src/board/canvas-bridge.ts",
+            "anchor": "function showFiles(files:",
             "lines": 52,
             "description": "실제 파일 미리보기와 작성 버튼 표시"
           },
@@ -398,13 +399,13 @@
         "scenario": "전체 프레임과 현재 보이는 영역을 미니맵에서 확인한다",
         "implementation": [
           {
-            "path": "public/canvas-bridge.js",
+            "path": "apps/api/src/board/canvas-bridge.ts",
             "anchor": "function mountMinimap() {",
             "lines": 60,
             "description": "프레임 배치와 현재 영역을 같은 비율로 표시"
           },
           {
-            "path": "public/canvas-bridge.js",
+            "path": "apps/api/src/board/canvas-bridge.ts",
             "anchor": "visible.addEventListener('pointerdown', event => {",
             "lines": 33,
             "description": "미니맵 드래그와 방향키를 캔버스 이동에 연결"
@@ -1135,7 +1136,7 @@
         "baseCommit": "5f9189b2bba21409561ac38cf0b824b05635039d",
         "implementation": [
           {
-            "path": "public/canvas-bridge.js",
+            "path": "apps/api/src/board/canvas-bridge.ts",
             "anchor": "get('controls') === 'host'",
             "lines": 4,
             "description": "상위 앱이 있는 보드에서 중복 조작 숨김"
@@ -1180,7 +1181,7 @@
             "description": "검토 열기와 닫기에서 초점 복원"
           },
           {
-            "path": "public/canvas-bridge.js",
+            "path": "apps/api/src/board/canvas-bridge.ts",
             "anchor": "navigation.addEventListener('click'",
             "lines": 8,
             "description": "화면 목록 선택과 초점 복원"
@@ -1270,7 +1271,7 @@
           {
             "path": "apps/api/src/browser/canvas-screen-editing.ts",
             "anchor": "function renderScreenEdit()",
-            "lines": 21,
+            "lines": 25,
             "description": "편집 시안 비교와 적용 상태"
           },
           {
