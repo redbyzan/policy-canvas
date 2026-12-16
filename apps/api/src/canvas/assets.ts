@@ -60,7 +60,7 @@ const staticFiles = new Map<string, [file: string, type: string, directory?: str
   ['/projects.js', ['projects.js', 'text/javascript', pagesRoot]],
   ['/projects.css', ['projects.css', 'text/css']],
   ['/tools', ['tools.html', 'text/html']],
-  ['/tools.js', ['tools.js', 'text/javascript']],
+  ['/tools.js', ['tools.js', 'text/javascript', pagesRoot]],
   ['/tools.css', ['tools.css', 'text/css']],
   ['/work', ['work.html', 'text/html']],
   ['/work.js', ['work.js', 'text/javascript']],
@@ -77,12 +77,14 @@ export function serveCanvasAsset(res: Response, path: string) {
     res.end();
     return true;
   }
-  const staticFile = staticFiles.get(path);
+  const pageChunk = /^\/page-assets\/[a-zA-Z0-9_-]+\.js$/.test(path);
+  const staticFile = staticFiles.get(path) ?? (pageChunk ? [path.slice(1), 'text/javascript', pagesRoot] as const : undefined);
   if (staticFile) {
     const [file, type, directory = publicRoot] = staticFile;
     let content;
     try { content = readFileSync(resolve(directory, file)); }
     catch (error) {
+      if (directory === pagesRoot && errorCode(error) === 'ENOENT') reject('해당 화면을 먼저 빌드해 주세요.', 404);
       if (directory === canvasReactRoot && errorCode(error) === 'ENOENT') {
         reject('캔버스 화면을 먼저 빌드해 주세요.', 404);
       }

@@ -11,8 +11,11 @@ export default defineConfig({
     outDir: 'dist/pages',
     emptyOutDir: true,
     rollupOptions: {
-      input: { projects: resolve(import.meta.dirname, 'src/pages/projects.tsx') },
-      output: { entryFileNames: '[name].js' },
+      input: {
+        projects: resolve(import.meta.dirname, 'src/pages/projects.tsx'),
+        tools: resolve(import.meta.dirname, 'src/pages/tools.tsx'),
+      },
+      output: { entryFileNames: '[name].js', chunkFileNames: 'page-assets/[name]-[hash].js' },
     },
   },
 });
