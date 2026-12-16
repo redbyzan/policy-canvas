@@ -54,7 +54,7 @@ function dialogueTarget() { return navigationState.target ?? navigationState.sel
 
 function policyTarget() { return navigationState.tab === 'ai' ? navigationState.target ?? navigationState.selected : navigationState.selected; }
 
-function work(id: string | undefined = policyTarget()): ScreenWork {
+export function work(id: string | undefined = policyTarget()): ScreenWork {
   return (id === undefined ? undefined : workspaceState.state.screens[id]) ?? { history: [] };
 }
 
