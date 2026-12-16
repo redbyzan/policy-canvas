@@ -1,4 +1,5 @@
 import { mountConversationComposer, mountConversationModelPicker } from './canvas-react/canvas.js';
+import { createDialogueRequests } from './composer-dialogue.js';
 import {
   boardAction,
   conversationActive,
@@ -26,6 +27,16 @@ import {
   suggestedComposerText,
   supportsSpaceAcceptance,
 } from './composer-suggestion.js';
+import {
+  labelWithEffort,
+  modelEffortKey,
+  modelSelection,
+  modelStatusLabel,
+  modelStorageKey,
+  modelsReady,
+  preferredModel,
+  requestedPolicyDraft,
+} from './composer-model.js';
 
 export function createComposer({
   areaCommands,
@@ -43,6 +54,11 @@ export function createComposer({
   let composing = false;
   let composerView;
   let modelPicker;
+  const { sendDialogue, stopDialogue } = createDialogueRequests({
+    areaCommands, attachmentsCommands, conversationsCommands, reviewCommands, shellCommands,
+    modelSelection: () => modelPicker.get(),
+    renderComposer,
+  });
 
   function composerSuggestion() {
     if (!conversationActive() || activity.busy || policyState.reviewFrame || editState.screenEditing || ui.message.value || attachmentsCommands.attachmentDrafts.get(conversationsCommands.conversationKey())?.length) return;
@@ -193,13 +209,6 @@ export function createComposer({
     ui['revision-base-name'].textContent = revisionBase?.title ?? '';
   }
 
-  const negativeRequest = /않|말(고|아|자)|하지|싫|취소|아니|없이|지 ?마/;
-  const explicitCreate = /정책.{0,12}(만들|작성|써)/;
-
-  function requestedPolicyDraft(text) {
-    return explicitCreate.test(text) && !negativeRequest.test(text);
-  }
-
   function renderPolicyAuthoring({ workflowEntry, frame, frameId, pending, draft, chat, reviewing }) {
     const authoring = workflowEntry?.policyAuthoring;
     const propose = ui['talk-propose'];
@@ -302,40 +311,18 @@ export function createComposer({
   }
 
   let availableModels = [];
-  const effortLabels = new Map(Object.entries({
-    none: '없음', minimal: '최소', low: '낮음', medium: '중간', high: '높음', xhigh: '매우 높음', max: '최대', ultra: '울트라',
-  }));
-
-  const effortLabel = effort => effortLabels.get(effort) ?? effort;
-  const modelEffortKey = model => 'policy-canvas.reasoning-effort.' + model;
-  const labelWithEffort = (label, effort) => effort ? label + ' · ' + effortLabel(effort) : label;
-
-  function selectModel(model, fallback = '모델 연결 필요') {
-    const supported = model?.reasoningEfforts ?? [];
-    const defaultEffort = model?.defaultReasoningEffort;
-    const saved = supported.length ? localStorage.getItem(modelEffortKey(model.id)) : null;
-    const effort = supported.includes(saved) ? saved : '';
-    modelPicker.set({
-      model: model?.id ?? '', effort,
-      label: labelWithEffort(model?.label ?? fallback, effort),
-      efforts: supported.map(id => ({ id, label: effortLabel(id) })),
-      defaultEffortLabel: defaultEffort ? '모델 기본값 · ' + effortLabel(defaultEffort) : '모델 기본값',
-    });
+  function selectModel(model, fallback) {
+    modelPicker.set(modelSelection(model, localStorage, fallback));
   }
 
   async function loadModels(refresh = false) {
     modelPicker.set({ refreshing: true });
     try {
       const data = await request('/api/models' + (refresh ? '?refresh=1' : ''));
-      const statuses = {
-        ready: 'AI 연결됨', 'signed-out': 'Codex 로그인 필요', 'not-installed': 'Codex 설치 필요',
-        'unsupported-account': 'ChatGPT 구독 로그인 필요', empty: '사용할 AI 모델 없음', unavailable: 'AI 연결 확인 필요',
-      };
-      conversationState.ready = data.status === 'ready' && data.models.length > 0;
+      conversationState.ready = modelsReady(data);
       availableModels = conversationState.ready ? data.models : [];
-      const prior = localStorage.getItem('policy-canvas.model');
-      const preferred = availableModels.find(item => item.id === prior) || availableModels.find(item => item.default) || availableModels[0];
-      const status = statuses[data.status] || '모델 연결 필요';
+      const preferred = preferredModel(availableModels, localStorage.getItem(modelStorageKey));
+      const status = modelStatusLabel(data.status);
       modelPicker.set({ models: availableModels, status: conversationState.ready ? '' : status });
       selectModel(preferred, status);
       shellCommands.renderWork();
@@ -347,138 +334,6 @@ export function createComposer({
     if (!ui.talk.hidden && !allowSpaceForSuggestion && !matchMedia('(pointer: coarse)').matches) {
       ui.message.focus({ preventScroll: true });
     }
-  }
-
-  function restoreDialogueDraft(key, draft) {
-    if (!draft) return '';
-    if (conversationState.messageDrafts.get(key)) return draft;
-    conversationState.messageDrafts.set(key, draft);
-    if (conversationsCommands.conversationKey() === key) ui.message.value = draft;
-    return '';
-  }
-
-  async function stopDialogue() {
-    const pending = conversationState.dialoguePending;
-    if (!pending || pending.cancelling || pending.key !== conversationsCommands.conversationKey()) return;
-    pending.cancelling = true;
-    pending.cancelError = '';
-    renderComposer();
-    if (!pending.requestStarted) {
-      pending.cancelledBeforeRequest = true;
-      return;
-    }
-    try {
-      const { cancelled } = await request('/api/dialogue/cancel', {
-        frameId: pending.frameId, dialogueId: pending.id, conversationId: pending.conversationId,
-      });
-      if (cancelled) return;
-      pending.cancelError = '응답 중지를 확인하지 못했습니다. 다시 시도해 주세요.';
-    } catch (error) {
-      pending.cancelError = error.message;
-    }
-    if (conversationState.dialoguePending === pending) {
-      pending.cancelling = false;
-      renderComposer();
-    }
-  }
-
-  function sendDialogue(intent, areaRequest, proposeOptions) {
-    const frameId = dialogueTarget();
-    const { model, effort: reasoningEffort } = modelPicker.get();
-    const effort = reasoningEffort || undefined;
-    const editing = intent === 'design';
-    const editor = editing ? editState.screenEditing?.editor : undefined;
-    const composingMessage = intent !== 'propose' || Boolean(proposeOptions?.includeMessage && ui.message.value.trim());
-    const key = conversationsCommands.conversationKey(frameId, editing);
-    const current = () => conversationsCommands.conversationKey() === key && conversationActive();
-    const draft = areaRequest?.text ?? (composingMessage ? ui.message.value : '');
-    const text = draft.trim();
-    const area = areaRequest?.area ?? areaCommands.areaForDialogue(frameId);
-    const { htmlContext: areaContext, ...anchor } = area ?? {};
-    const screenSelection = area && anchor;
-    const conversationId = editing ? undefined : conversationsCommands.currentConversation(frameId)?.id;
-    const files = intent === 'chat' && !areaRequest ? attachmentsCommands.attachmentDrafts.get(key) ?? [] : [];
-    if (activity.busy || editState.openingAreaRequest || !conversationState.ready || !frameId || (composingMessage && !text && !files.length) ||
-        (editing && (!editState.screenEditing?.selected || frameId !== editor?.frameId))) return;
-    const authoringEntry = editing ? undefined : conversationsCommands.currentConversation(frameId);
-    const startDigest = work(frameId).draft?.digest;
-    const dialogueId = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
-    const pending = conversationState.dialoguePending = { id: dialogueId, key, frameId, conversationId, intent, text, area,
-      createdAt: new Date().toISOString(), cancelling: false, attachments: files };
-    conversationState.dialogueFeedback.delete(key);
-    if (!editing) attachmentsCommands.attachmentNotices.delete(key);
-    if (composingMessage) {
-      if (areaRequest) areaCommands.areaDrafts.delete(areaCommands.areaDraftKey(areaRequest.area));
-      else {
-        conversationState.messageDrafts.delete(key);
-        ui.message.value = '';
-      }
-      conversationState.unreadResponses.delete(key);
-      conversationsCommands.historyPositions.set(key, null);
-      conversationsCommands.renderHistory();
-      if (areaRequest && current()) ui.history.focus({ preventScroll: true });
-    } else conversationsCommands.saveHistoryPosition();
-    let savedDraft = false;
-    void shellCommands.perform('', async () => {
-      conversationsCommands.restoreHistoryPosition();
-      try {
-        const attachments = files.length ? await Promise.all(files.map(attachmentsCommands.encodeAttachment)) : undefined;
-        if (editing) await areaCommands.stageDirectEdit();
-        let result = { cancelled: true };
-        if (!pending.cancelledBeforeRequest) {
-          pending.requestStarted = true;
-          const context = editor ? { artifact: editor.artifact, component: editor.component, designRevision: editor.designRevision } :
-            { attachments, references: conversationsCommands.chatReferences(frameId), basePolicyId: conversationsCommands.chatBase(frameId)?.id ?? null };
-          const htmlContext = editing && areaContext
-            ? { ...areaContext, ...editState.screenEditing?.metrics }
-            : undefined;
-          result = await request('/api/dialogue', { dialogueId, text, intent, model, effort, frameId, conversationId,
-            screenSelection, htmlContext, ...(proposeOptions?.draftAction && { draftAction: proposeOptions.draftAction, draftDigest: proposeOptions.draftDigest }), ...(editing && { view: area?.view, areaMode: editState.screenEditing?.areaMode }), ...context });
-        }
-        if (current()) conversationsCommands.saveHistoryPosition();
-        if (result.cancelled) {
-          const unrestoredText = restoreDialogueDraft(key, draft);
-          conversationState.dialogueFeedback.set(key, { message: '응답을 중지했습니다.', stopped: true, unrestoredText });
-          return;
-        }
-        const edit = editing && current() ? editState.screenEditing : undefined;
-        const previousPatch = edit && areaCommands.areaPatch(edit);
-        workspaceState.state = result;
-        if (edit) {
-          edit.original = false;
-          const nextPatch = areaCommands.areaPatch(edit);
-          if (edit.selection?.htmlContext && !areaCommands.sameAreaPatch(previousPatch, nextPatch)) {
-            if (areaCommands.screenEditWork(edit.editor)?.history.at(-1)?.previewResult === 'changed') edit.newPreview = nextPatch;
-            areaCommands.recordAreaStep(edit, previousPatch);
-          }
-        }
-        if (files.length) {
-          attachmentsCommands.attachmentDrafts.delete(key);
-          for (const { preview } of files) if (preview) URL.revokeObjectURL(preview);
-        }
-        if (composingMessage && conversationsCommands.historyPositions.get(key) != null) conversationState.unreadResponses.add(key);
-        savedDraft = Boolean(authoringEntry?.policyAuthoring && !editing && work(frameId).draft?.digest && work(frameId).draft.digest !== startDigest);
-        if (!savedDraft && dialogueTarget() === frameId && intent === 'propose' && work(frameId).draft) {
-          policyState.editingFrame = undefined;
-          policyState.reviewMode = 'changes';
-        }
-      } catch (error) {
-        if (current()) conversationsCommands.saveHistoryPosition();
-        const unrestoredText = restoreDialogueDraft(key, draft);
-        conversationState.dialogueFeedback.set(key, { message: error.message, unrestoredText });
-      } finally {
-        conversationState.dialoguePending = undefined;
-        if (current()) {
-          conversationsCommands.renderHistory();
-          conversationsCommands.restoreHistoryPosition();
-        }
-      }
-    }).then(() => {
-      // Review opens only after the shell is idle and only for the conversation that asked for the draft.
-      if (savedDraft && !activity.busy && current() && conversationState.activeConversationId === authoringEntry.id && dialogueTarget() === frameId) {
-        reviewCommands.openSavedDraftReview(frameId);
-      }
-    });
   }
 
   function loadComposer() {
@@ -520,7 +375,7 @@ export function createComposer({
         const model = availableModels.find(item => item.id === id);
         if (!model) return;
         selectModel(model);
-        localStorage.setItem('policy-canvas.model', id);
+        localStorage.setItem(modelStorageKey, id);
         if (modelPicker.get().efforts.length) {
           ui['model-effort'].focus({ preventScroll: true });
           return;

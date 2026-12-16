@@ -44,6 +44,8 @@ const staticFiles = new Map<string, [file: string, type: string, directory?: str
   ['/canvas-startup.js', ['canvas-startup.js', 'text/javascript', browserRoot]],
   ['/canvas-state.js', ['canvas-state.js', 'text/javascript', browserRoot]],
   ['/canvas-workspace-view.js', ['canvas-workspace-view.js', 'text/javascript', browserRoot]],
+  ['/composer-dialogue.js', ['composer-dialogue.js', 'text/javascript', browserRoot]],
+  ['/composer-model.js', ['composer-model.js', 'text/javascript', browserRoot]],
   ['/composer-suggestion.js', ['composer-suggestion.js', 'text/javascript', browserRoot]],
   ['/policy-document.js', ['policy-document.js', 'text/javascript']],
   ['/review-prototype.mjs', ['review-prototype.mjs', 'text/javascript', fileURLToPath(new URL('../../../../lib/', import.meta.url))]],

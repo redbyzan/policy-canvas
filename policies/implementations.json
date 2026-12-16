@@ -6,6 +6,8 @@
       "public/canvas-bridge.css",
       "public/canvas-bridge.js",
       "public/canvas-composer.js",
+      "apps/api/src/browser/composer-dialogue.ts",
+      "apps/api/src/browser/composer-model.ts",
       "apps/api/src/browser/canvas-conversation-flow.ts",
       "public/canvas-creation.js",
       "public/canvas-development-outbox.js",

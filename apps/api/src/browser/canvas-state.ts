@@ -1,7 +1,8 @@
 import type { PmMode, PmStep, PmVersion } from '../../../../lib/canvas-preview.mjs';
 import type { Frame, Policy, Project } from '../../../../lib/policy.mjs';
 import type { ReviewPrototype } from '../../../../lib/review-prototype.mjs';
-import type { DesignEditRule } from '../../../../lib/composer-edit.mjs';
+import type { DesignEditRule, ScreenEditValue } from '../../../../lib/composer-edit.mjs';
+import type { AreaViewControl, ScreenSelection } from '../../../../lib/screen-selection.mjs';
 import type { ScreenDesign } from '../../../../lib/screen-authoring.mjs';
 import type { Proposal } from '../project.js';
 import type { Workspace } from '../workspace.js';
@@ -14,10 +15,22 @@ type Payload = Record<string, unknown>;
 type Pending = { id?: string; [key: string]: unknown };
 export type DialogueFeedback = { message?: string; stopped?: boolean; unrestoredText?: string };
 /** The in-flight dialogue request the composer owns; the transcript shows it as a pending message. */
-export type DialoguePending = Pending & {
-  key?: string; intent?: string; text?: string; createdAt?: string; attachments?: AttachmentEntry[];
+export type DialogueIntent = 'chat' | 'design' | 'propose';
+export type DialogueArea = ScreenSelection & { frameId: string; htmlContext?: Payload; view?: AreaViewControl[] };
+export type DialoguePending = {
+  id: string; key: string; frameId: string; conversationId?: string; intent: DialogueIntent; text: string;
+  createdAt: string; attachments: AttachmentEntry[]; area?: DialogueArea;
+  cancelling: boolean; cancelError?: string; requestStarted?: boolean; cancelledBeforeRequest?: boolean;
 };
-type ScreenEditing = Payload & { editor: FrameEditor };
+export type ScreenEditing = Payload & {
+  editor: FrameEditor;
+  selected?: string;
+  areaMode?: 'ai' | 'manual';
+  metrics?: Payload;
+  original?: boolean;
+  newPreview?: ScreenEditValue | null;
+  selection?: DialogueArea;
+};
 export type CanvasPolicy = Omit<Policy, 'scenarios'> & { scenarios: { id: string; title: string }[] };
 export type CanvasFrame = Frame & { policies: CanvasPolicy[]; gap?: string; designRefs?: string[] };
 export type FrameEditor = DesignEditRule & { artifact: string; designRevision: string; design: ScreenDesign };
@@ -61,7 +74,7 @@ export interface ConversationState {
   messageGuide: string;
   dialogueFeedback: Map<string, DialogueFeedback>;
   unreadResponses: Set<string>;
-  dialogueArea: Payload | undefined;
+  dialogueArea: DialogueArea | undefined;
   activeConversationId: string | undefined;
   ready: boolean;
   dialoguePending: DialoguePending | undefined;
@@ -71,11 +84,11 @@ export interface ConversationState {
 export interface EditState {
   screenEditing: ScreenEditing | undefined;
   pausedScreenEdits: Map<string, ScreenEditing>;
-  selectedArea: Payload | undefined;
+  selectedArea: DialogueArea | undefined;
   areaPoint: { x: number; y: number } | undefined;
   areaComposerOpen: boolean;
   areaPicking: boolean;
-  openingAreaRequest: Pending | undefined;
+  openingAreaRequest: { area: DialogueArea; text: string } | undefined;
 }
 
 export interface PolicyState {
