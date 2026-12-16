@@ -35,7 +35,7 @@ export function createShell({
       designScreens: (frame.designRefs ?? []).map(id => navigationState.frames.get(id)).filter(Boolean)
         .map(design => ({ id: design.id, title: design.title })),
     });
-    ui.scenario.replaceChildren(...previewCommands.prototypeScenarios().map(item => new Option(item.title, item.id)));
+    previewCommands.resetScenarios();
     previewCommands.renderPm();
     if (conversationActive()) conversationsCommands.renderHistory();
     renderWork();

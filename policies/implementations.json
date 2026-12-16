@@ -1220,6 +1220,12 @@
             "anchor": "function renderProductTestOverview()",
             "lines": 19,
             "description": "제품 테스트 요약"
+          },
+          {
+            "path": "apps/web/src/canvas/preview/overview.tsx",
+            "anchor": "export function mountPreviewOverview(",
+            "lines": 20,
+            "description": "편집 시안과 실행 프로토타입 요약"
           }
         ],
         "checks": [],
@@ -1246,7 +1252,8 @@
             "lib/workflow-machine.mjs",
             "lib/frame.mjs",
             "lib/composer-edit.mjs",
-            "test/cucumber/canvas-fixture.mjs"
+            "test/cucumber/canvas-fixture.mjs",
+            "apps/web/src/canvas/preview/overview.tsx"
           ],
           "inputGroup": "canvas-browser"
         }
@@ -1262,6 +1269,12 @@
             "anchor": "function renderScreenEdit()",
             "lines": 21,
             "description": "편집 시안 비교와 적용 상태"
+          },
+          {
+            "path": "apps/web/src/canvas/preview/overview.tsx",
+            "anchor": "export function mountPreviewOverview(",
+            "lines": 24,
+            "description": "선택 영역과 시안 보기·적용 진입점"
           }
         ],
         "checks": [],
@@ -1286,7 +1299,8 @@
             "lib/workflow-machine.mjs",
             "lib/frame.mjs",
             "lib/composer-edit.mjs",
-            "test/cucumber/canvas-fixture.mjs"
+            "test/cucumber/canvas-fixture.mjs",
+            "apps/web/src/canvas/preview/overview.tsx"
           ],
           "inputGroup": "canvas-browser"
         }
@@ -1308,6 +1322,12 @@
             "anchor": "function renderWorkflowDialog()",
             "lines": 24,
             "description": "실행 버전과 합성 동작 표시"
+          },
+          {
+            "path": "apps/web/src/canvas/preview/panel.tsx",
+            "anchor": "export function mountPrototypePanel(",
+            "lines": 27,
+            "description": "실행 프로토타입과 검수 진입점"
           }
         ],
         "checks": [],
@@ -1332,7 +1352,8 @@
             "lib/workflow-machine.mjs",
             "lib/frame.mjs",
             "lib/composer-edit.mjs",
-            "test/cucumber/canvas-fixture.mjs"
+            "test/cucumber/canvas-fixture.mjs",
+            "apps/web/src/canvas/preview/panel.tsx"
           ],
           "inputGroup": "canvas-browser"
         }
@@ -1348,6 +1369,12 @@
             "anchor": "function renderWorkflowReviewHistory(entry)",
             "lines": 25,
             "description": "이전 프로토타입 관찰 이력"
+          },
+          {
+            "path": "apps/web/src/canvas/preview/panel.tsx",
+            "anchor": "export function mountPrototypePanel(",
+            "lines": 20,
+            "description": "현재 프로토타입 검수 상태"
           }
         ],
         "checks": [],
@@ -1372,7 +1399,8 @@
             "lib/workflow-machine.mjs",
             "lib/frame.mjs",
             "lib/composer-edit.mjs",
-            "test/cucumber/canvas-fixture.mjs"
+            "test/cucumber/canvas-fixture.mjs",
+            "apps/web/src/canvas/preview/panel.tsx"
           ],
           "inputGroup": "canvas-browser"
         }
@@ -1394,6 +1422,12 @@
             "anchor": "function renderDevelopmentChannel(session)",
             "lines": 32,
             "description": "전달 채널별 수동 확인 표시"
+          },
+          {
+            "path": "apps/web/src/canvas/preview/pm.tsx",
+            "anchor": "export function mountPmReview(",
+            "lines": 33,
+            "description": "합성 검토 시범 실행 상태"
           }
         ],
         "checks": [],
@@ -1420,7 +1454,8 @@
             "lib/workflow-machine.mjs",
             "lib/frame.mjs",
             "lib/composer-edit.mjs",
-            "test/cucumber/canvas-fixture.mjs"
+            "test/cucumber/canvas-fixture.mjs",
+            "apps/web/src/canvas/preview/pm.tsx"
           ],
           "inputGroup": "canvas-browser"
         }

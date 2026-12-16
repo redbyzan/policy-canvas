@@ -124,8 +124,7 @@ export function createPolicy({
       action.textContent = '실행 · ' + scenario.title;
       action.addEventListener('click', () => {
         navigationCommands.openTab('prototype');
-        ui.scenario.value = scenario.id;
-        previewCommands.renderPrototype();
+        previewCommands.selectScenario(scenario.id);
         previewCommands.runExample(scenario.id);
       });
       return action;

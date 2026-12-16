@@ -125,6 +125,7 @@ Object.assign(areaCommands, createArea({
 Object.assign(attachmentsCommands, createAttachments({ composerCommands, conversationsCommands }));
 Object.assign(previewCommands, createPreview({
   areaCommands,
+  deliveryCommands,
   navigationCommands,
   policyCommands,
   reviewCommands,
@@ -174,7 +175,6 @@ workflowCommands.mount();
 composerCommands.mount();
 areaCommands.mount();
 attachmentsCommands.mount();
-previewCommands.mount();
 deliveryCommands.mount();
 testsCommands.mount();
 filesCommands.mount();

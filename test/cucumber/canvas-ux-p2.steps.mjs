@@ -70,7 +70,26 @@ async function setup(world, { layout = false, workflow = false, observed = false
     const html = '<!doctype html><html><head><style>:root{--space-2:8px;--space-5:20px}' +
       '#composer{margin-block-end:var(--space-5)}</style></head><body>' +
       '<form id="composer" data-a2ui-component="unad_chat_composer"><input aria-label="메시지"></form>' +
-      '<div id="followups"></div><button id="policy-demo-complete">완료</button><script></script></body></html>';
+      '<div id="followups"></div><button id="policy-demo-complete">완료</button><script>' +
+      'const followups = document.querySelector("#followups");' +
+      'function message(role, content) {' +
+      '  const row = document.createElement("article");' +
+      '  row.dataset.role = role;' +
+      '  const body = document.createElement("p");' +
+      '  body.className = "live-message-body";' +
+      '  body.textContent = content;' +
+      '  row.append(body);' +
+      '  followups.append(row);' +
+      '}' +
+      'document.querySelector("#composer").onsubmit = event => {' +
+      '  event.preventDefault();' +
+      '  localStorage.setItem("unad-chat-experiment.session", "fixture");' +
+      '  message("user", event.target.querySelector("input").value);' +
+      '};' +
+      'document.querySelector("#policy-demo-complete").onclick = event => {' +
+      '  event.target.disabled = true;' +
+      '  message("assistant", "합성 답변");' +
+      '};</script></body></html>';
     world.frame = { ...world.frame, id: 'layout', component: contract.component, html: false, artifact: hash(html) };
     const board = renderBoard(project.name, project.commit, { ...catalog, frames: [world.frame, ...catalog.frames] });
     Object.assign(project, { artifact: hash(html), offlineHandoff: { frameId: 'layout' }, designEdit: {
@@ -311,8 +330,36 @@ Given('사용자가 PM 검토 시범 또는 오프라인 전달용 프로토타�
   await canvas(this, { review: 'pm' });
 });
 When('사용자가 검토 시범을 실행하거나 전달용 수동 확인을 기록한다', async function () {
+  await byId(this, 'pm-source-details').locator('summary').click();
+  await byId(this, 'pm-source').getByText(/전송한 메시지와 답변을 같은 대화에서 확인한다/).first().waitFor();
+  assert.match(await byId(this, 'pm-policy-version').textContent(), /^[a-f0-9]{8}$/);
+  await byId(this, 'pm-compare').click();
+  await byId(this, 'pm-after').locator('xpath=self::*[not(@disabled)]').waitFor();
+  await byId(this, 'pm-after').click();
+  await byId(this, 'pm-after').locator('xpath=self::*[@aria-pressed="true"]').waitFor();
+  await textAt(this, 'pm-build-label', '비교용 시안 · 아래 여백 8px');
+  await byId(this, 'pm-before').click();
+  await byId(this, 'pm-before').locator('xpath=self::*[@aria-pressed="true"]').waitFor();
+  await byId(this, 'pm-close-compare').click();
+  await byId(this, 'pm-compare').waitFor();
+  const board = this.page.frameLocator('#board-frame');
+  const exercise = async mode => {
+    const frame = board.frameLocator('iframe[src*="pm=' + mode + '"]');
+    const input = frame.getByRole('textbox', { name: '메시지' });
+    await input.fill('시범 메시지');
+    await input.press('Enter');
+    const toggle = byId(this, 'properties-toggle');
+    if (await toggle.isVisible() && await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+    await textAt(this, 'pm-message-step', '표시 확인');
+    await textAt(this, 'pm-answer-step', mode === 'send' ? '표시 확인' : '미확인');
+    await byId(this, 'pm-close-run').click();
+    await board.locator('iframe[src*="pm=' + mode + '"]').waitFor({ state: 'detached' });
+  };
   await byId(this, 'pm-run').click();
-  await this.page.frameLocator('#board-frame').locator('iframe[src*="pm=send"]').waitFor();
+  await exercise('send');
+  await byId(this, 'pm-review').locator('.pm-examples summary').click();
+  await byId(this, 'pm-no-reply').click();
+  await exercise('no-reply');
   this.pmBadge = await byId(this, 'pm-review').locator('.badge').textContent();
   await canvas(this);
   await byId(this, 'open-prototype').click();

@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { chromium } from 'playwright';
+import { documentDraftFrom } from '../../lib/policy.mjs';
+import { api, fixture, sample, unusedPort, waitForServer } from './canvas-fixture.mjs';
+
+test('등록한 프로토타입을 현재 정책에서만 열고 정책 변경 후 숨긴다', { timeout: 30_000 }, async t => {
+  const project = await fixture('프로토타입 등록 검증', 'registered-preview');
+  t.after(() => project.close());
+  const projectPath = join(project.directory, 'build/project.json');
+  const statePath = join(project.directory, '.policy-canvas/state/onboarded-projects', project.id, 'workspace.json');
+  const manifest = JSON.parse(await readFile(projectPath, 'utf8'));
+  const board = await readFile(join(project.directory, 'build/canvas.html'), 'utf8');
+  const catalog = JSON.parse(/id="policy-canvas-data">([^<]*)<\/script>/.exec(board)[1]);
+  const frame = catalog.frames[0];
+  const draft = documentDraftFrom(sample, manifest, frame);
+  const prototype = 'http://127.0.0.1:' + await unusedPort() + '/synthetic-prototype';
+  manifest.reviewPrototypes = [{ id: 'registered-prototype', frameId: frame.id, digest: draft.digest, label: '캔버스 검토 시안', url: prototype }];
+  await mkdir(dirname(statePath), { recursive: true });
+  await writeFile(projectPath, JSON.stringify(manifest));
+  await writeFile(statePath, JSON.stringify({ revision: 1, screens: { [frame.id]: { history: [], draft } } }));
+  const saved = await readFile(statePath);
+  const server = project.launch(await unusedPort());
+  await waitForServer(server, server.origin);
+  const root = server.origin + server.project;
+  const browser = await chromium.launch({ channel: 'chrome' }).catch(() => chromium.launch());
+  t.after(() => browser.close());
+  const context = await browser.newContext();
+  await context.route(prototype, route => route.fulfill({ contentType: 'text/html', body: '<title>검토 시안</title>' }));
+  const page = await context.newPage();
+  page.setDefaultTimeout(6_000);
+
+  await page.goto(root + '/?screen=target');
+  await page.locator('#tab-policy').click();
+  await page.locator('#policy-open-prototype').click();
+  const open = page.locator('#open-review-prototype');
+  assert.equal(await open.evaluate(element => element === document.activeElement), true);
+  await page.locator('#review-prototype-label').getByText('캔버스 검토 시안', { exact: true }).waitFor();
+  await page.locator('#review-prototype-detail').getByText(new RegExp(draft.digest.slice(0, 8))).waitFor();
+  const popup = page.waitForEvent('popup');
+  await open.click();
+  const opened = await popup;
+  await opened.waitForURL(prototype);
+  assert.equal(await opened.evaluate(() => window.opener), null);
+  assert.equal(await opened.evaluate(() => document.referrer), '');
+  assert.deepEqual(await readFile(statePath), saved);
+
+  await api(server, '/api/draft', { frameId: frame.id, input: { ...sample, then: '시각 기록 변경을 표시한다' } });
+  await page.reload();
+  await page.locator('#screen-notes').getByText('대화 기록을 확인합니다.').waitFor();
+  await page.locator('#tab-policy').click();
+  assert.equal(await page.locator('#policy-prototype').getAttribute('hidden'), '');
+  await page.locator('#tab-prototype').click();
+  await page.locator('#prototype-empty').waitFor();
+  assert.equal(await open.isVisible(), false);
+});

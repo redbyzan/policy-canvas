@@ -169,65 +169,11 @@
       </div>
       <section id="panel-screen" class="panel">
         <div class="panel-scroll screen-overview" id="screen-overview" hidden>
-          <section class="pm-review" id="pm-review" aria-label="화면 검토 시범" hidden>
-            <div class="pm-build">
-              <span class="badge">검토 시범 · 합성 데이터</span><span id="pm-build-label">현재 기준 화면</span><span id="pm-build-version"></span>
-            </div>
-            <section class="pm-task" aria-labelledby="pm-send-title">
-              <h2 id="pm-send-title">메시지 전송 순서</h2>
-              <p class="screen-notes">보낸 말풍선이 먼저 뜨고, 답변이 같은 대화에 이어집니다.</p>
-              <div class="policy-actions pm-actions">
-                <button class="primary" type="button" id="pm-run">시나리오 실행</button>
-                <button class="secondary" type="button" id="pm-close-run" hidden>실행 닫기</button>
-              </div>
-              <div id="pm-run-progress" class="pm-run-progress" hidden>
-                <p id="pm-run-status" class="screen-notes" role="status"></p>
-                <ol class="pm-steps">
-                  <li><span>사용자 말풍선</span><strong id="pm-message-step">대기</strong></li>
-                  <li><span>같은 대화의 답변</span><strong id="pm-answer-step">대기</strong></li>
-                </ol>
-              </div>
-              <details class="pm-source" id="pm-source-details">
-                <summary>정책 내용 보기</summary>
-                <p class="screen-notes">검토용 정책 초안 <span id="pm-policy-version"></span></p>
-                <div id="pm-source" aria-label="검토용 정책 내용" class="policy-document-content"></div>
-              </details>
-            </section>
-            <section class="pm-task pm-design" aria-labelledby="pm-compare-title">
-              <h2 id="pm-compare-title">입력창 아래 여백</h2>
-              <p class="screen-notes" id="pm-spacing-label"></p>
-              <button class="secondary" type="button" id="pm-compare">변경 비교</button>
-              <div class="pm-version-actions" id="pm-compare-controls" hidden>
-                <div class="policy-actions" role="group" aria-label="비교할 화면 버전">
-                  <button class="secondary" type="button" id="pm-before" aria-pressed="true" disabled>원본</button>
-                  <button class="secondary" type="button" id="pm-after" aria-pressed="false" disabled>비교용 시안</button>
-                </div>
-                <button class="tool" type="button" id="pm-close-compare">비교 닫기</button>
-              </div>
-            </section>
-            <details class="pm-examples">
-              <summary>다른 실행 사례</summary>
-              <button class="secondary" type="button" id="pm-no-reply">답변이 오지 않는 사례 실행</button>
-            </details>
-            <p class="screen-notes pm-scope">이 시범에서 제품 테스트 미실행</p>
-          </section>
+          <div id="pm-review-host" class="react-slot"></div>
           <p id="screen-notes" class="screen-notes standard-overview"></p>
           <div id="overview-policy-card" class="overview-card standard-overview"></div>
-          <div class="overview-card">
-            <div class="overview-card-heading"><h2>편집 시안</h2><span id="design-preview-status"></span></div>
-            <select id="design-preview-area" aria-label="시안을 볼 영역" hidden></select>
-            <p id="design-preview-description" class="screen-notes"></p>
-            <div id="design-preview-actions" class="policy-actions" hidden>
-              <button type="button" id="view-design" class="secondary">시안 미리보기</button>
-              <button type="button" id="close-design" class="secondary" hidden>시안 닫기</button>
-              <button type="button" id="edit-design-preview" class="tool">원본 비교 및 적용</button>
-            </div>
-          </div>
-          <div class="overview-card">
-            <div class="overview-card-heading"><h2>실행 프로토타입</h2><span id="overview-prototype-status"></span></div>
-            <p id="overview-prototype-summary" class="screen-notes"></p>
-            <button type="button" id="open-prototype" class="secondary" hidden>실행 프로토타입 보기</button>
-          </div>
+          <div id="design-preview-host" class="overview-card"></div>
+          <div id="prototype-overview-host" class="overview-card"></div>
           <div class="overview-card">
             <div class="overview-card-heading"><h2>제품 테스트</h2></div>
             <span class="react-slot" id="product-test-overview-slot"></span>
@@ -239,50 +185,7 @@
         </div>
       </section>
       <section id="panel-prototype" class="panel" hidden>
-        <div class="panel-scroll">
-          <section id="workflow-prototype-panel" class="workflow-prototype-panel" aria-labelledby="workflow-prototype-name" hidden>
-            <h2 id="workflow-prototype-name"></h2>
-            <p class="screen-notes">합성 동작</p>
-            <p id="workflow-prototype-summary" class="screen-notes" role="status"></p>
-            <div class="workflow-actions">
-              <button type="button" id="run-workflow-prototype" class="primary">프로토타입 실행</button>
-              <a id="workflow-prototype-chat">제작 대화 열기</a>
-            </div>
-          </section>
-          <p id="prototype-empty" class="screen-notes">이 화면에 등록된 실행 시나리오가 없습니다.</p>
-          <section id="review-prototype" class="section" hidden>
-            <div class="overview-card-heading"><h2 id="review-prototype-label"></h2><span id="review-prototype-status"></span></div>
-            <p id="review-prototype-detail" class="screen-notes"></p>
-            <p class="screen-notes">개발자가 등록한 로컬 프로토타입이 새 탭에서 실행됩니다.</p>
-            <div class="policy-actions">
-              <button type="button" id="open-review-prototype" class="secondary">새 탭에서 프로토타입 열기</button>
-            </div>
-          </section>
-          <div id="prototype-options" class="prototype-options" hidden>
-            <p class="screen-notes">합성 동작</p>
-            <label for="scenario" id="scenario-label">확인할 시나리오</label>
-            <select id="scenario"></select>
-            <p id="scenario-name" class="scenario-name" hidden></p>
-            <p id="prototype-policy-name" class="screen-notes"></p>
-            <p id="prototype-running" class="screen-notes" role="status" hidden>캔버스에서 프로토타입을 실행 중입니다.</p>
-            <div class="policy-actions">
-              <button type="button" id="run-example" class="primary" disabled>프로토타입 실행</button>
-              <button type="button" id="close-example" class="secondary" hidden>실행 닫기</button>
-              <button type="button" id="show-prototype-policy" class="secondary">이 시나리오의 정책 보기</button>
-            </div>
-          </div>
-          <section id="approved-prototype" class="section" hidden>
-            <h2>프로토타입 응답 확인</h2>
-            <p id="approved-prototype-status" class="screen-notes"></p>
-            <button type="button" id="review" class="secondary">응답 확인 시작</button>
-          </section>
-          <section id="handoff-review" class="section" hidden>
-            <h2>전달용 프로토타입 수동 확인</h2>
-            <p class="screen-notes">현재 승인 정책의 프로토타입을 확인하고 관찰을 기록합니다.</p>
-            <p id="handoff-review-record" class="screen-notes" hidden></p>
-            <button type="button" id="handoff-review-open" class="secondary">수동 확인 열기</button>
-          </section>
-        </div>
+        <div class="panel-scroll" id="prototype-panel-host"></div>
       </section>
       <section id="panel-policy" class="panel" hidden>
         <div class="panel-scroll policy-scroll">
@@ -297,9 +200,7 @@
             <p id="policy-request-text"></p>
           </section>
           <p id="no-linked-policy" class="screen-notes" hidden>이 화면에 연결된 정책이 없습니다.</p>
-          <div id="policy-prototype" class="section" hidden>
-            <button type="button" id="policy-open-prototype" class="secondary">실행 프로토타입 보기</button>
-          </div>
+          <div id="policy-prototype-host" class="react-slot"></div>
           <div id="linked-policies" class="linked-policies" aria-label="연결된 정책" hidden></div>
           <section class="policy-card" id="policy-read" aria-labelledby="policy-doc-title" hidden>
             <p class="policy-card-status" id="policy-doc-status"></p>

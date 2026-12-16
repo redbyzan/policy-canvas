@@ -215,20 +215,20 @@ export function createWorkflow({ composerCommands, conversationsCommands, policy
     });
   }
 
+  // Returns the typed view model for the prototype panel, or undefined without a receipt.
   function renderWorkflowPrototypePanel(entry) {
     const receipt = entry?.prototypeReceipt;
-    ui['workflow-prototype-panel'].hidden = !receipt;
-    if (!receipt) return false;
-    ui['workflow-prototype-name'].textContent = receipt.title;
+    if (!receipt) return;
     const report = workflowVerification(entry);
-    const stateLabel = workflowPrototypeStatus(entry);
-    ui['workflow-prototype-summary'].textContent = [stateLabel,
-      entry.prototypeCurrent === false ? '제작 대화에서 새 버전을 만드세요.' : '',
-      report && '실행 ' + report.version.artifact.slice(0, 8) + ' · 정책 ' + report.version.draftDigest.slice(0, 8),
-      report?.at && formatReviewTime(report.at)].filter(Boolean).join(' · ');
-    ui['run-workflow-prototype'].disabled = activity.busy || entry.prototypeCurrent === false;
-    ui['workflow-prototype-chat'].href = workflowConversationLink(entry);
-    return true;
+    return {
+      title: receipt.title,
+      summary: [workflowPrototypeStatus(entry),
+        entry.prototypeCurrent === false ? '제작 대화에서 새 버전을 만드세요.' : '',
+        report && '실행 ' + report.version.artifact.slice(0, 8) + ' · 정책 ' + report.version.draftDigest.slice(0, 8),
+        report?.at && formatReviewTime(report.at)].filter(Boolean).join(' · '),
+      disabled: activity.busy || entry.prototypeCurrent === false,
+      chatHref: workflowConversationLink(entry),
+    };
   }
 
   const workflowCases = verificationCases;
@@ -547,10 +547,6 @@ export function createWorkflow({ composerCommands, conversationsCommands, policy
       renderWorkflowMachine();
     });
 
-    ui['run-workflow-prototype'].addEventListener('click', () => {
-      const entry = workflowForScreen(navigationState.selected);
-      if (entry) openWorkflowPrototype(entry);
-    });
 
     ui['close-workflow-dialog'].addEventListener('click', () => ui['workflow-prototype-dialog'].close());
 
@@ -618,6 +614,10 @@ export function createWorkflow({ composerCommands, conversationsCommands, policy
   return {
     conversationWorkflow,
     mount,
+    openSelectedPrototype() {
+      const entry = workflowForScreen(navigationState.selected);
+      if (entry) openWorkflowPrototype(entry);
+    },
     renderConversationWorkflow,
     usesStoryDiscussion,
     submitStory(entry) { prepareWorkflow(entry, 'draft-story'); },

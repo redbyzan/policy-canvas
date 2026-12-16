@@ -341,12 +341,12 @@ export function createDelivery({ policyCommands, reviewCommands, shellCommands, 
     return typeof frame === 'string' && /^\/[^/\\]/.test(frame) && !/\s/.test(frame) ? frame : '';
   }
 
-  function openHandoffReview() {
+  function openHandoffReview(trigger) {
     const frameId = navigationState.selected;
     const record = work(frameId);
     const digest = record.draft?.digest;
     if (activity.busy || !digest || !policyCommands.approved(frameId) || reviewDialog.open) return;
-    const session = handoffReviewSession = { frameId, digest, sending: false, observed: '', trigger: ui['handoff-review-open'] };
+    const session = handoffReviewSession = { frameId, digest, sending: false, observed: '', trigger };
     reviewCommands.setInlinePolicy('handoff-review-gherkin', record.draft.source);
     reviewView.set({ source: '', observed: '', ready: false, sending: false, status: '검수할 화면을 준비하고 있습니다.', error: false });
     reviewDialog.showModal();
@@ -390,7 +390,6 @@ export function createDelivery({ policyCommands, reviewCommands, shellCommands, 
   function mount() {
     ui['send-development-request'].addEventListener('click', event => openDevelopmentRequest(policyTarget(), event.currentTarget));
     ui['ai-send-development-request'].addEventListener('click', event => openDevelopmentRequest(dialogueTarget(), event.currentTarget));
-    ui['handoff-review-open'].addEventListener('click', openHandoffReview);
 
     developmentDialog.addEventListener('cancel', event => { if (developmentRequestSession?.sending) event.preventDefault(); });
     handoffDialog.addEventListener('cancel', event => { if (handoffSession?.sending) event.preventDefault(); });
@@ -416,7 +415,7 @@ export function createDelivery({ policyCommands, reviewCommands, shellCommands, 
       handoffReviewSession = undefined;
       reviewCommands.setInlinePolicy('handoff-review-gherkin');
       reviewView.set({ source: '', observed: '', ready: false, sending: false, status: '', error: false });
-      (trigger?.isConnected ? trigger : ui['handoff-review-open']).focus({ preventScroll: true });
+      (trigger?.isConnected ? trigger : ui['tab-prototype']).focus({ preventScroll: true });
     });
     approvalDialog.addEventListener('close', () => {
       if (approvalDialog.open) return;
@@ -426,5 +425,5 @@ export function createDelivery({ policyCommands, reviewCommands, shellCommands, 
     });
   }
 
-  return { developmentStatuses, mount, openDevelopmentApproval, openDevelopmentInbox, openDevelopmentRequest };
+  return { developmentStatuses, mount, openDevelopmentApproval, openDevelopmentInbox, openDevelopmentRequest, openHandoffReview };
 }

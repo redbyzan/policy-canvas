@@ -121,10 +121,6 @@ export function createStartup({
       workspaceState.pmReview = snapshot.pmReview;
       if (workspaceState.pmReview) {
         reviewCommands.setInlinePolicy('pm-source', workspaceState.pmReview.source);
-        ui['pm-policy-version'].textContent = workspaceState.pmReview.policyRevision.slice(0, 8);
-        ui['pm-spacing-label'].textContent = workspaceState.pmReview.comparison ? workspaceState.frameEditor.spacing[workspaceState.frameEditor.baseline] + 'px → ' +
-          workspaceState.frameEditor.spacing[workspaceState.pmReview.comparison] + 'px' : '';
-        ui['pm-compare-title'].parentElement.hidden = !workspaceState.pmReview.comparison;
       }
       if (snapshot.projects?.length) {
         const select = ui['project-select'];
