@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
+import { ChangeScope, type ChangeScopeData, type PolicyHref } from '../screen-creation/change-scope.tsx';
 import { createStore } from '../view-store.ts';
 
 type Completion = { commit: string; files: readonly string[] };
@@ -13,7 +14,8 @@ type Row = {
   change?: {
     description: string;
     instruction?: string;
-    renderScope: (element: HTMLElement) => void;
+    scope: ChangeScopeData;
+    policyHref: PolicyHref;
     send?: { label: string; run: () => Promise<string> };
     copy?: (trigger: HTMLButtonElement) => Promise<void>;
   };
@@ -73,15 +75,12 @@ export function mountDevelopmentOutboxView(dialog: HTMLDialogElement, onBatch: (
   }
 
   function ChangePanel({ change, completion }: { change: NonNullable<Row['change']>; completion?: Completion }) {
-    const scope = useRef<HTMLDivElement>(null);
     const summary = useRef<HTMLElement>(null);
     const [copyText, setCopyText] = useState('개발 승인 요청 문구 복사');
-    const { renderScope } = change;
-    useLayoutEffect(() => { if (scope.current) renderScope(scope.current); }, [renderScope]);
     return <details className="screen-change-outbox">
       <summary ref={summary}>개발 작업 범위 보기</summary>
       <p className="screen-notes">{change.description}</p>
-      <div ref={scope} />
+      <div><ChangeScope change={change.scope} policyHref={change.policyHref} /></div>
       {change.instruction && <><h3>작업지시</h3><p className="screen-notes outbox-instruction">{change.instruction}</p></>}
       {change.send && <SendButton key={change.send.label} action={change.send}
         onSent={() => { if (dialog.open) summary.current?.focus(); }} />}

@@ -1,8 +1,9 @@
+import { useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { createStore } from '../view-store.ts';
 import { EvidenceView, TextView, type ProductTestsViewState } from './view.tsx';
-import type { ProductTestReport } from './summary.ts';
+import { noProductTest, type ProductTestReport } from './summary.ts';
 
 export { productTestSummary, noProductTest, productTestLabels } from './summary.ts';
 
@@ -37,4 +38,20 @@ export function mountProductTests({ status, runStatus, evidence, formatTime, onR
       (match ?? fallback).focus();
     },
   };
+}
+
+export function mountProductTestOverview(slot: HTMLElement, onOpen: () => void) {
+  const store = createStore({ status: noProductTest, available: false });
+
+  function Overview() {
+    const { status, available } = useSyncExternalStore(store.subscribe, store.get);
+    return <>
+      <p id="overview-product-tests" className="screen-notes" role="status">{status}</p>
+      <button type="button" id="open-product-tests" className="secondary" aria-haspopup="dialog"
+        hidden={!available} onClick={onOpen}>제품 테스트 보기</button>
+    </>;
+  }
+
+  flushSync(() => createRoot(slot).render(<Overview />));
+  return store.set;
 }

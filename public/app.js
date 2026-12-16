@@ -1,4 +1,5 @@
-import { boardTransport } from './canvas-context.js';
+import { mountWorkspaceSummary } from './canvas-react/canvas.js';
+import { boardAction, boardTransport, ui } from './canvas-context.js';
 import { createStartup } from './canvas-startup.js';
 import { createNavigation } from './canvas-navigation.js';
 import { createConversations } from './canvas-conversation-flow.js';
@@ -130,6 +131,12 @@ Object.assign(previewCommands, createPreview({
   shellCommands,
   workflowCommands,
 }));
+const summary = mountWorkspaceSummary({
+  notes: ui['screen-notes'], policy: ui['overview-policy-card'], details: ui['screen-details'],
+}, {
+  openPolicy: () => policyCommands.openPolicyAction(),
+  showScreen: id => boardAction('workspace:show-screen', { id }),
+});
 Object.assign(shellCommands, createShell({
   composerCommands,
   conversationsCommands,
@@ -138,6 +145,7 @@ Object.assign(shellCommands, createShell({
   policyCommands,
   previewCommands,
   reviewCommands,
+  summary,
   testsCommands,
   workflowCommands,
 }));

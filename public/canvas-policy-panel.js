@@ -318,7 +318,6 @@ export function createPolicy({
   }
 
   function mount() {
-    ui['open-policy'].addEventListener('click', openPolicyAction);
 
     ui['edit-policy-draft'].addEventListener('click', openEditor);
 

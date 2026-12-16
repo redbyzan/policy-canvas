@@ -11,7 +11,7 @@ export { mountConversationViews } from './conversations/index.tsx';
 export { mountConversationComposer } from './conversations/composer.tsx';
 export { mountAttachmentViews } from './attachments/index.tsx';
 export { mountConversationModelPicker } from './conversations/model-picker.tsx';
-export { mountProductTests, noProductTest, productTestLabels, productTestSummary } from './product-tests/index.tsx';
+export { mountProductTestOverview, mountProductTests, noProductTest, productTestLabels, productTestSummary } from './product-tests/index.tsx';
 export { mountDevelopmentInboxView } from './development/inbox.tsx';
 export { mountDevelopmentOutboxView } from './development/outbox.tsx';
 export { mountDevelopmentRequestView } from './development/request.tsx';
@@ -19,3 +19,5 @@ export { mountGitHubHandoffView, mountHandoffReviewView } from './development/ha
 export { mountDevelopmentApprovalView } from './development/approval.tsx';
 export { renderPolicyDocument, renderPolicyStory } from './policy-review/render.tsx';
 export { isWorkbenchApproved, mountBatchWorkView, workbenchPolicyStatus } from './workbench/view.tsx';
+export { mountWorkspaceSummary } from './workspace/index.ts';
+export { mountScreenRegistration, renderChangeScope as renderReactChangeScope } from './screen-creation/index.ts';

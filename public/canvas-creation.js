@@ -1,4 +1,4 @@
-import { mountPolicyFields } from './canvas-react/canvas.js';
+import { mountPolicyFields, mountScreenRegistration, renderReactChangeScope } from './canvas-react/canvas.js';
 import {
   board,
   boardAction,
@@ -22,7 +22,6 @@ export function createCreation({
 }) {
   let screenRegistrationId;
   let policyRegistrationId;
-  const creationSections = ui['screen-creation-sections'];
   const screenCreationDialog = ui['new-canvas-screen-dialog'];
   const policyCreationDialog = ui['new-canvas-policy-dialog'];
   const unlinkedPoliciesDialog = ui['unlinked-policies-dialog'];
@@ -54,45 +53,21 @@ export function createCreation({
     ui['open-unlinked-policies'].hidden = !unlinkedCount;
     ui['open-unlinked-policies'].disabled = activity.busy;
     ui['open-unlinked-policies'].textContent = '연결 대기 정책 ' + unlinkedCount;
-    ui['create-screen-with-ai'].hidden = !workspaceState.screenAuthoring || !navigationState.frames.has(navigationState.selected);
-    ui['create-screen-with-ai'].disabled = !conversationState.ready || activity.busy;
+    registrationView.set({
+      aiAvailable: Boolean(workspaceState.screenAuthoring && navigationState.frames.has(navigationState.selected)),
+      aiDisabled: !conversationState.ready || activity.busy,
+    });
   }
 
-  function updateCreationSections() {
-    const sections = Array.from(creationSections.children);
-    sections.forEach((section, index) => {
-      section.querySelector('legend').textContent = '섹션 ' + (index + 1);
-      section.querySelector('.remove-screen-creation-section').hidden = sections.length === 1;
-    });
-    ui['add-screen-creation-section'].disabled = sections.length >= 6;
-  }
-
-  function addCreationSection(focus = false) {
-    if (creationSections.children.length >= 6) return;
-    const section = ui['screen-creation-section-template'].content.firstElementChild.cloneNode(true);
-    section.querySelector('.remove-screen-creation-section').addEventListener('click', () => {
-      const next = section.nextElementSibling ?? section.previousElementSibling;
-      section.remove();
-      updateCreationSections();
-      next?.querySelector('input').focus();
-    });
-    creationSections.append(section);
-    updateCreationSections();
-    if (focus) section.querySelector('input').focus();
-  }
+  let registrationView;
 
   function openScreenCreation(policyId = '') {
-    ui['create-canvas-screen'].hidden = !workspaceState.screenAuthoring;
-    ui['screen-creation-unavailable'].hidden = Boolean(workspaceState.screenAuthoring);
-    ui['screen-creation-design'].textContent = workspaceState.projectDesign ? workspaceState.projectDesign.label + ' 디자인 시스템을 적용합니다.' : '';
-    ui['create-canvas-screen'].reset();
-    const policies = unlinkedPolicyOptions();
-    ui['screen-creation-policy-label'].hidden = !policies.length;
-    ui['screen-creation-policy'].replaceChildren(new Option('연결하지 않음', ''), ...policies);
-    ui['screen-creation-policy'].value = policyId;
-    creationSections.replaceChildren();
-    addCreationSection();
-    ui['screen-creation-error'].hidden = true;
+    registrationView.reset({
+      enabled: Boolean(workspaceState.screenAuthoring),
+      design: workspaceState.projectDesign ? workspaceState.projectDesign.label + ' 디자인 시스템을 적용합니다.' : '',
+      policies: Object.values(workspaceState.state.unlinkedPolicyDrafts ?? {}),
+      selectedPolicy: policyId,
+    });
     screenRegistrationId = 'manual-' + crypto.randomUUID().replaceAll('-', '');
     screenCreationDialog.showModal();
   }
@@ -112,10 +87,6 @@ export function createCreation({
         close.disabled = false;
       }
     });
-  }
-
-  function withScreenCreationFeedback(action) {
-    withCreationFeedback(action, ui['screen-creation-error'], ui['save-new-canvas-screen'], ui['close-new-canvas-screen']);
   }
 
   function openRegisteredScreen(id, digest) {
@@ -150,73 +121,8 @@ export function createCreation({
     draftAction.disabled = activity.busy;
   }
 
-  function renderChangeScope(container, change) {
-    const summary = document.createElement('p');
-    summary.className = 'screen-change-summary';
-    const conflicts = change.findings.filter(item => item.kind === 'conflict').length;
-    const count = change.findings.length - conflicts;
-    summary.textContent = '정책 ' + change.inspected + '개 검사' + (change.findings.length
-      ? ' · 충돌 후보 ' + conflicts + '개 · 영향 확인 ' + count + '개'
-      : ' · 일치하는 충돌 후보 없음');
-
-    const heading = document.createElement('h3');
-    heading.textContent = '개발 작업 범위';
-    const tasks = document.createElement('ul');
-    tasks.className = 'screen-change-tasks';
-    for (const text of change.scope) {
-      const task = document.createElement('li');
-      task.textContent = text;
-      tasks.append(task);
-    }
-    container.replaceChildren(summary, heading, tasks);
-    if (change.references?.length) {
-      const files = document.createElement('details');
-      const label = document.createElement('summary');
-      label.textContent = '화면 등록 근거 파일 ' + change.references.length + '개';
-      const list = document.createElement('ul');
-      list.className = 'screen-change-tasks';
-      for (const { path } of change.references) {
-        const file = document.createElement('li');
-        file.textContent = path;
-        list.append(file);
-      }
-      files.append(label, list);
-      container.append(files);
-    }
-    if (!change.findings.length) return;
-    const findings = document.createElement('ul');
-    findings.className = 'screen-change-findings';
-    findings.setAttribute('aria-label', '범위에 포함된 기존 정책');
-    for (const finding of change.findings) {
-      const item = document.createElement('li');
-      const title = document.createElement('strong');
-      title.textContent = finding.title;
-      const status = document.createElement('span');
-      status.className = 'screen-change-kind';
-      status.dataset.kind = finding.kind;
-      status.textContent = finding.kind === 'conflict' ? '충돌 후보' : '영향 확인';
-      const description = document.createElement('p');
-      description.className = 'screen-notes';
-      description.textContent = [finding.state, finding.scenario, finding.reason].filter(Boolean).join(' · ');
-      item.append(status, title, description);
-      if (finding.sourcePath) {
-        const source = document.createElement('p');
-        source.className = 'screen-notes';
-        source.textContent = '정책 원문 · ' + finding.sourcePath;
-        item.append(source);
-      }
-      if (finding.screenId && navigationState.frames.has(finding.screenId)) {
-        const link = document.createElement('a');
-        link.href = projectUrl('/?' + new URLSearchParams({ screen: finding.screenId, panel: 'policy' }));
-        link.target = '_blank';
-        link.rel = 'noopener';
-        link.textContent = '정책 화면 열기';
-        item.append(link);
-      }
-      findings.append(item);
-    }
-    container.append(findings);
-  }
+  const policyHref = id => navigationState.frames.has(id)
+    ? projectUrl('/?' + new URLSearchParams({ screen: id, panel: 'policy' })) : undefined;
 
   function renderScreenChangeReview({ title, change, policyOptions }, keepInstruction = false) {
     const select = ui['screen-change-policy'];
@@ -245,12 +151,13 @@ export function createCreation({
     confirm.classList.toggle('screen-delete-button', change.action === 'delete');
     confirm.classList.toggle('primary', change.action !== 'delete' && !elementEdit);
     confirm.classList.toggle('secondary', change.action === 'delete' || elementEdit);
-    renderChangeScope(ui['screen-change-scope'], change);
+    renderReactChangeScope(ui['screen-change-scope'], change, policyHref);
   }
 
   function reviewCanvasChange(path, payload, afterSave, sourceError, prepare) {
     return shellCommands.perform('정책과의 충돌을 확인하고 있습니다.', async () => {
-      if (sourceError) sourceError.hidden = true;
+      if (typeof sourceError === 'function') sourceError('');
+      else if (sourceError) sourceError.hidden = true;
       try {
         await prepare?.();
         const revision = workspaceState.state.revision;
@@ -266,8 +173,11 @@ export function createCreation({
       } catch (error) {
         if (!sourceError) throw error;
         notice('');
-        sourceError.textContent = error.message;
-        sourceError.hidden = false;
+        if (typeof sourceError === 'function') sourceError(error.message);
+        else {
+          sourceError.textContent = error.message;
+          sourceError.hidden = false;
+        }
       }
     }).then(updateScreenChangePolicy);
   }
@@ -395,14 +305,48 @@ export function createCreation({
     });
   }
 
+  function saveScreenRegistration({ title, summary, sections, policyDraftId }) {
+    if (activity.busy) return;
+    const input = { title: singleLine(title), summary: singleLine(summary),
+      sections: sections.map(section => ({ title: singleLine(section.title), content: singleLine(section.content) })) };
+    void reviewCanvasChange('/api/create-screen', { screenId: screenRegistrationId, input, policyDraftId }, ({ receipt, policyDigest }) => {
+      screenCreationDialog.close();
+      openRegisteredScreen(receipt.id, policyDigest);
+    }, error => registrationView.set({ error }));
+  }
+
+  function createScreenWithAi() {
+    const frameId = navigationState.selected;
+    if (!frameId || activity.busy || !conversationState.ready || !workspaceState.screenAuthoring) return;
+    registrationView.set({ busy: true, error: '' });
+    void shellCommands.perform('', async () => {
+      try {
+        const result = await request('/api/conversations', { frameId });
+        workspaceState.state = result.state;
+        screenCreationDialog.close();
+        if (conversationsCommands.activateConversation(result.conversationId, true)) {
+          ui.message.value = '프로젝트 디자인 시스템으로 새 화면을 만들어 주세요. ';
+          ui.message.dispatchEvent(new Event('input', { bubbles: true }));
+          ui.message.focus();
+        }
+      } catch (error) {
+        registrationView.set({ error: error.message });
+      } finally {
+        registrationView.set({ busy: false });
+      }
+    });
+  }
+
   function mount() {
     mountPolicyFields({ container: ui['unlinked-policy-fields'] });
 
-    ui['add-screen-creation-section'].addEventListener('click', () => addCreationSection(true));
+    registrationView = mountScreenRegistration(screenCreationDialog, {
+      close: () => { if (!activity.busy) screenCreationDialog.close(); },
+      createWithAi: createScreenWithAi,
+      save: saveScreenRegistration,
+    }, projectUrl('/settings'));
 
     ui['new-canvas-screen'].addEventListener('click', () => openScreenCreation());
-
-    ui['close-new-canvas-screen'].addEventListener('click', () => { if (!activity.busy) screenCreationDialog.close(); });
 
     screenCreationDialog.addEventListener('cancel', event => { if (activity.busy) event.preventDefault(); });
 
@@ -484,36 +428,6 @@ export function createCreation({
     ui['close-deleted-screens'].addEventListener('click', () => { if (!activity.busy) deletedScreensDialog.close(); });
 
     deletedScreensDialog.addEventListener('cancel', event => { if (activity.busy) event.preventDefault(); });
-
-    ui['create-canvas-screen'].addEventListener('submit', event => {
-      event.preventDefault();
-      const fields = event.currentTarget.elements;
-      const input = { title: singleLine(fields.namedItem('title').value), summary: singleLine(fields.namedItem('summary').value),
-        sections: Array.from(creationSections.children, section => ({
-          title: singleLine(section.querySelector('[name="section-title"]').value),
-          content: singleLine(section.querySelector('[name="section-content"]').value),
-        })) };
-      const policyDraftId = ui['screen-creation-policy'].value || undefined;
-      void reviewCanvasChange('/api/create-screen', { screenId: screenRegistrationId, input, policyDraftId }, ({ receipt, policyDigest }) => {
-        screenCreationDialog.close();
-        openRegisteredScreen(receipt.id, policyDigest);
-      }, ui['screen-creation-error']);
-    });
-
-    ui['create-screen-with-ai'].addEventListener('click', () => {
-      const frameId = navigationState.selected;
-      if (!frameId || !conversationState.ready || !workspaceState.screenAuthoring) return;
-      withScreenCreationFeedback(async () => {
-        const result = await request('/api/conversations', { frameId });
-        workspaceState.state = result.state;
-        screenCreationDialog.close();
-        if (conversationsCommands.activateConversation(result.conversationId, true)) {
-          ui.message.value = '프로젝트 디자인 시스템으로 새 화면을 만들어 주세요. ';
-          ui.message.dispatchEvent(new Event('input', { bubbles: true }));
-          ui.message.focus();
-        }
-      });
-    });
 
     ui['start-project-policy'].addEventListener('click', startProjectPolicy);
 
@@ -600,7 +514,7 @@ export function createCreation({
 
   return {
     mount,
-    renderChangeScope,
+    policyHref,
     renderCreationControls,
     reviewCanvasChange,
     singleLine,

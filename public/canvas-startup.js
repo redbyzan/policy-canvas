@@ -234,8 +234,6 @@ export function createStartup({
 
     ui['frame-list'].href = projectUrl('/screens');
 
-    ui['screen-creation-settings'].href = projectUrl('/settings');
-
     ui['canvas-create-actions'].hidden = conversationLibrary;
 
     document.getElementById('project-tools').href = projectUrl('/tools');

@@ -1,10 +1,11 @@
-import { mountProductTests, productTestLabels, noProductTest, productTestSummary } from './canvas-react/canvas.js';
+import { mountProductTestOverview, mountProductTests, productTestLabels, noProductTest, productTestSummary } from './canvas-react/canvas.js';
 import { formatReviewTime, policyTarget, request, ui, work } from './canvas-context.js';
 import { navigationState, policyState, workspaceState } from './canvas-state.js';
 
 export function createTests({ policyCommands }) {
   const implementationDialog = ui['implementation-dialog'];
   let productOverview;
+  let setOverview;
   let implementationContext;
   let views;
 
@@ -26,13 +27,11 @@ export function createTests({ policyCommands }) {
     productOverview?.controller.abort();
     const controller = new AbortController();
     productOverview = { key, controller };
-    const status = ui['overview-product-tests'];
-    ui['open-product-tests'].hidden = !targets.length;
-    status.textContent = targets.length ? '제품 테스트 상태 확인 중' : noProductTest;
+    setOverview({ available: targets.length > 0, status: targets.length ? '제품 테스트 상태 확인 중' : noProductTest });
     if (!targets.length) return;
     void Promise.all(targets.map(target => request('/api/policy-implementation', target, controller.signal)))
-      .then(reports => { if (!controller.signal.aborted) status.textContent = productTestSummary(reports); })
-      .catch(() => { if (!controller.signal.aborted) status.textContent = '제품 테스트 상태 확인 불가'; });
+      .then(reports => { if (!controller.signal.aborted) setOverview({ status: productTestSummary(reports) }); })
+      .catch(() => { if (!controller.signal.aborted) setOverview({ status: '제품 테스트 상태 확인 불가' }); });
   }
 
   function refreshProductTestOverview() {
@@ -97,7 +96,9 @@ export function createTests({ policyCommands }) {
       formatTime: formatReviewTime,
       onRun: (policyIndex, scenario) => { if (implementationContext) void runProductTest(implementationContext, policyIndex, scenario); },
     });
-    ui['open-product-tests'].addEventListener('click', () => { void openImplementation(productTestTargets(navigationState.selected)); });
+    setOverview = mountProductTestOverview(ui['product-test-overview-slot'], () => {
+      void openImplementation(productTestTargets(navigationState.selected));
+    });
 
     ui['open-linked-implementation'].addEventListener('click', () => {
       const frameId = policyTarget();

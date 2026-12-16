@@ -74,7 +74,7 @@ export function createOutbox({ creationCommands, deliveryCommands }) {
         (!item.current && item.status !== 'stale' ? ' · 이전 버전' : ''),
       change: change && {
         description: screenChangeDescription(change), instruction: change.instruction,
-        renderScope: element => creationCommands.renderChangeScope(element, change),
+        scope: change, policyHref: creationCommands.policyHref,
         send: item.status === 'draft' || item.canNotifyCodex ? {
           label: item.status === 'draft' ? '개발 요청 보내기' : 'Codex 세션에 알리기',
           run: () => send(item, session),

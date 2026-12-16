@@ -212,11 +212,7 @@
             <p class="screen-notes pm-scope">이 시범에서 제품 테스트 미실행</p>
           </section>
           <p id="screen-notes" class="screen-notes standard-overview"></p>
-          <div class="overview-card standard-overview">
-            <div class="overview-card-heading"><h2>정책</h2><span id="overview-policy-status"></span></div>
-            <p id="overview-policy-summary" class="screen-notes"></p>
-            <button type="button" id="open-policy" class="primary">정책 보기</button>
-          </div>
+          <div id="overview-policy-card" class="overview-card standard-overview"></div>
           <div class="overview-card">
             <div class="overview-card-heading"><h2>편집 시안</h2><span id="design-preview-status"></span></div>
             <select id="design-preview-area" aria-label="시안을 볼 영역" hidden></select>
@@ -234,29 +230,9 @@
           </div>
           <div class="overview-card">
             <div class="overview-card-heading"><h2>제품 테스트</h2></div>
-            <p id="overview-product-tests" class="screen-notes" role="status">제품 테스트 미연결</p>
-            <button type="button" id="open-product-tests" class="secondary" aria-haspopup="dialog" hidden>제품 테스트 보기</button>
+            <span class="react-slot" id="product-test-overview-slot"></span>
           </div>
-          <details id="screen-details" class="screen-details">
-            <summary>화면 정보</summary>
-            <dl class="specs">
-              <div><dt>화면 크기</dt><dd id="screen-size">—</dd></div>
-              <div><dt>제품 버전</dt><dd id="screen-version">—</dd></div>
-              <div><dt>디자인 시스템</dt><dd id="screen-design-system">—</dd></div>
-            </dl>
-            <div class="section" id="screen-sources" hidden>
-              <h2>화면 출처</h2>
-              <ul id="screen-source-paths"></ul>
-            </div>
-            <div class="section" id="components" hidden>
-              <h2>디자인 시스템</h2>
-              <dl class="specs" id="spec-components"></dl>
-            </div>
-            <div class="section" id="design-links" hidden>
-              <h2>연결된 디자인 화면</h2>
-              <div class="linked-policies" id="design-link-list"></div>
-            </div>
-          </details>
+          <details id="screen-details" class="screen-details"></details>
         </div>
         <div class="panel-footer screen-management" id="screen-management" hidden>
           <button type="button" class="tool screen-delete-button" id="delete-screen" aria-haspopup="dialog">화면 삭제</button>
@@ -785,39 +761,7 @@
       <p class="screen-notes canvas-create-error deleted-screens-error" id="restore-screen-error" role="alert" hidden></p>
     </div>
   </dialog>
-  <dialog id="new-canvas-screen-dialog" class="canvas-create-dialog" aria-labelledby="new-canvas-screen-title">
-    <header>
-      <h2 id="new-canvas-screen-title">새 화면 등록</h2>
-      <button type="button" class="tool" id="close-new-canvas-screen">닫기</button>
-    </header>
-    <div class="canvas-create-unavailable" id="screen-creation-unavailable" hidden>
-      <p>화면을 만들려면 화면 제작을 지원하는 디자인 시스템을 연결해 주세요.</p>
-      <a id="screen-creation-settings">프로젝트 설정 열기</a>
-    </div>
-    <form id="create-canvas-screen" class="canvas-create-form">
-      <div class="canvas-create-fields">
-        <p class="screen-notes" id="screen-creation-design"></p>
-        <label class="canvas-create-field">화면 이름<input name="title" required maxlength="90" autofocus></label>
-        <label class="canvas-create-field">화면 설명<textarea name="summary" rows="2" required maxlength="220"></textarea></label>
-        <div id="screen-creation-sections" class="screen-creation-sections"></div>
-        <button type="button" id="add-screen-creation-section" class="secondary">섹션 추가</button>
-        <label class="canvas-create-field" id="screen-creation-policy-label" hidden>연결할 정책 (선택)<select id="screen-creation-policy"></select></label>
-        <p id="screen-creation-error" class="screen-notes canvas-create-error" role="alert" hidden></p>
-      </div>
-      <footer class="canvas-create-footer">
-        <button type="button" id="create-screen-with-ai" class="secondary" hidden>AI와 만들기</button>
-        <button type="submit" id="save-new-canvas-screen" class="primary">화면 등록</button>
-      </footer>
-    </form>
-  </dialog>
-  <template id="screen-creation-section-template">
-    <fieldset class="screen-creation-section">
-      <legend></legend>
-      <label class="canvas-create-field">섹션 제목<input name="section-title" required maxlength="90"></label>
-      <label class="canvas-create-field">섹션 내용<textarea name="section-content" rows="2" required maxlength="220"></textarea></label>
-      <button type="button" class="tool remove-screen-creation-section">섹션 삭제</button>
-    </fieldset>
-  </template>
+  <dialog id="new-canvas-screen-dialog" class="canvas-create-dialog" aria-labelledby="new-canvas-screen-title"></dialog>
   <dialog id="new-canvas-policy-dialog" class="canvas-create-dialog" aria-labelledby="new-canvas-policy-title">
     <header>
       <h2 id="new-canvas-policy-title">직접 정책 작성</h2>

@@ -252,6 +252,8 @@
             "test/cucumber/canvas-product.steps.mjs"
           ],
           "inputs": [
+            "apps/web/src/canvas/screen-creation/change-scope.tsx",
+            "apps/web/src/canvas/screen-creation/registration-form.tsx",
             "test/cucumber/canvas-fixture.mjs"
           ],
           "inputGroup": "canvas-browser"
@@ -451,6 +453,8 @@
             "test/cucumber/canvas-ux-p0.steps.mjs"
           ],
           "inputs": [
+            "apps/web/src/canvas/screen-creation/change-scope.tsx",
+            "apps/web/src/canvas/screen-creation/registration-form.tsx",
             "test/cucumber/canvas-fixture.mjs",
             "lib/onboard-board.mjs",
             "public/index.html",
@@ -488,6 +492,8 @@
             "test/cucumber/canvas-ux-p0.steps.mjs"
           ],
           "inputs": [
+            "apps/web/src/canvas/screen-creation/change-scope.tsx",
+            "apps/web/src/canvas/screen-creation/registration-form.tsx",
             "test/cucumber/canvas-fixture.mjs",
             "lib/onboard-board.mjs",
             "public/index.html",
@@ -978,6 +984,8 @@
             "test/cucumber/canvas-ux-p1.steps.mjs"
           ],
           "inputs": [
+            "apps/web/src/canvas/screen-creation/change-scope.tsx",
+            "apps/web/src/canvas/screen-creation/registration-form.tsx",
             "apps/web/src/canvas/development/request.tsx",
             "apps/web/src/canvas/development/handoff.tsx",
             "test/cucumber/canvas-fixture.mjs",
@@ -1220,6 +1228,7 @@
             "test/cucumber/canvas-ux-p2.steps.mjs"
           ],
           "inputs": [
+            "apps/web/src/canvas/workspace/summary.tsx",
             "apps/web/src/canvas/policy-review/render.tsx",
             "apps/web/src/canvas/product-tests/index.tsx",
             "apps/web/src/canvas/product-tests/summary.ts",

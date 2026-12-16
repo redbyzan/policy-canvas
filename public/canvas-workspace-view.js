@@ -18,6 +18,7 @@ export function createShell({
   policyCommands,
   previewCommands,
   reviewCommands,
+  summary,
   testsCommands,
   workflowCommands,
 }) {
@@ -25,26 +26,15 @@ export function createShell({
     const frame = navigationState.frames.get(navigationState.selected);
     if (!frame) return;
     navigationCommands.updatePanelHeading();
-    ui['screen-notes'].textContent = frame.notes;
-    ui['screen-size'].textContent = frame.gap ? '화면 캡처 없음 · ' + frame.gap : frame.width + ' × ' + frame.height;
-    ui['screen-version'].textContent = (frame.commit || workspaceState.project.commit).slice(0, 9);
-    ui['screen-design-system'].textContent = workspaceState.projectDesign ? workspaceState.projectDesign.label + ' · ' + workspaceState.projectDesign.version : '연결된 디자인 시스템 없음';
-    const sources = frame.sources ?? [];
-    ui['screen-sources'].hidden = !sources.length;
-    ui['screen-source-paths'].replaceChildren(...sources.map(source => {
-      const item = document.createElement('li');
-      item.textContent = source.path;
-      return item;
-    }));
-    const designFrames = (frame.designRefs ?? []).map(id => navigationState.frames.get(id)).filter(Boolean);
-    ui['design-links'].hidden = !designFrames.length;
-    ui['design-link-list'].replaceChildren(...designFrames.map(design => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = design.title;
-      button.addEventListener('click', () => boardAction('workspace:show-screen', { id: design.id }));
-      return button;
-    }));
+    summary.setScreen({
+      notes: frame.notes,
+      size: frame.gap ? '화면 캡처 없음 · ' + frame.gap : frame.width + ' × ' + frame.height,
+      version: (frame.commit || workspaceState.project.commit).slice(0, 9),
+      designSystem: workspaceState.projectDesign ? workspaceState.projectDesign.label + ' · ' + workspaceState.projectDesign.version : '연결된 디자인 시스템 없음',
+      sources: (frame.sources ?? []).map(source => source.path),
+      designScreens: (frame.designRefs ?? []).map(id => navigationState.frames.get(id)).filter(Boolean)
+        .map(design => ({ id: design.id, title: design.title })),
+    });
     ui.scenario.replaceChildren(...previewCommands.prototypeScenarios().map(item => new Option(item.title, item.id)));
     previewCommands.renderPm();
     if (conversationActive()) conversationsCommands.renderHistory();
@@ -67,11 +57,13 @@ export function createShell({
     const policyCount = selectedRules.length + Number(Boolean(accepted));
     ui['screen-overview'].hidden = !navigationState.selected;
     navigationCommands.setReviewDisabled(!navigationState.selected);
-    ui['overview-policy-status'].textContent = policyCount ? policyCount + '개 연결' : selectedWork.draft ? '초안' : '미연결';
-    ui['overview-policy-status'].toggleAttribute('data-available', Boolean(policyCount));
-    ui['overview-policy-summary'].textContent = accepted?.title ?? selectedRules[0]?.title ?? selectedWork.draft?.title ??
-      '이 화면에 적용할 정책을 작성하거나 기존 정책을 연결합니다.';
-    ui['open-policy'].textContent = policyCount ? '정책 보기' : selectedWork.draft ? '정책 초안 보기' : '이 화면의 정책 만들기';
+    summary.setPolicy({
+      status: policyCount ? policyCount + '개 연결' : selectedWork.draft ? '초안' : '미연결',
+      available: Boolean(policyCount),
+      summary: accepted?.title ?? selectedRules[0]?.title ?? selectedWork.draft?.title ??
+        '이 화면에 적용할 정책을 작성하거나 기존 정책을 연결합니다.',
+      action: policyCount ? '정책 보기' : selectedWork.draft ? '정책 초안 보기' : '이 화면의 정책 만들기',
+    });
     const html = navigationState.frames.get(navigationState.selected)?.html;
     ui['edit-screen'].hidden = !html && (!workspaceState.frameEditor || navigationState.selected !== workspaceState.frameEditor.frameId);
     const editingSelection = editState.screenEditing?.editor.frameId === navigationState.selected;
@@ -120,7 +112,6 @@ export function createShell({
     ui['policy-records'].hidden = historyLink.hidden && !confirmed && !record.previous;
     ui['send-development-request'].hidden = !frame;
     ui['send-development-request'].disabled = activity.busy;
-    ui['spec-components'].replaceChildren();
     const specifications = new Map((workspaceState.project?.components ?? []).filter(entry => entry.frames.includes(navigationState.selected))
       .map(entry => [entry.title, entry.catalog]));
     if (navigationState.frames.get(navigationState.selected)?.component) specifications.set('제품 컴포넌트', navigationState.frames.get(navigationState.selected).component);
@@ -128,16 +119,7 @@ export function createShell({
       if (![...specifications.values()].includes(draft.manifest.component)) specifications.set('공용 컴포넌트', draft.manifest.component);
       specifications.set('디자인 기준', draft.manifest.token);
     }
-    ui.components.hidden = !specifications.size;
-    for (const [label, value] of specifications) {
-      const row = document.createElement('div');
-      const key = document.createElement('dt');
-      const detail = document.createElement('dd');
-      key.textContent = label;
-      detail.textContent = value;
-      row.append(key, detail);
-      ui['spec-components'].append(row);
-    }
+    summary.setSpecifications([...specifications]);
     boardAction('workspace:state', { tags: Object.fromEntries(Object.entries(workspaceState.state.screens)
       .filter(([, item]) => item.draft || item.links?.length).map(([id, item]) => [id, policyCommands.approved(id) ? '정책 승인' :
         item.active || policyCommands.framePolicies(id).length ? '정책 연결' : '정책 초안'])) });
