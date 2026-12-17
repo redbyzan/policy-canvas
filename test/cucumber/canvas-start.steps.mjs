@@ -207,6 +207,8 @@ Given('저장된 모델이 없는 브라우저에서 새 AI 대화를 열었다'
   await this.page.getByRole('button', { name: 'AI 대화 목록으로 시작' }).click();
   await openConversations(this);
   await this.page.getByRole('button', { name: '새 대화', exact: true }).click();
+  await this.page.waitForURL(url => url.searchParams.has('conversation'));
+  this.conversationId = new URL(this.page.url()).searchParams.get('conversation');
 });
 
 Then('모델을 미선택 상태로 표시하고 모델을 고를 때까지 메시지 전송을 비활성화한다', async function () {
@@ -215,6 +217,10 @@ Then('모델을 미선택 상태로 표시하고 모델을 고를 때까지 메�
   assert.equal(await page.locator('#model').getAttribute('value'), '');
   await page.locator('#message').fill('모델을 골라 보낼 메시지');
   assert.equal(await page.locator('#talk-send').isDisabled(), true);
+  await assert.rejects(api(this.server, '/api/dialogue', {
+    frameId: 'project:policy', conversationId: this.conversationId, intent: 'chat', model: '',
+    dialogueId: '1'.repeat(32), text: '선택하지 않은 모델',
+  }), /Codex 모델을 선택해 주세요/);
   await page.locator('#model').click();
   const option = page.locator('#model-options button').filter({ hasText: /^fixture-model$/ });
   await option.waitFor();
@@ -240,4 +246,7 @@ Then('선택한 모델을 다시 표시하며 그 모델로 메시지를 전송�
   assert.equal(response.request().postDataJSON().model, 'fixture-model');
   await page.locator('#transcript').getByText('정책 조건을 정리했습니다.', { exact: true }).waitFor();
   assert.equal(await page.locator('#talk-propose').isVisible(), false);
+  assert.equal(await page.locator('#author-screen').isVisible(), false);
+  await page.getByRole('button', { name: '정책·화면 제작', exact: true }).click();
+  await page.locator('#workflow-title').getByText('사용자 스토리로 정책 시작', { exact: true }).waitFor();
 });

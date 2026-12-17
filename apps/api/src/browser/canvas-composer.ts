@@ -461,6 +461,7 @@ export function createComposer({
         modelPicker.set({ effort, label: labelWithEffort(model.label, effort) });
       },
     });
+    ui.model = el('conversation-model-slot').querySelector('button')!;
     ui['model-effort'] = popover.querySelector('select')!;
 
     el('open-draft-conversation').addEventListener('click', () => areaCommands.openScreenEditConversation());

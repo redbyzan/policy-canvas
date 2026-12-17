@@ -179,6 +179,7 @@ export function createBatchWork(composer: Pick<ReturnType<typeof createComposer>
     view.scrollMain(0);
     status(stage === 'policy' ? policyStatus(session) : '');
     render(session);
+    if (stage === 'story' && !view.get().models.length) void refreshModels();
     if (stage === 'policy') void showScenarios(session);
     if (stage === 'request') void run(session, '개발 요청을 불러오는 중입니다.', () => previewRequest(session));
     if (moveFocus) view.focus(stageHeadings[stage]);

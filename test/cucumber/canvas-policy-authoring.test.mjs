@@ -42,7 +42,8 @@ test('시안 확정에서 정책 작성을 시작하고 새로고침 후 답변�
   await page.locator('#frame-empty').waitFor({ state: 'hidden' });
   const board = page.frameLocator('#board-frame');
   const row = board.frameLocator('iframe.inline-frame').locator('#speaker');
-  await row.locator('p').click();
+  // Choose the exact element without depending on the board's initial camera animation.
+  await row.locator('p').evaluate(node => node.click());
   await page.locator('#canvas-message').fill('버튼 이름을 기기 승인으로 바꾸고 클릭하면 입력 시작');
   await selectFixtureModel(page, '#canvas-selection-model');
   await page.locator('#canvas-selection-send').click();

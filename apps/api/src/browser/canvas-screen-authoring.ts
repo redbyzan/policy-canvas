@@ -29,7 +29,7 @@ export function createAuthoring({ conversationsCommands, creationCommands, revie
     const entry = conversationsCommands.currentConversation(frameId);
     const { screenProposal, screenReceipt } = conversationsCommands.chatWork(frameId);
     const canAuthor = Boolean((workspaceState.screenAuthoring || entry?.canvasFileId) && !editState.screenEditing && !policyState.reviewFrame && ((frameId !== undefined && navigationState.frames.has(frameId)) || conversationsCommands.isProjectPolicyConversation(entry)));
-    ui['author-screen']!.hidden = !canAuthor || Boolean(workflowCommands.conversationWorkflow(entry));
+    ui['author-screen']!.hidden = !canAuthor || Boolean(entry?.projectChat || workflowCommands.conversationWorkflow(entry));
     ui['author-screen']!.disabled = activity.busy;
     const staleProposal = screenProposal?.policyDigest && screenProposal.policyDigest !== entry?.workflowPolicy?.digest;
     const showProposal = canAuthor && screenProposal && !staleProposal;
