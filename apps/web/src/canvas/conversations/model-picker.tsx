@@ -13,7 +13,7 @@ export function mountConversationModelPicker(trigger: HTMLElement, popover: HTML
 
   function Trigger() {
     const { label, model } = useSyncExternalStore(store.subscribe, store.get);
-    return <button type="button" id="model" value={model} aria-label={model || label !== '모델 확인 중' ? '모델 선택 · ' + label : '모델 선택'}
+    return <button type="button" id="model" value={model} aria-label={label === '모델 선택' || label === '모델 확인 중' ? '모델 선택' : '모델 선택 · ' + label}
       aria-haspopup="dialog" popoverTarget="model-picker"><span id="model-label">{label}</span></button>;
   }
 

@@ -2,7 +2,7 @@ import { mountWorkflowDialog, mountWorkflowHistory, mountWorkflowMachine, mountW
 import { renderPolicyStory } from './policy-document.js';
 import { prototypeObservationStatus, workflowPrototypeStatus, workflowVerification } from './canvas-conversations.js';
 import { conversationActive, formatReviewTime, notice, projectUrl, request, ui, work } from './canvas-context.js';
-import { activity, editState, navigationState, policyState, workspaceState } from './canvas-state.js';
+import { activity, conversationState, editState, navigationState, policyState, workspaceState } from './canvas-state.js';
 import { parseStateEvent, verificationCases, workflowStates } from './workflow-machine.mjs';
 
 import type { MessagePayloadOnWire, WorkflowFrameMessage, WorkflowVerifyCommand } from '../../../../packages/contracts/dist/frame-messages.mjs';
@@ -37,7 +37,6 @@ type WorkflowOptions = {
 
 const el = (id: string) => ui[id]!;
 const message = () => ui.message as HTMLTextAreaElement;
-const model = () => ui.model as HTMLSelectElement;
 
 export function createWorkflow({ composerCommands, conversationsCommands, policyCommands, reviewCommands, shellCommands }: WorkflowOptions) {
   const workflowPanels = new Map<string, boolean>();
@@ -51,7 +50,8 @@ export function createWorkflow({ composerCommands, conversationsCommands, policy
   let prototypeDialog: PrototypeSession | undefined;
 
   function conversationWorkflow(entry?: WorkflowEntry): entry is WorkflowEntry {
-    return Boolean(entry && (conversationsCommands.isProjectPolicyConversation(entry) || entry.workflowPolicy || workflowPanels.has(entry.id)));
+    return Boolean(entry && ((conversationsCommands.isProjectPolicyConversation(entry) && !entry.projectChat) ||
+      entry.proposedStory || entry.workflowPolicy || workflowPanels.has(entry.id)));
   }
 
   function workflowConversationLink(entry: WorkflowEntry) {
@@ -84,8 +84,8 @@ export function createWorkflow({ composerCommands, conversationsCommands, policy
   }
 
   function usesStoryDiscussion(entry?: WorkflowEntry) {
-    return conversationsCommands.isProjectPolicyConversation(entry) && !entry?.canvasFileId &&
-      !entry?.workflowPolicy && !entry?.screenReceipt;
+    return conversationWorkflow(entry) && conversationsCommands.isProjectPolicyConversation(entry) &&
+      !entry.canvasFileId && !entry.workflowPolicy && !entry.screenReceipt;
   }
 
   function renderConversationWorkflow(entry: WorkflowEntry | undefined, allowed: boolean) {
@@ -154,7 +154,7 @@ export function createWorkflow({ composerCommands, conversationsCommands, policy
     policyEditor.setOpen(editing);
     policyEditor.setBusy(activity.busy);
     el('workflow-preview-early').hidden = !screenId || !policy || policyApproved || Boolean(prototypeProposal);
-    el('workflow-preview-early').disabled = activity.busy || !model().value;
+    el('workflow-preview-early').disabled = activity.busy || !conversationState.selectedModel;
     const screenLink = el('workflow-screen-link') as HTMLAnchorElement;
     screenLink.hidden = !screenId;
     if (screenId) screenLink.href = projectUrl('/?' + new URLSearchParams({ screen: screenId }));
@@ -184,7 +184,7 @@ export function createWorkflow({ composerCommands, conversationsCommands, policy
     button.dataset.action = action;
     button.textContent = label;
     button.hidden = editing || (action === 'draft-story' && composing);
-    button.disabled = activity.busy || (['draft-story', 'draft-policy', 'prepare-screen', 'prepare-prototype'].includes(action) && !model().value) ||
+    button.disabled = activity.busy || (['draft-story', 'draft-policy', 'prepare-screen', 'prepare-prototype'].includes(action) && !conversationState.selectedModel) ||
       (action === 'prepare-screen' && !canPrepareScreen) ||
       ((action === 'draft-story' || action === 'draft-policy') && !file && !composing && !entry.history.some(item => item.role === 'user'));
     el('workflow-guidance').textContent = guidance;
@@ -207,6 +207,8 @@ export function createWorkflow({ composerCommands, conversationsCommands, policy
   }
 
   function prepareWorkflow(entry: WorkflowEntry, action: PrepareAction) {
+    const model = conversationState.selectedModel;
+    if (!model) return;
     const text = message().value.trim();
     const noticeText: Record<PrepareAction, string> = {
       'draft-story': '캔버스 AI가 사용자 스토리를 정리하고 있습니다.',
@@ -215,7 +217,7 @@ export function createWorkflow({ composerCommands, conversationsCommands, policy
       'prepare-prototype': '동작을 확인할 프로토타입을 만들고 있습니다.',
     };
     void shellCommands.perform(noticeText[action], async () => {
-      await changeWorkflow(entry, action, { model: model().value, effort: (ui['model-effort'] as HTMLSelectElement).value || undefined, text,
+      await changeWorkflow(entry, action, { model, effort: (ui['model-effort'] as HTMLSelectElement).value || undefined, text,
         ...(action === 'draft-policy' && entry.proposedStory && { storyDigest: entry.proposedStory.digest }) });
       if (text && conversationsCommands.currentConversation()?.id === entry.id && message().value.trim() === text) {
         message().value = '';

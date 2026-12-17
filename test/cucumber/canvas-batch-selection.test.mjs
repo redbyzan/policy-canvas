@@ -24,8 +24,17 @@ test('캔버스에서 묶어 선택한 화면의 정책과 개발 요청을 확�
   page.setDefaultTimeout(7000);
   const errors = [];
   const writes = [];
+  const requestedModels = [];
   page.on('pageerror', error => errors.push(error.message));
-  page.on('request', request => { if (request.method() === 'POST') writes.push(new URL(request.url()).pathname); });
+  page.on('request', request => {
+    if (request.method() !== 'POST') return;
+    const route = new URL(request.url()).pathname;
+    writes.push(route);
+    if (route.endsWith('/api/batch-policy')) {
+      const { action, model } = request.postDataJSON();
+      if (action === 'discuss' || action === 'generate') requestedModels.push(model);
+    }
+  });
   const requests = [
     { id: 'dev-' + '1'.repeat(32), title: '선택된 화면의 개발 요청', screen: { id: 'frame-1', title: '제품 화면 1' },
       status: 'draft', current: true, sentAt: '2026-12-14T08:00:00Z' },
@@ -108,7 +117,16 @@ test('캔버스에서 묶어 선택한 화면의 정책과 개발 요청을 확�
   assert.equal(await batch.getByRole('button', { name: '개발 요청 한 건 보내기', exact: true }).count(), 0);
   await batch.getByRole('button', { name: '공통 정책 작성', exact: true }).click();
   await batch.getByLabel('사용자 스토리와 공통 요구사항').fill('목표를 아직 모름');
-  await batch.getByRole('button', { name: 'AI와 스토리 정리', exact: true }).click();
+  const discuss = batch.getByRole('button', { name: 'AI와 스토리 정리', exact: true });
+  const model = batch.getByLabel('AI 모델', { exact: true });
+  assert.equal(await model.inputValue(), '');
+  assert.equal(await discuss.isDisabled(), true);
+  assert.deepEqual(requestedModels, []);
+  await assert.rejects(api(server, '/api/batch-policy', {
+    frameIds: ['frame-1', 'frame-2'], action: 'discuss', requirement: '목표를 아직 모름', digest: null,
+  }), /AI 모델을 선택해 주세요/);
+  await model.selectOption('fixture-model');
+  await discuss.click();
   await batch.getByText('회의 녹음을 마친 사용자가 마지막에 무엇을 확인해야 하나요?', { exact: true }).waitFor();
   assert.equal((await api(server)).state.batchPolicies, undefined);
   await batch.getByLabel('사용자 스토리와 공통 요구사항').fill('회의를 마친 사용자가 두 화면을 거쳐 재녹음 없이 처리 결과를 확인한다');
@@ -122,8 +140,13 @@ test('캔버스에서 묶어 선택한 화면의 정책과 개발 요청을 확�
   await batch.getByRole('button', { name: '닫기', exact: true }).click();
   await page.locator('#batch-write-policy').click();
   await batch.getByText('회의 녹음을 마친 사용자가 마지막에 무엇을 확인해야 하나요?', { exact: true }).waitFor();
+  assert.equal(await model.inputValue(), 'fixture-model');
+  await assert.rejects(api(server, '/api/batch-policy', {
+    frameIds: ['frame-1', 'frame-2'], action: 'generate', storyDigest: Object.values(discussion)[0].proposal.digest, digest: null,
+  }), /AI 모델을 선택해 주세요/);
   await batch.getByRole('button', { name: '이 스토리로 공통 정책 초안 만들기', exact: true }).click();
   await batch.getByText('공통 정책 초안이 저장됐습니다. 승인 대기 중입니다.').waitFor();
+  assert.deepEqual(requestedModels, Array(3).fill('fixture-model'));
   assert.equal(await stages.getByRole('button', { name: '정책 검토' }).getAttribute('aria-current'), 'step');
   assert.equal(await batch.locator('#batch-work-policy-heading').evaluate(el => el === document.activeElement), true);
   await batch.locator('#batch-work-scenarios').getByRole('heading', { name: '공통으로 회의 상태 확인' }).waitFor();

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { api, fixture, unusedPort, waitForServer } from './canvas-fixture.mjs';
+import { api, fixture, selectFixtureModel, unusedPort, waitForServer } from './canvas-fixture.mjs';
 
 const title = '화자 이름 변경 정책';
 const condition = '수정한 발언부터 같은 화자의 이후 발언에 표시해 주세요.';
@@ -42,8 +42,10 @@ test('시안 확정에서 정책 작성을 시작하고 새로고침 후 답변�
   await page.locator('#frame-empty').waitFor({ state: 'hidden' });
   const board = page.frameLocator('#board-frame');
   const row = board.frameLocator('iframe.inline-frame').locator('#speaker');
-  await row.locator('p').click();
+  // Choose the exact element without depending on the board's initial camera animation.
+  await row.locator('p').evaluate(node => node.click());
   await page.locator('#canvas-message').fill('버튼 이름을 기기 승인으로 바꾸고 클릭하면 입력 시작');
+  await selectFixtureModel(page, '#canvas-selection-model');
   await page.locator('#canvas-selection-send').click();
   await row.getByRole('button', { name: '기기 승인', exact: true }).waitFor();
   await page.locator('#screen-edit-apply').click();
@@ -93,6 +95,7 @@ test('정책 작성 요청에 초안 버튼이 나타나고 작성 준비 신호
   await page.getByRole('button', { name: 'AI와 정책 작성', exact: true }).click();
   const action = page.locator('#talk-propose');
   await action.waitFor();
+  await selectFixtureModel(page);
   await send(page, condition);
   await page.locator('#transcript').getByText('보내주신 조건을 확인했습니다.', { exact: true }).waitFor();
   await action.waitFor();

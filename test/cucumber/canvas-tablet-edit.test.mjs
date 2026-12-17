@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
-import { fixture, unusedPort, waitForServer } from './canvas-fixture.mjs';
+import { fixture, selectFixtureModel, unusedPort, waitForServer } from './canvas-fixture.mjs';
 
 const html = `<!doctype html><html><head><style>
   :root { --space-3: 12px; --space-4: 16px; }
@@ -141,6 +141,7 @@ test('tablet can pan the canvas and use nearby buttons in the larger AI edit pan
   const panel = await inspector.boundingBox();
   const workspace = await page.locator('.workspace').boundingBox();
   assert.ok(panel.height >= workspace.height * .69);
+  await selectFixtureModel(page);
 
   async function send(text, reply) {
     await message.tap();

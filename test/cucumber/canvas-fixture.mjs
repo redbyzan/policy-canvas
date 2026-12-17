@@ -114,7 +114,7 @@ if (process.argv.includes('--version')) {
       }
       return;
     }
-    const results = { 'account/read': { account: { type: 'chatgpt' } }, 'model/list': { data: [{ model: 'fixture-model' }] },
+    const results = { 'account/read': { account: { type: 'chatgpt' } }, 'model/list': { data: [{ model: 'fixture-model', isDefault: true }] },
       'config/read': { config: {} },
       'thread/start': { thread: { id: 'fixture-thread' }, activePermissionProfile: { id: 'policy-canvas' } }, 'mcpServerStatus/list': { data: [] } };
     console.log(JSON.stringify({ id, result: results[method] ?? {} }));
@@ -206,6 +206,8 @@ if (process.argv.includes('--version')) {
               { id: 'status', component: 'Text', text: { '@path': bad ? '/values/5' : '/values/0' } },
               { id: 'note', component: 'Text', text: '<b>그대로 표시</b>' }],
             dataModel: { values: [fromFile ? '접수 37건' : '신청 완료'] } } } } };
+      } else if (prompt.includes('모델을 골라 보낼 메시지')) {
+        fileReply = { reply: '정책 조건을 정리했습니다.', readyToDraft: true, proposal: null };
       } else if (prompt.includes('P0 화면 대상 확인')) {
         fileReply = { reply: '화면의 동작 조건을 정리했습니다.', readyToDraft: true,
           proposal: { title: '화면 대상 확인 정책', scenario: '기록이 비어 있다', given: '대화에 시각 기록이 없다',
@@ -256,6 +258,11 @@ if (process.argv.includes('--version')) {
       await rm(directory, { recursive: true, force: true });
     },
   };
+}
+
+export async function selectFixtureModel(page, trigger = '#model') {
+  await page.locator(trigger).click();
+  await page.locator('#model-options').getByRole('button', { name: 'fixture-model', exact: true }).click();
 }
 
 export async function api(server, route = '/api/workspace', body) {

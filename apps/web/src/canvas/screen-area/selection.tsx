@@ -43,11 +43,12 @@ export function mountAreaSelection(hosts: { composer: HTMLElement; progress: HTM
               if (view.canSend && button) form?.requestSubmit(button);
             }
           }} />
-        <p id="canvas-selection-hint" className="screen-notes" hidden={view.ready}>{view.ready ? '' : 'AI 모델에 연결하면 요청을 보낼 수 있어요.'}</p>
         <div className="canvas-selection-actions">
           <button type="button" className="tool" id="canvas-selection-edit" aria-controls="area-edit-fields"
             hidden={!view.canDirectEdit} disabled={view.locked} onClick={actions.edit}>직접 수정</button>
-          <button type="submit" className="primary" id="canvas-selection-send" disabled={!view.canSend}>
+          <button type="button" className="primary" id="canvas-selection-model" hidden={view.ready} disabled={view.locked}
+            onClick={actions.selectModel}>모델 선택</button>
+          <button type="submit" className="primary" id="canvas-selection-send" hidden={!view.ready} disabled={!view.canSend}>
             {view.canEdit ? '시안 만들기' : '보내기'}
           </button>
         </div>

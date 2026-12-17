@@ -5,7 +5,7 @@ import { After, Given, When, Then, setDefaultTimeout } from '@cucumber/cucumber'
 import { chromium } from 'playwright';
 import { renderBoard } from '../../lib/onboard-board.mjs';
 import { hash } from '../../lib/policy.mjs';
-import { api, approve, fixture, sample, unusedPort, waitForServer } from './canvas-fixture.mjs';
+import { api, approve, fixture, sample, selectFixtureModel, unusedPort, waitForServer } from './canvas-fixture.mjs';
 
 setDefaultTimeout(40_000);
 
@@ -153,6 +153,7 @@ When('이 화면의 정책 만들기에서 AI 작성을 시작한다', async fun
 
 Then('대화와 생성된 초안에 선택한 화면의 이름과 작업 대상을 유지한다', async function () {
   await this.page.locator('#conversation-target').filter({ hasText: /^대화 상세$/ }).waitFor();
+  await selectFixtureModel(this.page);
   await this.page.locator('#message').fill('P0 화면 대상 확인');
   await this.page.locator('#talk-send').click();
   await this.page.locator('#talk-propose').click();

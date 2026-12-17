@@ -52,10 +52,13 @@ export type WorkbenchView = {
   stage: WorkbenchStage; busy: boolean; requirement: string; policy?: WorkbenchPolicy | null; stale: boolean;
   discussion?: WorkbenchDiscussion | null; preview?: Pick<WorkbenchPreview, 'brief'>; receiptHref?: string;
   titles: Record<string, string>; status: string; statusError: boolean; guidance: string;
+  models: readonly { id: string; label: string }[];
+  model: string; modelStatus: string; modelsRefreshing: boolean;
   scenarios?: WorkbenchScenarios;
 };
 export type WorkbenchActions = {
   close(): void; stage(stage: WorkbenchStage): void; submit(): void; refine(): void; draft(): void;
+  chooseModel(id: string): void; refreshModels(): void;
   policy(): void; approve(): void; request(): void; send(): void; copy(button: HTMLButtonElement): void;
 };
 export type WorkbenchMount = {

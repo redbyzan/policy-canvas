@@ -6,7 +6,7 @@ import { After, Given, When, Then, setDefaultTimeout } from '@cucumber/cucumber'
 import { chromium } from 'playwright';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { api, approve, fixture, unusedPort, waitForServer } from './canvas-fixture.mjs';
+import { api, approve, fixture, selectFixtureModel, unusedPort, waitForServer } from './canvas-fixture.mjs';
 
 setDefaultTimeout(30_000);
 
@@ -113,6 +113,7 @@ Then('파일을 현재 프로젝트에 저장하고 놓은 위치에 실제 내�
       await openDraft.press('Enter');
     }
     await this.page.getByText('참고 파일 · 재고.md', { exact: true }).waitFor();
+    if (purpose === 'screen') await selectFixtureModel(this.page);
     const draft = this.page.getByRole('button', { name: draftButton });
     await this.page.locator('#message').fill('대화 입력');
     await this.page.locator('#conversation-workflow[data-compact]').waitFor();

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
 import { htmlAreaEditFrame } from '../../lib/frame.mjs';
-import { api, confirmationPolicy, fixture, unusedPort, waitForServer } from './canvas-fixture.mjs';
+import { api, confirmationPolicy, fixture, selectFixtureModel, unusedPort, waitForServer } from './canvas-fixture.mjs';
 
 test('a nearby HTML edit retains an existing applied style on the same element', async t => {
   const applied = htmlAreaEditFrame({ selector: '#target', component: 'old-area' }, { styles: { color: 'red' } }, false);
@@ -85,6 +85,7 @@ test('시안을 생성하는 동안 현재 탭과 선택 영역을 유지하고 
   const areaMessage = page.locator('#canvas-message');
   const canvasProgress = page.locator('#canvas-area-progress');
   await areaMessage.fill(request);
+  await selectFixtureModel(page, '#canvas-selection-model');
   await page.locator('#canvas-selection-send').click();
 
   await canvasProgress.filter({ hasText: 'AI가 시안을 만드는 중…' }).waitFor();
@@ -213,6 +214,7 @@ test('시안을 생성하는 동안 현재 탭과 선택 영역을 유지하고 
   assert.equal(await reopenedRow.getAttribute('data-policy-canvas-draft-area'), '');
   await reopened.getByRole('button', { name: '수정 이어가기', exact: true }).click();
   await reopened.getByRole('button', { name: '이전 시안 확정' }).waitFor();
+  await selectFixtureModel(reopened);
   await reopened.locator('#message').fill('버튼을 누르면 화자 이름 위치에 입력창 표시');
   await reopened.locator('#talk-send').click();
   await reopened.locator('#transcript').getByText('기존 화자 이름 자리에 입력란이 열립니다.', { exact: true }).waitFor();

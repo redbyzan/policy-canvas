@@ -73,6 +73,7 @@ const stylesFromHtml = (html: string) =>
   [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map(([, css]) => css).join('\n');
 const projectPolicyContext: Frame = { id: 'project:policy', title: '프로젝트 정책', surface: '연결할 화면 미정', policyIds: [] };
 const isConversationTarget = (value: unknown): value is string => value === projectPolicyContext.id || isReviewFrameId(value);
+const isModelId = (value: unknown): value is string => typeof value === 'string' && value.length <= 100 && Boolean(value.trim());
 const pmReviewSource = readFileSync(new URL('../../../pilot/pm-review.feature', import.meta.url), 'utf8');
 const bridgeBundle = process.env.POLICY_CANVAS_REVIEW_BRIDGE_BUNDLE;
 const reviewBridge = bridgeBundle ? readFileSync(bridgeBundle, 'utf8').replace(/<\/script/gi, '<\\/script') : '';
@@ -752,7 +753,8 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     if (!discussing && (!confirmed || body.storyDigest !== confirmed.digest)) {
       reject('캔버스 AI와 정리한 현재 사용자 스토리를 확인한 뒤 정책을 작성해 주세요.', 409);
     }
-    if (body.model !== undefined && (typeof body.model !== 'string' || body.model.length > 100)) reject('사용할 AI 모델을 확인해 주세요.');
+    const model = body.model;
+    if (!isModelId(model)) reject('사용할 AI 모델을 선택해 주세요.');
     if ((existing?.digest ?? null) !== body.digest) reject('공통 정책의 최신 초안을 다시 열어 주세요.', 409);
     const context = scope.map(({ screen }) => {
       const frame = screens.get(screen.id)!;
@@ -766,9 +768,6 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     });
     busy = true;
     try {
-      const model = typeof body.model === 'string' ? body.model : await connector.detect()
-        .then(({ models }) => (models.find(item => item.default) ?? models[0])?.id);
-      if (!model) reject('캔버스에서 사용할 AI 모델을 확인해 주세요.', 409);
       const checkScope = () => {
         if (batchBuildVersion(batchScope(ids)) !== buildVersion) {
           reject('AI가 작성하는 동안 대상 화면이 변경되었습니다. 최신 화면으로 다시 작성해 주세요.', 409);
@@ -1958,19 +1957,21 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       sameRevision(body);
       return respond(res, 201, startPolicyAuthoring(body));
     }
-    if (url.pathname === '/api/conversations' && (isReviewFrameId(body.frameId) || body.start === 'project-policy')) {
+    const projectChat = body.start === 'project-chat';
+    if (url.pathname === '/api/conversations' && (isReviewFrameId(body.frameId) || body.start === 'project-policy' || projectChat)) {
       if (busy) reject('앞선 작업이 끝난 뒤 다시 시도해 주세요.', 409);
       sameRevision(body);
-      const frame = body.start === 'project-policy' ? projectPolicyContext : screens.get(body.frameId as string);
+      const frame = body.start === 'project-policy' || projectChat ? projectPolicyContext : screens.get(body.frameId as string);
       if (!frame) reject('새 대화의 작업 화면을 선택해 주세요.', 409);
       const file = typeof body.canvasFileId === 'string' && /^file-[a-f0-9]{32}$/.test(body.canvasFileId)
         ? state.canvasFiles?.[body.canvasFileId] : undefined;
       const purpose = body.canvasFilePurpose;
-      if (body.canvasFileId !== undefined && (!file || frame !== projectPolicyContext || (purpose !== 'policy' && purpose !== 'screen'))) {
+      if (body.canvasFileId !== undefined && (!file || frame !== projectPolicyContext || projectChat || (purpose !== 'policy' && purpose !== 'screen'))) {
         reject('이 프로젝트 캔버스의 참고 파일과 만들 작업을 확인해 주세요.', 404);
       }
       const id = 'chat-' + randomBytes(16).toString('hex');
       const conversation: Conversation = { id, frameId: frame.id, frameTitle: file?.name ?? frame.title, history: [], updatedAt: new Date().toISOString(),
+        ...(projectChat && { projectChat: true }),
         ...(file && { canvasFileId: file.id, canvasFilePurpose: purpose as 'screen' | 'policy' }) };
       save({ ...state, revision: state.revision + 1, conversations: { ...state.conversations, [id]: conversation } });
       return respond(res, 201, { state: workspaceView(), conversationId: id });
@@ -2248,7 +2249,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       } else if (url.pathname === '/api/dialogue' && body.intent === 'design') {
         const { editor, edit } = requireScreenEdit(body, frameId, work);
         if (body.component !== editor.component) reject('캔버스에서 수정할 영역을 다시 선택해 주세요.', 409);
-        if (!isDialogueId(body.dialogueId) || typeof body.model !== 'string' || body.model.length > 100) {
+        if (!isDialogueId(body.dialogueId) || !isModelId(body.model)) {
           reject('대화 요청과 Codex 모델을 확인해 주세요.');
         }
         const text = typeof body.text === 'string' ? body.text.trim() : '';
@@ -2471,7 +2472,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         const base = basePolicy(baseId, frame, work);
         const documentOnly = Boolean(authoring) || Boolean(base) || frame.capture === true || frame.surface !== '일반 챗봇' ||
           work.draft?.manifest.interaction === documentInteraction;
-        if (typeof body.model !== 'string' || body.model.length > 100) reject('Codex 모델을 선택해 주세요.');
+        if (!isModelId(body.model)) reject('Codex 모델을 선택해 주세요.');
         const user: Message = {
           role: 'user', text: text || (propose ? '지금까지 정한 내용으로 정책 초안을 작성해 주세요.' : ''),
           createdAt: new Date().toISOString(),
@@ -2494,7 +2495,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         const webScreen = webScreenCard(webText, origin, controller.signal);
         const authoringContext = {
           ...(authoringNow && { policyAuthoring: authoringInstructions(authoringNow, draftAction) }),
-          ...(projectDialogue && { projectStory: true }),
+          ...(projectDialogue && (conversation?.projectChat ? { projectChat: true } : { projectStory: true })),
         };
         const designCatalog = projectDialogue || propose || authoring || conversation?.workflowPolicy || !board || !project ? undefined : screenCatalog;
         // Context dialogue: policy text and registered sources are read through the scoped MCP, not pre-injected.
@@ -2569,7 +2570,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         const followUp = staleBase ? undefined : normalizeFollowUp(result?.followUp);
         const updatedAt = new Date().toISOString();
         const answer: Message = { ...(followUp ? { followUp } : {}), ...(sources.length ? { sources } : {}), role: 'assistant', text: reply || '검토할 정책 초안을 작성했습니다.', model: body.model, recommendedPolicyId, createdAt: updatedAt,
-          draftReady: !staleBase && result?.readyToDraft === true && !(propose && proposal) };
+          draftReady: !projectDialogue && !staleBase && result?.readyToDraft === true && !(propose && proposal) };
         const next: ConversationContent & { policyAuthoring?: PolicyAuthoring } = { history: [...history, answer], screenProposal: chat.screenProposal, screenReceipt: chat.screenReceipt };
         if (!projectDialogue && !propose && board && project && screenCatalog && result?.screen != null) {
           try {
@@ -2727,7 +2728,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       };
       const file = conversation.canvasFileId ? state.canvasFiles?.[conversation.canvasFileId] : undefined;
       const ask = async (kind: 'story' | 'policy' | 'journey-policy' | 'screen' | 'prototype', context: object, composition?: ScreenCatalog) => {
-        if (typeof body.model !== 'string' || body.model.length > 100) reject('Codex 모델을 선택해 주세요.');
+        if (!isModelId(body.model)) reject('Codex 모델을 선택해 주세요.');
         const text = typeof body.text === 'string' ? body.text.trim() : '';
         if (text.length > 3500 || conversation.history.length >= 80) reject('요청 또는 대화 길이를 확인해 주세요.');
         const actionText = { story: '지금까지 이야기한 사용자와 목표, 가치를 스토리로 정리해 주세요.', policy: file ? '연결한 파일을 바탕으로 정책 초안을 작성해 주세요.' : '합의한 내용으로 정책 초안을 작성해 주세요.',

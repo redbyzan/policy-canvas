@@ -72,6 +72,7 @@ export interface ConversationState {
   dialogueArea: DialogueArea | undefined;
   activeConversationId: string | undefined;
   ready: boolean;
+  selectedModel: string;
   dialoguePending: DialoguePending | undefined;
   policyStartFailures: Map<string, string>;
 }
@@ -154,6 +155,7 @@ export const conversationState: ConversationState = {
   dialogueArea: undefined,
   activeConversationId: undefined,
   ready: false,
+  selectedModel: '',
   dialoguePending: undefined,
   policyStartFailures: new Map(),
 };

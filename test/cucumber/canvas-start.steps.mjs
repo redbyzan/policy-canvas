@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { After, Given, When, Then, setDefaultTimeout } from '@cucumber/cucumber';
 import { chromium } from 'playwright';
-import { fixture, unusedPort, waitForServer } from './canvas-fixture.mjs';
+import { api, fixture, selectFixtureModel, unusedPort, waitForServer } from './canvas-fixture.mjs';
 
 setDefaultTimeout(30_000);
 
 async function launch(world, width = 1280) {
   world.fixture = await fixture();
   const server = world.fixture.launch(await unusedPort());
+  world.server = server;
   await waitForServer(server, server.origin);
   world.root = server.origin + '/';
   world.home = server.origin + server.project + '/';
@@ -154,4 +155,98 @@ Then('빈 캔버스를 계속 표시하고 다음 프로젝트 진입 시에는 
   assert.equal(page.url(), this.home + 'canvas');
   await page.goto(this.home);
   await openConversations(this);
+});
+
+Given(/^등록된 작업 화면이 (있는|없는) AI 대화 목록을 열었다$/, async function (screens) {
+  await launch(this);
+  if (screens === '없는') {
+    const { version } = await api(this.server, '/api/screen-change-preview', { operation: '/api/delete-screen' });
+    await api(this.server, '/api/delete-screen', { reviewVersion: version });
+  }
+  await this.page.getByRole('button', { name: 'AI 대화 목록으로 시작' }).click();
+  await openConversations(this);
+});
+
+When('사용자가 새 대화 버튼을 누른다', async function () {
+  await this.page.getByRole('button', { name: '새 대화', exact: true }).click();
+});
+
+Then('화면 선택창을 거치지 않고 빈 대화가 열리고 메시지 입력란에 초점이 간다', async function () {
+  const page = this.page;
+  await page.waitForURL(url => /^chat-[a-f0-9]{32}$/.test(url.searchParams.get('conversation') ?? ''));
+  const url = new URL(page.url());
+  assert.equal(url.searchParams.has('screen'), false);
+  assert.equal(await page.locator('#conversation-library-new-dialog').count(), 0);
+  await page.waitForFunction(() => document.activeElement?.id === 'message');
+  assert.equal(await page.locator('#message').inputValue(), '');
+  const { state } = await api(this.server);
+  this.conversationId = url.searchParams.get('conversation');
+  assert.deepEqual(state.conversations[this.conversationId].history, []);
+  assert.equal(state.conversations[this.conversationId].projectChat, true);
+});
+
+Then('첫 메시지와 AI 응답이 새 대화에 저장되며 다시 열어도 표시된다', async function () {
+  const text = '새 대화에서 보낸 첫 메시지';
+  const page = this.page;
+  await selectFixtureModel(page);
+  await page.locator('#message').fill(text);
+  const response = page.waitForResponse(result => result.url().endsWith('/api/dialogue') && result.request().method() === 'POST');
+  await page.getByRole('button', { name: '보내기', exact: true }).click();
+  assert.equal((await response).status(), 200);
+  const { state } = await api(this.server);
+  const history = state.conversations[this.conversationId].history;
+  assert.deepEqual(history.map(message => message.role), ['user', 'assistant']);
+  assert.equal(history[0].text, text);
+  await page.reload();
+  await page.locator('#transcript').getByText(text, { exact: true }).waitFor();
+  await page.locator('#transcript').getByText(history[1].text, { exact: true }).waitFor();
+});
+
+Given('저장된 모델이 없는 브라우저에서 새 AI 대화를 열었다', async function () {
+  await launch(this);
+  await this.page.getByRole('button', { name: 'AI 대화 목록으로 시작' }).click();
+  await openConversations(this);
+  await this.page.getByRole('button', { name: '새 대화', exact: true }).click();
+  await this.page.waitForURL(url => url.searchParams.has('conversation'));
+  this.conversationId = new URL(this.page.url()).searchParams.get('conversation');
+});
+
+Then('모델을 미선택 상태로 표시하고 모델을 고를 때까지 메시지 전송을 비활성화한다', async function () {
+  const page = this.page;
+  await page.locator('#model-label').getByText('모델 선택', { exact: true }).waitFor();
+  assert.equal(await page.locator('#model').getAttribute('value'), '');
+  await page.locator('#message').fill('모델을 골라 보낼 메시지');
+  assert.equal(await page.locator('#talk-send').isDisabled(), true);
+  await assert.rejects(api(this.server, '/api/dialogue', {
+    frameId: 'project:policy', conversationId: this.conversationId, intent: 'chat', model: '',
+    dialogueId: '1'.repeat(32), text: '선택하지 않은 모델',
+  }), /Codex 모델을 선택해 주세요/);
+  await page.locator('#model').click();
+  const option = page.locator('#model-options button').filter({ hasText: /^fixture-model$/ });
+  await option.waitFor();
+  assert.equal(await option.getAttribute('aria-pressed'), 'false');
+  assert.equal(await page.evaluate(() => localStorage.getItem('policy-canvas.model')), null);
+  await page.keyboard.press('Escape');
+});
+
+When('사용자가 목록에서 모델을 선택하고 페이지를 새로고침한다', async function () {
+  await selectFixtureModel(this.page);
+  await this.page.reload();
+});
+
+Then('선택한 모델을 다시 표시하며 그 모델로 메시지를 전송한다', async function () {
+  const page = this.page;
+  await page.locator('#model[value="fixture-model"]').waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem('policy-canvas.model')), 'fixture-model');
+  await page.locator('#message').fill('모델을 골라 보낼 메시지');
+  const dialogue = page.waitForResponse(result => result.url().endsWith('/api/dialogue') && result.request().method() === 'POST');
+  await page.locator('#talk-send').click();
+  const response = await dialogue;
+  assert.equal(response.status(), 200);
+  assert.equal(response.request().postDataJSON().model, 'fixture-model');
+  await page.locator('#transcript').getByText('정책 조건을 정리했습니다.', { exact: true }).waitFor();
+  assert.equal(await page.locator('#talk-propose').isVisible(), false);
+  assert.equal(await page.locator('#author-screen').isVisible(), false);
+  await page.getByRole('button', { name: '정책·화면 제작', exact: true }).click();
+  await page.locator('#workflow-title').getByText('사용자 스토리로 정책 시작', { exact: true }).waitFor();
 });
