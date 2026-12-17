@@ -424,14 +424,30 @@ Given('좁은 화면에서 캔버스를 사용하거나 키보드로 화면 목�
   await canvas(this);
 });
 async function settledZoom(page) {
-  const iframeZoom = board(page).locator('.canvas-tools output');
-  const value = await iframeZoom.evaluate(async element => {
-    // The resize observer schedules a fit, which schedules the camera update on animation frames.
-    for (let frame = 0; frame < 4; frame++) await new Promise(resolve => requestAnimationFrame(resolve));
-    return element.textContent;
-  });
-  await page.waitForFunction(expected => document.querySelector('#zoom').textContent === expected, value);
-  return value;
+  return page.evaluate(() => new Promise((resolve, reject) => {
+    let previousZoom;
+    let stableFrames = 0;
+    let frame;
+    const timeout = setTimeout(() => {
+      cancelAnimationFrame(frame);
+      reject(new Error('The board and toolbar zoom did not settle to the same value.'));
+    }, 8000);
+    function sample() {
+      const toolbarZoom = document.querySelector('#zoom')?.textContent;
+      const boardZoom = document.querySelector('#board-frame')?.contentDocument?.querySelector('.canvas-tools output')?.textContent;
+      const zoom = boardZoom && boardZoom === toolbarZoom ? boardZoom : null;
+      // A fit can update the board and toolbar on different animation frames.
+      stableFrames = zoom && zoom === previousZoom ? stableFrames + 1 : 0;
+      previousZoom = zoom;
+      if (stableFrames >= 4) {
+        clearTimeout(timeout);
+        resolve(zoom);
+        return;
+      }
+      frame = requestAnimationFrame(sample);
+    }
+    frame = requestAnimationFrame(sample);
+  }));
 }
 
 When('사용자가 화면을 선택해 검토를 열고 닫는다', async function () {

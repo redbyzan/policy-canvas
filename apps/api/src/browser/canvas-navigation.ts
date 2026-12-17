@@ -18,10 +18,12 @@ import {
   workspaceState,
 } from './canvas-state.js';
 
+import type { WorkspaceShellView } from '@policy-canvas/contracts/canvas';
 import type { ChatPosition, NavigationTab, NavigationView } from '../../../../lib/canvas-navigation.mjs';
 
 type ChatDrag = { id: number; x: number; startWidth: number; width?: number; position?: ChatPosition };
 type NavigationOptions = {
+  shellView: Pick<WorkspaceShellView, 'setNavigation'>;
   areaCommands: { exitScreenEdit: (closeFrame: boolean, redraw?: boolean) => void; restoreScreenEdit: (id: string) => unknown };
   composerCommands: { loadComposer: () => void; openDialogue: () => void };
   conversationsCommands: {
@@ -32,28 +34,28 @@ type NavigationOptions = {
   testsCommands: { refreshProductTestOverview: () => void };
 };
 
-export function createNavigation({ areaCommands, composerCommands, conversationsCommands, shellCommands, testsCommands }: NavigationOptions) {
+export function createNavigation({ areaCommands, composerCommands, conversationsCommands, shellCommands, testsCommands, shellView }: NavigationOptions) {
   const workspace = workspaceElement!;
   const chatResize = ui['chat-resize']!;
   const chatWidthKey = 'policy-canvas.tablet-chat-width';
   const minChatWidth = 320;
   let preferredChatWidth = minChatWidth;
   let chatDrag: ChatDrag | undefined;
-  const panels: NavigationTab[] = ['screen', 'policy', 'prototype', 'ai'];
+  let propertiesOpen = false;
   let navigationView: ReturnType<typeof mountCanvasNavigation>;
 
   function setProperties(open: boolean) {
-    if (!open && navigationState.tab === 'ai' && workspace.hasAttribute('data-properties')) conversationsCommands.saveHistoryPosition();
-    workspace.toggleAttribute('data-properties', open);
+    if (!open && navigationState.tab === 'ai' && propertiesOpen) conversationsCommands.saveHistoryPosition();
+    propertiesOpen = open;
+    shellView.setNavigation({ propertiesOpen });
     updatePanelControls();
   }
 
   function updatePanelControls() {
     const compactCanvas = document.body.hasAttribute('data-compact');
-    const expanded = workspace.hasAttribute('data-properties');
     navigationView.set({
-      chatOpen: navigationState.tab === 'ai' && (!compactCanvas || expanded),
-      reviewOpen: navigationState.tab !== 'ai' && expanded,
+      chatOpen: navigationState.tab === 'ai' && (!compactCanvas || propertiesOpen),
+      reviewOpen: navigationState.tab !== 'ai' && propertiesOpen,
     });
   }
 
@@ -82,13 +84,16 @@ export function createNavigation({ areaCommands, composerCommands, conversations
     const id = policyTarget();
     const frame = id === undefined ? undefined : navigationState.frames.get(id);
     const conversation = navigationState.tab === 'ai' && !policyState.reviewFrame;
-    ui.inspector!.toggleAttribute('data-conversation', conversation);
     const closeLabel = conversation ? '채팅 닫기' : '화면 검토 닫기';
     navigationView.set({ closeLabel });
-    ui['screen-title']!.textContent = navigationState.tab === 'ai' ? (editState.screenEditing ? '시안 대화' : policyState.reviewFrame ? '정책 검토' : 'AI 정책 대화')
-      : frame?.title ?? '선택한 화면';
-    ui['screen-type']!.textContent = frame ? frame.surface + ' · ' + frame.device : '';
-    ui['screen-type']!.hidden = navigationState.tab === 'ai' || !frame;
+    shellView.setNavigation({
+      conversation,
+      title: navigationState.tab === 'ai'
+        ? editState.screenEditing ? '시안 대화' : policyState.reviewFrame ? '정책 검토' : 'AI 정책 대화'
+        : frame?.title ?? '선택한 화면',
+      screenType: frame ? frame.surface + ' · ' + frame.device : '',
+      screenTypeHidden: navigationState.tab === 'ai' || !frame,
+    });
   }
 
   function openTab(next: NavigationTab, reveal = true) {
@@ -97,15 +102,14 @@ export function createNavigation({ areaCommands, composerCommands, conversations
     const openingConversation = next === 'ai' && navigationState.tab !== 'ai';
     if (navigationState.tab !== next && next === 'screen') testsCommands.refreshProductTestOverview();
     navigationState.tab = next;
-    if (conversationLibrary) ui['conversation-library-return-chat']!.hidden = next === 'ai';
+    if (conversationLibrary) shellView.setNavigation({ returnChatHidden: next === 'ai' });
     if (openingConversation) {
       navigationState.target ??= navigationState.selected;
       composerCommands.loadComposer();
     }
-    workspace.toggleAttribute('data-policy-work', Boolean(navigationState.selected));
     navigationView.set({ tab: next });
     updatePanelHeading();
-    for (const candidate of panels) ui['panel-' + candidate]!.hidden = candidate !== next;
+    shellView.setNavigation({ tab: next, policyWork: Boolean(navigationState.selected) });
     if (reveal) setProperties(true);
     else updatePanelControls();
     shellCommands.renderWork();
@@ -142,7 +146,7 @@ export function createNavigation({ areaCommands, composerCommands, conversations
       const content = ui['panel-' + panel]?.firstElementChild;
       if (content) content.scrollTop = 0;
     }
-    workspace.setAttribute('data-policy-work', '');
+    shellView.setNavigation({ policyWork: true });
     if (navigationState.lastScreenKey) {
       try { localStorage.setItem(navigationState.lastScreenKey, id); } catch { /* project stays usable without storage */ }
     }
@@ -169,7 +173,7 @@ export function createNavigation({ areaCommands, composerCommands, conversations
   }
 
   function compact(value: unknown) {
-    document.body.toggleAttribute('data-compact', Boolean(value));
+    shellView.setNavigation({ compact: Boolean(value) });
     if (!value) setProperties(false);
     else updatePanelControls();
   }
@@ -213,8 +217,8 @@ export function createNavigation({ areaCommands, composerCommands, conversations
       },
       review: () => {
         if (navigationState.tab === 'ai') openTab('screen');
-        else setProperties(!workspace.hasAttribute('data-properties'));
-        if (workspace.hasAttribute('data-properties')) ui['screen-title']!.focus({ preventScroll: true });
+        else setProperties(!propertiesOpen);
+        if (propertiesOpen) ui['screen-title']!.focus({ preventScroll: true });
       },
       close: () => {
         setProperties(false);

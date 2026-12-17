@@ -1,3 +1,4 @@
+import { mountWorkspaceShell } from './canvas-react/canvas.js';
 import {
   boardAction,
   conversationActive,
@@ -7,14 +8,46 @@ import {
   projectPath,
   ui,
   work,
+  workspace,
 } from './canvas-context.js';
 import { activity, editState, navigationState, policyState, workspaceState } from './canvas-state.js';
-import type { WorkspaceSummaryFeed } from '@policy-canvas/contracts/canvas';
+import type { WorkspaceShellView, WorkspaceSummaryFeed } from '@policy-canvas/contracts/canvas';
 import type { ScreenWork } from '../workspace.js';
 
 type Draft = NonNullable<ScreenWork['draft']>;
 const el = (id: string) => ui[id]!;
-const anchor = (id: string) => ui[id] as HTMLAnchorElement;
+export function createWorkspaceShell(): WorkspaceShellView {
+  const slots = {
+    toolbar: el('workspace-screen-tools-slot'),
+    libraryNew: el('workspace-library-new-slot'),
+    returnChat: el('workspace-library-return-slot'),
+    heading: el('workspace-heading-slot'),
+    staleReview: el('workspace-policy-stale-slot'),
+    noLinkedPolicy: el('workspace-no-policy-slot'),
+    draftHeading: el('workspace-draft-heading-slot'),
+    readDraft: el('workspace-read-draft-slot'),
+    draftNote: el('workspace-draft-note-slot'),
+    records: el('workspace-policy-records-slot'),
+    policyActions: el('workspace-policy-actions-slot'),
+  };
+  const view = mountWorkspaceShell(slots, {
+    documentBody: document.body,
+    workspace: workspace!,
+    inspector: el('inspector'),
+    overview: el('screen-overview'),
+    draftCard: el('draft-content'),
+    panels: {
+      screen: el('panel-screen'), policy: el('panel-policy'), prototype: el('panel-prototype'), ai: el('panel-ai'),
+    },
+  });
+  // Register the persistent controls with the existing command and focus handlers
+  // before any controller attaches listeners.
+  for (const slot of Object.values(slots)) {
+    for (const control of slot.querySelectorAll<HTMLElement>('[id]')) ui[control.id] = control;
+  }
+  return view;
+}
+
 type Call<Args extends unknown[] = [], Result = void> = (...args: Args) => Result;
 type Options = {
   composerCommands: { renderContext: Call; renderComposer: Call };
@@ -30,6 +63,7 @@ type Options = {
   previewCommands: { resetScenarios: Call; renderPm: Call; renderPrototype: Call; recordReview: Call };
   reviewCommands: { changedReviewLink: Call<[string | undefined], boolean>; setInlinePolicy: Call<[string, string | undefined]> };
   summary: WorkspaceSummaryFeed;
+  view: WorkspaceShellView;
   testsCommands: { renderProductTestOverview: Call };
   workflowCommands: { renderWorkflowDialog: Call; workflowDraftLink: Call<[string], string> };
 };
@@ -43,6 +77,7 @@ export function createShell({
   previewCommands,
   reviewCommands,
   summary,
+  view,
   testsCommands,
   workflowCommands,
 }: Options) {
@@ -80,7 +115,6 @@ export function createShell({
     const selectedRules = policyCommands.framePolicies(navigationState.selected);
     const accepted = policyCommands.activePolicy(navigationState.selected);
     const policyCount = selectedRules.length + Number(Boolean(accepted));
-    el('screen-overview').hidden = !navigationState.selected;
     navigationCommands.setReviewDisabled(!navigationState.selected);
     summary.setPolicy({
       status: policyCount ? policyCount + '개 연결' : selectedWork.draft ? '초안' : '미연결',
@@ -90,28 +124,15 @@ export function createShell({
       action: policyCount ? '정책 보기' : selectedWork.draft ? '정책 초안 보기' : '이 화면의 정책 만들기',
     });
     const selectedFrame = navigationState.selected === undefined ? undefined : navigationState.frames.get(navigationState.selected);
-    const html = selectedFrame?.html;
-    el('edit-screen').hidden = !html && (!workspaceState.frameEditor || navigationState.selected !== workspaceState.frameEditor.frameId);
+    const html = Boolean(selectedFrame?.html);
     const editingSelection = editState.screenEditing?.editor.frameId === navigationState.selected;
-    el('edit-screen').textContent = html ? editingSelection ? '수정 닫기'
-      : editState.areaPicking ? '선택 모드 끝내기' : '수정할 영역 선택' : 'AI로 화면 수정';
-    el('edit-screen').disabled = activity.busy;
-    el('edit-screen').setAttribute('aria-pressed', String(editState.areaPicking || editingSelection));
     const paused = navigationState.selected === undefined ? undefined
       : editState.pausedScreenEdits.get(navigationState.selected);
-    const resume = el('resume-screen-edit');
-    resume.hidden = !html || editingSelection || !paused;
-    const label = paused?.editing.selection?.label;
-    resume.title = label ? label + ' 수정 이어가기' : '';
-    resume.disabled = activity.busy;
-    el('review-bridge-import').hidden = !html;
-    el('review-bridge-import').disabled = activity.busy || Boolean(editState.openingAreaRequest);
-    el('no-linked-policy').hidden = Boolean(policyCommands.framePolicies(id).length || policyCommands.activePolicy(id) || record.sourcePolicy || editing || draft || selectedWork.draft);
-    policyCommands.policyEditor.setOpen(Boolean(editing));
+    const resumeLabel = paused?.editing.selection?.label;
+    const noLinkedPolicyHidden = Boolean(policyCommands.framePolicies(id).length || policyCommands.activePolicy(id) ||
+      record.sourcePolicy || editing || draft || selectedWork.draft);
+    policyCommands.policyEditor.setOpen(editing);
     policyCommands.policyEditor.setBusy(activity.busy);
-    el('edit-policy-draft').hidden = !draft?.input || confirmed || editing;
-    el('write-with-ai').disabled = !frame || activity.busy;
-    el('write-manually').disabled = !frame || activity.busy;
     composerCommands.renderContext();
     if (navigationState.tab === 'policy') policyCommands.renderPolicy();
     previewCommands.renderPrototype();
@@ -120,26 +141,49 @@ export function createShell({
     workflowCommands.renderWorkflowDialog();
     policyCommands.syncPolicyDraft();
     const staleLink = reviewCommands.changedReviewLink(id);
-    el('read-draft').hidden = !valid || confirmed || rejected || editing || staleLink;
-    el('read-draft').disabled = activity.busy;
-    el('draft-policy-title').textContent = draft?.title ?? '';
-    el('policy-status').textContent = confirmed ? '승인된 정책' : rejected ? '거절됨' : valid ? '승인 대기 · ' + draft!.digest.slice(0, 12) : '화면 버전 변경';
-    el('policy-status').toggleAttribute('data-approved', confirmed);
-    el('previous').hidden = !record.previous;
+    const historyHidden = !(record.approved || record.active?.approved || record.approvalHistory?.length);
+    view.setControls({
+      overviewHidden: !navigationState.selected,
+      screenEdit: {
+        hidden: !html && (!workspaceState.frameEditor || navigationState.selected !== workspaceState.frameEditor.frameId),
+        disabled: activity.busy,
+        pressed: editState.areaPicking || editingSelection,
+        label: html ? editingSelection ? '수정 닫기'
+          : editState.areaPicking ? '선택 모드 끝내기' : '수정할 영역 선택' : 'AI로 화면 수정',
+      },
+      resumeEdit: { hidden: !html || editingSelection || !paused, disabled: activity.busy,
+        title: resumeLabel ? resumeLabel + ' 수정 이어가기' : '' },
+      reviewImport: { hidden: !html, disabled: activity.busy || Boolean(editState.openingAreaRequest) },
+      noLinkedPolicyHidden,
+      draft: {
+        title: draft?.title ?? '',
+        status: confirmed ? '승인된 정책' : rejected ? '거절됨' : valid ? '승인 대기 · ' + draft!.digest.slice(0, 12) : '화면 버전 변경',
+        approved: confirmed,
+        readHidden: !valid || confirmed || rejected || editing || staleLink,
+        disabled: activity.busy,
+        note: draft && !valid ? '화면 버전이 변경됐습니다. 현재 정책을 다시 검토해 주세요.' : '',
+      },
+      staleReview: {
+        hidden: !staleLink,
+        current: staleLink && valid && id ? {
+          href: workflowCommands.workflowDraftLink(id),
+          label: '현재 버전 검토 · ' + draft!.digest.slice(0, 12),
+        } : undefined,
+      },
+      records: {
+        hidden: historyHidden && !confirmed && !record.previous,
+        previousHidden: !record.previous,
+        historyHidden,
+        historyHref: '/p/' + (projectPath.split('/')[2] || 'unad-agent') + '/settings#project-approvals',
+      },
+      policyActions: {
+        editHidden: !draft?.input || confirmed || editing,
+        writeDisabled: !frame || activity.busy,
+        sendHidden: !frame,
+        sendDisabled: activity.busy,
+      },
+    });
     reviewCommands.setInlinePolicy('previous-source', record.previous);
-    el('review-note').textContent = draft && !valid ? '화면 버전이 변경됐습니다. 현재 정책을 다시 검토해 주세요.' : '';
-    el('policy-link-change').hidden = !staleLink;
-    el('current-version-link').hidden = !staleLink || !valid;
-    if (staleLink && valid && id) {
-      anchor('current-version-link').href = workflowCommands.workflowDraftLink(id);
-      el('current-version-link').textContent = '현재 버전 검토 · ' + draft!.digest.slice(0, 12);
-    }
-    const historyLink = anchor('review-history');
-    historyLink.hidden = !(record.approved || record.active?.approved || record.approvalHistory?.length);
-    historyLink.href = '/p/' + (projectPath.split('/')[2] || 'unad-agent') + '/settings#project-approvals';
-    el('policy-records').hidden = historyLink.hidden && !confirmed && !record.previous;
-    el('send-development-request').hidden = !frame;
-    el('send-development-request').disabled = activity.busy;
     const specifications = new Map<string, string>((workspaceState.project?.components ?? [])
       .filter(entry => navigationState.selected !== undefined && entry.frames.includes(navigationState.selected))
       .map(entry => [entry.title, entry.catalog]));
@@ -158,7 +202,7 @@ export function createShell({
   async function perform(text: string, action: () => Promise<void>) {
     if (activity.busy) return;
     activity.busy = true;
-    if (conversationLibrary) el('conversation-library-new').disabled = true;
+    if (conversationLibrary) view.setLibraryNewDisabled(true);
     notice(text, false, true);
     renderWork();
     try { await action(); }

@@ -23,7 +23,7 @@ import {
   workspaceState,
   type CanvasPolicy,
 } from './canvas-state.js';
-import type { AttachmentEntry, ConversationViews, TranscriptMessage, WebEvidenceData } from '@policy-canvas/contracts/canvas';
+import type { WorkspaceShellView, AttachmentEntry, ConversationViews, TranscriptMessage, WebEvidenceData } from '@policy-canvas/contracts/canvas';
 import type { Message } from '../../../../lib/policy.mjs';
 import type { Conversation, ScreenWork, Workspace } from '../workspace.js';
 import type { createNavigation } from './canvas-navigation.js';
@@ -57,6 +57,7 @@ type Options = {
     framePolicies: (id: string | undefined) => CanvasPolicy[];
     openRequestedPolicy: (request: NonNullable<Message['policyRequest']>) => unknown;
   };
+  shellView: Pick<WorkspaceShellView, 'setLibraryNewDisabled'>;
   shellCommands: { perform: (text: string, action: () => Promise<void>) => Promise<void> };
   startupCommands: { start: () => unknown };
   webCommands: { webEvidence: (source: NonNullable<Message['sources']>[number], frameId: string) => WebEvidenceData };
@@ -69,6 +70,7 @@ export function createConversations({
   composerCommands,
   navigationCommands,
   policyCommands,
+  shellView,
   shellCommands,
   startupCommands,
   webCommands,
@@ -171,7 +173,7 @@ export function createConversations({
       query ? '검색 조건에 맞는 대화가 없습니다.' : '이 프로젝트에 저장된 대화가 없습니다.';
     if (ui['conversation-library-status']!.textContent !== statusText) ui['conversation-library-status']!.textContent = statusText;
     ui['conversation-library-filter']!.disabled = !entries.length;
-    ui['conversation-library-new']!.disabled = activity.busy || !navigationState.frames.size;
+    shellView.setLibraryNewDisabled(activity.busy || !navigationState.frames.size);
     ui['conversation-library-retry']!.hidden = true;
     viewsFor().renderLibrary(filtered.map(entry => {
       const date = new Date(entry.updatedAt);
