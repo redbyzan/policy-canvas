@@ -180,12 +180,12 @@ test('onboard registers isolated HTML-only screens with explicit and automatic s
     assert.match(frame.headers.get('content-security-policy'), /default-src 'none'.*sandbox allow-scripts allow-forms/);
     const source = await frame.text();
     assert.match(source, /data-policy-canvas-pick/);
-    assert.match(source, /const inspect = true/);
+    assert.match(source, /"inspect":true/);
     assert.match(source, /Screen 1/);
     assert.doesNotMatch(source, /Screen 0/);
     const ordinary = await (await fetch(origin + '/frame?html=preferences')).text();
-    assert.match(ordinary, /const inspect = false/);
-    assert.match(ordinary, /event\.target\.closest\(sections\)/);
+    assert.match(ordinary, /"inspect":false/);
+    assert.match(ordinary, /target\.closest\(sections\)/);
     assert.equal((await fetch(origin + '/frame?html=missing')).status, 404);
     const screenSelection = { artifact: manifest.frames[1].html.sha256, label: '본문',
       anchor: { cssPath: '#content', stableId: 'content', tagName: 'main' }, section: { kind: 'section', title: '본문' } };

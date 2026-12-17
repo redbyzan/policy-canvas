@@ -18,12 +18,16 @@
   };
   type ScreenGroup = { anchor: string; members: string[] };
   type ScreenPlacement = { target: HTMLElement; group: ScreenGroup };
-  type PausedDraft = { component?: string; patch?: unknown; conversation?: string };
-  type ReviewImport = { reviewImportId?: unknown; anchor?: unknown };
+  type FrameCommand = import('../../../../packages/contracts/dist/frame-messages.mjs').FrameCommand;
+  type ScreenFrameMessage = import('../../../../packages/contracts/dist/frame-messages.mjs').ScreenFrameMessage;
+  type FrameMessage = import('../../../../packages/contracts/dist/frame-messages.mjs').MessagePayloadOnWire<ScreenFrameMessage>;
+  type PausedDraft = import('../../../../packages/contracts/dist/frame-messages.mjs').FrameDraft;
+  type FrameAnchor = import('../../../../packages/contracts/dist/frame-messages.mjs').FrameAnchor;
+  type ReviewImport = Omit<Extract<FrameCommand, { type: 'policy-canvas:review-import' }>, 'type'>;
   type Preview = {
     frameId: string; frame: HTMLIFrameElement; node: HTMLElement; image: HTMLElement | null; hit: HTMLElement;
     controls: HTMLElement; status: HTMLElement; draftConversation: HTMLButtonElement;
-    loaded?: boolean; editOpen?: Record<string, unknown>; editing?: boolean; liveEditing?: boolean;
+    loaded?: boolean; editOpen?: Extract<FrameCommand, { type: 'policy-canvas:live-edit-open' }>; editing?: boolean; liveEditing?: boolean;
     designView?: boolean; designConversation?: string; designRevision?: string; pmMode?: string;
     htmlMode?: 'view' | 'inspect'; token?: string; restoredDraft?: string;
     returnToInspect?: boolean; returnToHtml?: string; areaPoint?: Point; reviewImport?: ReviewImport;
@@ -33,22 +37,14 @@
     id: string; placed: boolean; target: HTMLElement; pointer: number; startX: number; startY: number;
     originX: number; originY: number; moved?: boolean;
   };
-  // Embedded-frame data enters through the existing message checks.
-  type FrameMessage = {
-    type?: unknown; dx?: unknown; dy?: unknown; deltaY?: unknown; x?: unknown; y?: unknown; point?: { x?: unknown; y?: unknown };
-    anchor?: unknown; section?: unknown; label?: unknown; htmlContext?: unknown; reviewImportId?: unknown; view?: unknown;
-    step?: unknown; version?: unknown; component?: unknown; area?: unknown; width?: unknown; height?: unknown;
-    translate?: unknown; childOrder?: unknown; visible?: unknown; check?: unknown; changed?: unknown;
-    changedSinceRequest?: unknown; metrics?: unknown; token?: unknown;
-  };
   type HostAction = {
     type?: string; files?: unknown; x?: unknown; y?: unknown; id: string; keepBatch?: unknown; enabled?: unknown;
     increment: number; scenario: string; designRevision: string; conversation?: string; mode: string; inspect?: unknown;
-    reviewImportId?: unknown; anchor?: unknown; version?: unknown; spacing?: unknown; run: Run; sample: string;
-    frameId: string; draft?: PausedDraft; selector?: string; status?: unknown; applied?: unknown; patch?: unknown;
-    resizable?: unknown; reorderable?: unknown; verify?: unknown; comparePrevious?: unknown;
+    reviewImportId?: number; anchor?: FrameAnchor; version?: unknown; spacing?: string | null; run: Run; sample: string;
+    frameId: string; draft?: PausedDraft; selector?: string; status?: string; applied?: PausedDraft['applied']; patch?: PausedDraft['patch'];
+    resizable?: boolean; reorderable?: boolean; verify?: number; comparePrevious?: boolean;
     tags: Record<string, string>; target?: string; references: Iterable<string>;
-    preselected?: string; resume?: unknown;
+    preselected?: string; resume?: PausedDraft;
   };
   type Run = { frameId: string; token: string; frame: string };
 
@@ -783,7 +779,7 @@
     const draft = pausedAreas.get(current.frameId);
     const restoreView = Boolean(draft && current.restoredDraft !== draft.component);
     if (restoreView) current.restoredDraft = draft?.component;
-    current.frame.contentWindow!.postMessage({ type: 'policy-canvas:area-draft', draft, restoreView }, '*');
+    current.frame.contentWindow!.postMessage({ type: 'policy-canvas:area-draft', draft, restoreView } satisfies FrameCommand, '*');
     renderPausedArea(current, draft);
   }
 
@@ -863,7 +859,7 @@
       preview.designRevision = designRevision;
       preview.status.textContent = '선택한 영역을 준비하는 중…';
       preview.controls.querySelector('button')!.textContent = '수정 닫기';
-      const open = { type: 'policy-canvas:live-edit-open', selector, component: preselected, resume };
+      const open = { type: 'policy-canvas:live-edit-open', selector, component: preselected, resume } satisfies FrameCommand;
       if (preview.loaded) preview.frame.contentWindow!.postMessage(open, '*');
       else preview.editOpen = open;
       return;
@@ -889,7 +885,7 @@
         preview.htmlMode = mode;
         preview.frame.toggleAttribute('data-area-inspect', inspect);
         notify('board:area-mode', { frameId, active: inspect });
-        preview.frame.contentWindow!.postMessage({ type: 'policy-canvas:inspect-mode', active: inspect }, '*');
+        preview.frame.contentWindow!.postMessage({ type: 'policy-canvas:inspect-mode', active: inspect } satisfies FrameCommand, '*');
         syncPausedArea(preview);
       }
       return;
@@ -905,7 +901,7 @@
 
   function selectImportedArea() {
     if (!preview?.loaded || !preview.reviewImport) return;
-    preview.frame.contentWindow?.postMessage({ ...preview.reviewImport, type: 'policy-canvas:review-import' }, '*');
+    preview.frame.contentWindow?.postMessage({ ...preview.reviewImport, type: 'policy-canvas:review-import' } satisfies FrameCommand, '*');
     preview.reviewImport = undefined;
   }
 
@@ -1206,7 +1202,7 @@
   addEventListener('message', event => {
     // Anything may be posted to this window: the checks below validate each field before use.
     const data: FrameMessage | null | undefined = event.data;
-    if (data && new Set<unknown>(['policy-canvas:zoom-wheel', 'policy-canvas:touch-pan']).has(data.type)) {
+    if (data?.type === 'policy-canvas:zoom-wheel' || data?.type === 'policy-canvas:touch-pan') {
       const embedded = event.origin === 'null' ? preview?.frame :
         event.origin === location.origin ? (activeExample === undefined ? undefined : nodes.get(activeExample))?.querySelector<HTMLIFrameElement>('iframe.inline-frame') : undefined;
       if (!embedded || event.source !== embedded.contentWindow) return;
@@ -1225,7 +1221,8 @@
       if (data?.type === 'policy-canvas:area') {
         if (preview.pmMode !== 'inspect' && !preview.htmlMode && !preview.editing &&
             !(preview.designView && frames.get(preview.frameId)?.html)) return;
-        const { anchor, section, label, point, htmlContext, reviewImportId, view } = data;
+        const { anchor, section, label, htmlContext, reviewImportId, view } = data;
+        const point = data.point as { x?: unknown; y?: unknown } | undefined;
         preview.areaPoint = point && finite(point.x) && finite(point.y) && point.x >= 0 && point.x <= 1 && point.y >= 0 && point.y <= 1
           ? { x: point.x, y: point.y } : { x: .5, y: .5 };
         notify('board:area', { frameId: preview.frameId, anchor, section, label, htmlContext, reviewImportId, view,
@@ -1234,16 +1231,17 @@
       } else if (preview.htmlMode === 'inspect' && data?.type === 'policy-canvas:review-import-miss') {
         notify('board:review-import-miss', { frameId: preview.frameId, reviewImportId: data.reviewImportId });
       } else if (preview.pmMode) {
-        const { type, step, version } = data ?? {};
+        const type = data?.type;
         const comparison = preview.pmMode === 'compare';
-        if (comparison && type === 'policy-canvas:pm-compared' && (version === 'before' || version === 'after')) {
+        if (comparison && data?.type === 'policy-canvas:pm-compared' && (data.version === 'before' || data.version === 'after')) {
+          const { version } = data;
           preview.status.textContent = version === 'after' ? '비교용 시안' : '현재 기준 화면';
           notify('board:pm-compared', { frameId: preview.frameId, version });
           return;
         }
         const status = comparison
           ? type === 'policy-canvas:edit-ready' ? 'ready' : type === 'policy-canvas:edit-unavailable' ? 'unavailable' : undefined
-          : type === 'policy-canvas:pm-step' ? step : undefined;
+          : data?.type === 'policy-canvas:pm-step' ? data.step : undefined;
         if (!new Set<unknown>(['ready', 'unavailable', 'sent', 'answered', 'missing']).has(status)) return;
         preview.status.textContent = status === 'unavailable' ? '검토 화면을 불러오지 못했습니다.' :
           comparison ? '현재 기준 화면' : '메시지 전송 검토';
@@ -1329,7 +1327,7 @@
         break;
       case 'workspace:pm-compare':
         if (preview?.pmMode === 'compare' && (action.version === 'before' || action.version === 'after')) {
-          preview.frame.contentWindow?.postMessage({ type: 'policy-canvas:edit-spacing', spacing: action.spacing }, '*');
+          preview.frame.contentWindow?.postMessage({ type: 'policy-canvas:edit-spacing', spacing: action.spacing } satisfies FrameCommand, '*');
         }
         break;
       case 'workspace:run': startReview(action.run, action.sample); break;
@@ -1337,19 +1335,19 @@
       case 'workspace:store-area-draft': updatePausedArea(action.frameId, action.draft); break;
       case 'workspace:area-progress':
         if (preview?.frameId === action.frameId) {
-          preview.frame.contentWindow!.postMessage({ type: 'policy-canvas:area-progress', selector: action.selector, status: action.status }, '*');
+          preview.frame.contentWindow!.postMessage({ type: 'policy-canvas:area-progress', selector: action.selector, status: action.status } satisfies FrameCommand, '*');
         }
         break;
       case 'workspace:area-parent':
-        preview?.frame.contentWindow?.postMessage({ type: 'policy-canvas:area-parent' }, '*');
+        preview?.frame.contentWindow?.postMessage({ type: 'policy-canvas:area-parent' } satisfies FrameCommand, '*');
         break;
       case 'workspace:area-clear':
         if (preview) preview.areaPoint = undefined;
-        preview?.frame.contentWindow?.postMessage({ type: 'policy-canvas:area-clear' }, '*');
+        preview?.frame.contentWindow?.postMessage({ type: 'policy-canvas:area-clear' } satisfies FrameCommand, '*');
         break;
       case 'workspace:edit-close':
         if (preview?.liveEditing) {
-          preview.frame.contentWindow!.postMessage({ type: 'policy-canvas:live-edit-close', draft: action.draft, applied: action.applied }, '*');
+          preview.frame.contentWindow!.postMessage({ type: 'policy-canvas:live-edit-close', draft: action.draft, applied: action.applied } satisfies FrameCommand, '*');
           if (action.draft) {
             pausedAreas.set(preview.frameId, action.draft);
             preview.restoredDraft = action.draft.component;
@@ -1370,13 +1368,13 @@
         break;
       case 'workspace:edit-spacing':
         if (preview?.editing && preview.frameId === action.frameId && preview.designRevision === action.designRevision) {
-          preview.frame.contentWindow?.postMessage({ type: 'policy-canvas:edit-spacing', spacing: action.spacing }, '*');
+          preview.frame.contentWindow?.postMessage({ type: 'policy-canvas:edit-spacing', spacing: action.spacing } satisfies FrameCommand, '*');
         }
         break;
       case 'workspace:edit-patch':
         if (preview?.editing && preview.frameId === action.frameId && preview.designRevision === action.designRevision) {
           preview.frame.contentWindow?.postMessage({ type: 'policy-canvas:edit-patch', patch: action.patch, applied: action.applied, resizable: action.resizable,
-            reorderable: action.reorderable, verify: action.verify, comparePrevious: action.comparePrevious }, '*');
+            reorderable: action.reorderable, verify: action.verify, comparePrevious: action.comparePrevious } satisfies FrameCommand, '*');
         }
         break;
       case 'workspace:state': draftTags = action.tags; refreshTags(); refreshSelection(); break;

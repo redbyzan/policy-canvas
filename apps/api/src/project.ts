@@ -32,6 +32,8 @@ import { screenGallery } from '../../../lib/screen-gallery.mjs';
 import { attachAgentScreens } from '../../../lib/agent-screens.mjs';
 import { htmlScreenFilename, htmlScreenTotalLimit, readHtmlScreen } from '../../../lib/html-screen.mjs';
 import { canvasZoomBridge, composerEditFrame, frameScript, htmlAreaEditFrame, htmlSectionPicker, isolatedStorage, pmReviewFrame } from '../../../lib/frame.mjs';
+import { historicalComposerEditFrame, historicalHtmlAreaEditFrame, historicalIsolatedStorage }
+  from '../../../packages/contracts/dist/frame/historical-adapter.mjs';
 import { parseAreaView, parseHtmlAreaContext, parseScreenSelection } from '../../../lib/screen-selection.mjs';
 import { reviewPrototypeEntries, type ReviewPrototype } from '../../../lib/review-prototype.mjs';
 import { readWorkspace, type PolicyAuthoring, type Conversation, type ConversationContent, type CreatedScreen, type DeletedScreen, type ScreenWork,
@@ -579,19 +581,33 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       [editor.designRevision, value])])) : record.frame.artifact;
   }
   function workflowRuntime(form: WorkflowForm, frameId: string, catalog: ScreenCatalog, artifact?: string) {
-    const render = (legacy: boolean) => {
-      const rendered = renderWorkflowForm(form, catalog, true, legacy);
-      const edits = appliedWorkflowEdits(frameId, screenWork(frameId));
-      if (!edits.length) return { ...rendered, live: !legacy };
-      const scripts = edits.map(({ editor, value }) => renderAppliedEdit(editor, value)).join('');
+    const edits = appliedWorkflowEdits(frameId, screenWork(frameId));
+    const render = (mode: boolean | 'previous-live', transitional = false) => {
+      const rendered = renderWorkflowForm(form, catalog, true, mode);
+      const live = mode !== true;
+      if (!edits.length) return { ...rendered, live };
+      const scripts = edits.map(({ editor, value }) => {
+        if (mode === false) return renderAppliedEdit(editor, value);
+        return typeof value === 'string' ? historicalComposerEditFrame(editor, value, true)
+          : historicalHtmlAreaEditFrame(editor, value, transitional);
+      }).join('');
       const html = rendered.html.replace('<head>', '<head>' + scripts);
-      return { ...rendered, html, sha256: hash(html), live: !legacy };
+      return { ...rendered, html, sha256: hash(html), live };
     };
-    // Artifacts registered before live state events keep their exact bytes; new artifacts use the live runtime.
     const current = render(false);
     if (!artifact || current.sha256 === artifact) return current;
-    const legacy = render(true);
-    return legacy.sha256 === artifact ? legacy : current;
+    // Recover the exact bytes of a previously stored artifact. Neither its
+    // digest nor the approval and verification records linked to it change.
+    const hasAreaEdits = edits.some(({ value }) => typeof value !== 'string');
+    for (const mode of ['previous-live', true] as const) {
+      const original = render(mode);
+      if (original.sha256 === artifact) return original;
+      if (hasAreaEdits) {
+        const transitional = render(mode, true);
+        if (transitional.sha256 === artifact) return transitional;
+      }
+    }
+    return current;
   }
 
 
@@ -1091,7 +1107,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     "frame-src data: blob:; form-action 'none'; base-uri 'none'";
   const handoffEnabled = process.env.POLICY_CANVAS_LOCAL_HANDOFF === '1' && Boolean(project?.offlineHandoff?.frameId && asset);
 
-  function handoffPrototype(frameId: string, work: ScreenWork, digest: unknown) {
+  function handoffPrototype(frameId: string, work: ScreenWork, digest: unknown, reviewedVersion?: string) {
     const frame = screens.get(frameId);
     if (!handoffEnabled || !project || !/^[0-9a-f]{40}$/.test(project.commit) || !frame || project.offlineHandoff?.frameId !== frameId) {
       reject('이 화면에 전달용 오프라인 프로토타입이 연결되어 있지 않습니다.', 409);
@@ -1109,21 +1125,27 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       component: editor.component, property: editor.property, token: applied, revision: editor.designRevision,
     }));
     const configuration = hash(JSON.stringify([design, ruleSource, hash(designSource)]));
-    const tags = isolatedStorage + components.map(({ editor, applied }) => composerEditFrame(editor, applied)).join('');
-    const html = asset.replace(/<head\b[^>]*>/i, head =>
-      head + '<meta http-equiv="Content-Security-Policy" content="' + offlinePolicy + '">')
-      .replace('<script>', () => tags + '<script>');
-    if (!html.includes('http-equiv="Content-Security-Policy" content="' + offlinePolicy)) {
-      reject('오프라인 프로토타입의 문서 구성을 확인해 주세요.', 409);
-    }
     const build = { commit: project.commit, artifact: project.artifact };
-    const version = hash(JSON.stringify([draft.digest, work.approved.at, build, configuration, hash(html)]));
-    return { draft, frame, build, html, changes, configuration, version };
+    const render = (tags: string) => {
+      const html = asset.replace(/<head\b[^>]*>/i, head =>
+        head + '<meta http-equiv="Content-Security-Policy" content="' + offlinePolicy + '">')
+        .replace('<script>', () => tags + '<script>');
+      if (!html.includes('http-equiv="Content-Security-Policy" content="' + offlinePolicy)) {
+        reject('오프라인 프로토타입의 문서 구성을 확인해 주세요.', 409);
+      }
+      const version = hash(JSON.stringify([draft.digest, work.approved!.at, build, configuration, hash(html)]));
+      return { draft, frame, build, html, changes, configuration, version };
+    };
+    const current = render(isolatedStorage + components.map(({ editor, applied }) => composerEditFrame(editor, applied)).join(''));
+    if (!reviewedVersion || reviewedVersion === current.version) return current;
+    const historical = render(historicalIsolatedStorage + components.map(({ editor, applied }) =>
+      historicalComposerEditFrame(editor, applied)).join(''));
+    return historical.version === reviewedVersion ? historical : current;
   }
 
   function handoffPackage(frameId: string, work: ScreenWork, digest: unknown) {
-    const snapshot = handoffPrototype(frameId, work, digest);
     const review = work.handoffReview;
+    const snapshot = handoffPrototype(frameId, work, digest, review?.version);
     if (!review || review.version !== snapshot.version) {
       reject('현재 화면에서 승인 정책의 프로토타입을 실행하고 검수 결과를 기록해 주세요.', 409);
     }

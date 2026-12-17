@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { After, AfterAll, BeforeAll, Given, When, Then, setDefaultTimeout } from '@cucumber/cucumber';
 import { chromium } from 'playwright';
 import { renderBoard } from '../../lib/onboard-board.mjs';
@@ -108,10 +108,14 @@ async function setup(world, { layout = false, workflow = false, observed = false
   world.draft = documentDraftFrom(sample, project, world.frame);
   const snapshot = { revision: 1, screens: { [world.frame.id]: { history: [], draft: world.draft,
     approved: { digest: world.draft.digest, at } } } };
+  const baselineCli = process.env.POLICY_CANVAS_WORKFLOW_SQLITE_BASELINE;
   if (workflow) {
     const design = openScreenCatalog(await readFile(join(state, 'catalog.json'), 'utf8'),
       await readFile(join(state, 'theme.css'), 'utf8'), { id: 'fixture', label: '테마', source: '합성', version: '1' });
-    const { sha256: artifact } = renderWorkflowForm(form, design, true);
+    const baseline = baselineCli && await import(new URL('../lib/conversation-workflow.mjs', pathToFileURL(baselineCli)));
+    const { sha256: artifact } = baseline ? baseline.renderWorkflowForm(form, design, true)
+      : renderWorkflowForm(form, design, true, observed ? 'previous-live' : false);
+    world.prototypeArtifact = artifact;
     const version = { draftDigest: world.draft.digest, artifact };
     const receipt = { id: prototypeId, title: form.title, frameId: world.frame.id };
     snapshot.prototypes = { [prototypeId]: { ...receipt, ...version, form, conversationId: chatId, registeredAt: at } };
@@ -126,7 +130,6 @@ async function setup(world, { layout = false, workflow = false, observed = false
     }
   }
   await writeJson(world.stateFile, snapshot);
-  const baselineCli = process.env.POLICY_CANVAS_WORKFLOW_SQLITE_BASELINE;
   if (workflow && baselineCli) {
     const migration = spawnSync(process.execPath, [baselineCli, 'storage', 'migrate'], {
       cwd: world.root, encoding: 'utf8', timeout: 10_000,
@@ -198,6 +201,10 @@ async function prototype(world) {
   await byId(world, 'open-prototype').click();
   await byId(world, 'run-workflow-prototype').click();
   await world.page.frameLocator('#workflow-prototype-frame').locator('#workflow-submit').waitFor();
+  const src = await byId(world, 'workflow-prototype-frame').getAttribute('src');
+  const response = await fetch(new URL(src, world.origin + '/'));
+  assert.equal(response.status, 200);
+  assert.equal(hash(await response.text()), world.prototypeArtifact);
 }
 async function currentApproval(world) {
   const { state } = await call(world);
