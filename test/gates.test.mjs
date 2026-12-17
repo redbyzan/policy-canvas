@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { AstBuilder, GherkinClassicTokenMatcher, Parser, compile } from '@cucumber/gherkin';
 import { IdGenerator } from '@cucumber/messages';
 import { contract, hash } from '../lib/policy.mjs';
+import { isHtmlAreaPatch } from '../lib/composer-edit.mjs';
 import { reviewPrototypeUrl } from '../lib/review-prototype.mjs';
 import { reviewScreenChange } from '../apps/api/dist/screen-change.js';
 
@@ -18,6 +19,11 @@ const editRule = { frameId: 'layout', component: contract.component, domId: 'com
 const headerRule = { frameId: 'layout', component: 'chat_header', selector: 'header.app-bar', label: '대화 헤더',
   property: 'padding-inline', baseline: '--space-5' };
 const frontendSkill = (await readFile(new URL('../skills/frontend-design/SKILL.md', import.meta.url), 'utf8')).trim();
+
+test('area patch validation preserves CSS token values and refuses backslashes', () => {
+  assert.equal(isHtmlAreaPatch({ styles: { 'padding-left': 'var(--space-2)' } }), true);
+  assert.equal(isHtmlAreaPatch({ styles: { 'padding-left': '\\31px' } }), false);
+});
 
 async function confirmScreenChange(send, route, payload) {
   const preview = await send('screen-change-preview', { ...payload, operation: '/api/' + route });
