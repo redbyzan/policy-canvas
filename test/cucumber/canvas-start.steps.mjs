@@ -130,3 +130,28 @@ Then('각 링크가 가리키는 작업 화면이 열리고 프로젝트에 다�
   await this.page.goto(this.home);
   await openConversations(this);
 });
+
+Given('AI 대화 목록이 기본 시작 화면이고 캔버스에 화면 하나가 남았다', async function () {
+  await launch(this);
+  const page = this.page;
+  await page.getByRole('button', { name: 'AI 대화 목록으로 시작' }).click();
+  await openConversations(this);
+  await page.getByRole('link', { name: '캔버스로 돌아가기' }).click();
+  await page.waitForURL(this.home + 'canvas');
+  await page.frameLocator('#board-frame').frameLocator('iframe.inline-frame')
+    .getByRole('heading', { name: '대화 상세' }).waitFor();
+});
+
+When('사용자가 캔버스에서 마지막 화면을 삭제한다', async function () {
+  await this.page.locator('#delete-screen').click();
+  await this.page.locator('#screen-change-dialog[open]').waitFor();
+  await this.page.locator('#confirm-screen-change').click();
+});
+
+Then('빈 캔버스를 계속 표시하고 다음 프로젝트 진입 시에는 기본값인 AI 대화 목록을 연다', async function () {
+  const page = this.page;
+  await page.locator('#frame-message').getByText('보드가 비어 있습니다.', { exact: true }).waitFor();
+  assert.equal(page.url(), this.home + 'canvas');
+  await page.goto(this.home);
+  await openConversations(this);
+});

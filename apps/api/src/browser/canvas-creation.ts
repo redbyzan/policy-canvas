@@ -451,7 +451,7 @@ export function createCreation({
       if (!navigationState.frames.has(navigationState.selected!)) return;
       void reviewCanvasChange<Pick<ChangeOutcome, 'nextScreen'>>('/api/delete-screen', { frameId: navigationState.selected }, ({ nextScreen }) => {
         const params = nextScreen ? '?' + new URLSearchParams({ screen: nextScreen }) : '';
-        location.replace(projectUrl('/' + params));
+        location.replace(projectUrl('/canvas' + params));
       });
     });
 
