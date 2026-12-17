@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { After, Given, When, Then, setDefaultTimeout } from '@cucumber/cucumber';
 import { chromium } from 'playwright';
-import { api, confirmationPolicy, fixture, unusedPort, waitForServer } from './canvas-fixture.mjs';
+import { api, confirmationPolicy, fixture, selectFixtureModel, unusedPort, waitForServer } from './canvas-fixture.mjs';
 import { hash } from '../../lib/policy.mjs';
 
 setDefaultTimeout(45_000);
@@ -32,6 +32,7 @@ When('사용자가 AI 대화에서 새 화면을 요청하고 시안을 확인�
   this.page.on('pageerror', error => { this.pageError ??= error; });
   await this.page.goto(this.server.origin + this.server.project + '/?screen=target');
   await byId(this, 'ai-toggle').click();
+  await selectFixtureModel(this.page);
   await byId(this, 'message').fill('신청 현황 화면을 만들어 주세요. 검토할 Gherkin도 함께 작성해 주세요.');
   await byId(this, 'talk-send').click();
   const preview = this.page.frameLocator('#authored-screen-preview');
@@ -160,6 +161,7 @@ When('사용자가 참고 파일을 올리고 파일에서 AI 화면 시안을 �
   });
   await board.locator('.canvas-file').getByRole('button', { name: '새 화면 만들기', exact: true }).click();
   await this.page.getByText('참고 파일 · 신청.md', { exact: true }).waitFor();
+  await selectFixtureModel(this.page);
   const create = this.page.getByRole('button', { name: 'AI로 화면 시안 만들기', exact: true });
   if (!await create.isVisible()) await this.page.getByRole('button', { name: '펼치기', exact: true }).click();
   await create.click();

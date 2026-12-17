@@ -84,6 +84,7 @@
         <input type="search" id="conversation-library-filter" placeholder="제목, 화면, 메시지 검색" autocomplete="off" disabled>
       </div>
       <p class="conversation-library-status screen-notes" id="conversation-library-status" role="status">대화를 불러오는 중입니다.</p>
+      <p class="conversation-library-status screen-notes" id="conversation-library-new-error" role="alert" hidden></p>
       <button type="button" class="secondary" id="conversation-library-retry" hidden>다시 불러오기</button>
       <ul class="conversation-library-items" id="conversation-library-items" aria-label="저장된 대화"></ul>
     </section>
@@ -389,18 +390,6 @@
       </section>
     </aside>
   </main>
-  <dialog id="conversation-library-new-dialog" class="conversation-library-new-dialog" aria-labelledby="conversation-library-new-title">
-    <form id="conversation-library-new-form">
-      <h2 id="conversation-library-new-title">새 대화</h2>
-      <label for="conversation-library-new-frame">작업할 화면</label>
-      <select id="conversation-library-new-frame" required></select>
-      <p class="screen-notes" id="conversation-library-new-error" role="status" hidden></p>
-      <div class="policy-actions">
-        <button type="submit" class="primary" id="conversation-library-create">대화 시작</button>
-        <button type="button" class="secondary" id="conversation-library-cancel">취소</button>
-      </div>
-    </form>
-  </dialog>
   <dialog id="implementation-dialog" class="canvas-create-dialog implementation-dialog" aria-labelledby="implementation-title">
     <header>
       <h2 id="implementation-title">제품 테스트</h2>

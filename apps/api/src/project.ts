@@ -1958,19 +1958,21 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       sameRevision(body);
       return respond(res, 201, startPolicyAuthoring(body));
     }
-    if (url.pathname === '/api/conversations' && (isReviewFrameId(body.frameId) || body.start === 'project-policy')) {
+    const projectChat = body.start === 'project-chat';
+    if (url.pathname === '/api/conversations' && (isReviewFrameId(body.frameId) || body.start === 'project-policy' || projectChat)) {
       if (busy) reject('앞선 작업이 끝난 뒤 다시 시도해 주세요.', 409);
       sameRevision(body);
-      const frame = body.start === 'project-policy' ? projectPolicyContext : screens.get(body.frameId as string);
+      const frame = body.start === 'project-policy' || projectChat ? projectPolicyContext : screens.get(body.frameId as string);
       if (!frame) reject('새 대화의 작업 화면을 선택해 주세요.', 409);
       const file = typeof body.canvasFileId === 'string' && /^file-[a-f0-9]{32}$/.test(body.canvasFileId)
         ? state.canvasFiles?.[body.canvasFileId] : undefined;
       const purpose = body.canvasFilePurpose;
-      if (body.canvasFileId !== undefined && (!file || frame !== projectPolicyContext || (purpose !== 'policy' && purpose !== 'screen'))) {
+      if (body.canvasFileId !== undefined && (!file || frame !== projectPolicyContext || projectChat || (purpose !== 'policy' && purpose !== 'screen'))) {
         reject('이 프로젝트 캔버스의 참고 파일과 만들 작업을 확인해 주세요.', 404);
       }
       const id = 'chat-' + randomBytes(16).toString('hex');
       const conversation: Conversation = { id, frameId: frame.id, frameTitle: file?.name ?? frame.title, history: [], updatedAt: new Date().toISOString(),
+        ...(projectChat && { projectChat: true }),
         ...(file && { canvasFileId: file.id, canvasFilePurpose: purpose as 'screen' | 'policy' }) };
       save({ ...state, revision: state.revision + 1, conversations: { ...state.conversations, [id]: conversation } });
       return respond(res, 201, { state: workspaceView(), conversationId: id });
@@ -2494,7 +2496,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         const webScreen = webScreenCard(webText, origin, controller.signal);
         const authoringContext = {
           ...(authoringNow && { policyAuthoring: authoringInstructions(authoringNow, draftAction) }),
-          ...(projectDialogue && { projectStory: true }),
+          ...(projectDialogue && (conversation?.projectChat ? { projectChat: true } : { projectStory: true })),
         };
         const designCatalog = projectDialogue || propose || authoring || conversation?.workflowPolicy || !board || !project ? undefined : screenCatalog;
         // Context dialogue: policy text and registered sources are read through the scoped MCP, not pre-injected.

@@ -35,7 +35,6 @@ import {
   modelStatusLabel,
   modelStorageKey,
   modelsReady,
-  preferredModel,
   requestedPolicyDraft,
   type ComposerModel,
   type ModelsResponse,
@@ -161,7 +160,7 @@ export function createComposer({
     if (el('conversation-tools').hidden && el('conversation-list').matches(':popover-open')) el('conversation-list').hidePopover();
     const storyDiscussion = usesStoryInput();
     const action = pending ? '중지' : editState.screenEditing ? '시안 만들기' : storyDiscussion ? '스토리 의견 보내기' : '보내기';
-    const disabled = pending ? pending.cancelling : activity.busy || !conversationState.ready || !frame || Boolean(editState.openingAreaRequest) || (editState.screenEditing
+    const disabled = pending ? pending.cancelling : activity.busy || !conversationState.selectedModel || !frame || Boolean(editState.openingAreaRequest) || (editState.screenEditing
       ? !editState.screenEditing.selected || editState.screenEditing.original || !message().value.trim()
       : !message().value.trim() && !attachmentsCommands.attachmentDrafts.get(conversationsCommands.conversationKey(frameId, false))?.length);
     const suggestion = composerSuggestion();
@@ -272,7 +271,7 @@ export function createComposer({
       for (const id of ['policy-authoring-area', 'policy-authoring-question', 'policy-authoring-open-questions', 'policy-authoring-hint']) el(id).hidden = true;
       revise.hidden = true;
       propose.hidden = wrapper.hidden;
-      propose.disabled = activity.busy || !conversationState.ready || !frame;
+      propose.disabled = activity.busy || !conversationState.selectedModel || !frame;
       propose.textContent = draft ? '수정 초안 작성' : '정책 초안 작성';
       propose.classList.remove('primary');
       return;
@@ -291,7 +290,7 @@ export function createComposer({
     el('policy-authoring-question').textContent = waiting?.question ? 'AI 질문 · ' + waiting.question + ' 아래 입력창에 답변해 주세요.' : '';
     el('policy-authoring-open-questions').hidden = !(show && questions.length);
     el('policy-authoring-open-questions').replaceChildren(...questions.map(text => Object.assign(document.createElement('li'), { textContent: text })));
-    const hint = failure || (!conversationState.ready ? 'AI 모델 연결을 확인한 뒤 초안을 작성할 수 있습니다.' : '');
+    const hint = failure || (!conversationState.selectedModel ? 'AI 모델을 선택한 뒤 초안을 작성할 수 있습니다.' : '');
     el('policy-authoring-hint').hidden = !(show && hint) || Boolean(pending);
     el('policy-authoring-hint').textContent = hint;
     el('policy-authoring-hint').classList.toggle('error', Boolean(failure));
@@ -306,12 +305,15 @@ export function createComposer({
   }
 
   async function ensureModelReady(frameId: string) {
-    if (conversationState.ready) return true;
     const key = conversationsCommands.conversationKey(frameId);
-    try { await loadModels(true); } catch { /* The visible hint below explains the retry. */ }
+    if (!conversationState.ready) {
+      try { await loadModels(true); } catch { /* The visible hint below explains the retry. */ }
+    }
     if (conversationState.ready) {
       conversationState.policyStartFailures.delete(key);
-      return true;
+      if (conversationState.selectedModel) return true;
+      openModelPicker();
+      return false;
     }
     conversationState.policyStartFailures.set(key, 'AI 모델에 연결하지 못했습니다. 연결을 확인한 뒤 다시 시도해 주세요.');
     renderComposer();
@@ -364,7 +366,14 @@ export function createComposer({
 
   let availableModels: ComposerModel[] = [];
   function selectModel(model: ComposerModel | undefined, fallback?: string) {
+    conversationState.selectedModel = model?.id ?? '';
     modelPicker.set(modelSelection(model, localStorage, fallback));
+  }
+
+  function openModelPicker() {
+    const trigger = el('model');
+    trigger.focus({ preventScroll: true });
+    if (!el('model-picker').matches(':popover-open')) trigger.click();
   }
 
   async function loadModels(refresh = false) {
@@ -373,10 +382,11 @@ export function createComposer({
       const data = await request<ModelsResponse>('/api/models' + (refresh ? '?refresh=1' : ''));
       conversationState.ready = modelsReady(data);
       availableModels = conversationState.ready ? data.models : [];
-      const preferred = preferredModel(availableModels, localStorage.getItem(modelStorageKey));
+      const savedId = localStorage.getItem(modelStorageKey);
+      const saved = availableModels.find(model => model.id === savedId);
       const status = modelStatusLabel(data.status);
       modelPicker.set({ models: availableModels, status: conversationState.ready ? '' : status });
-      selectModel(preferred, status);
+      selectModel(saved, conversationState.ready ? '모델 선택' : status);
       shellCommands.renderWork();
     } finally { modelPicker.set({ refreshing: false }); }
   }
@@ -390,9 +400,11 @@ export function createComposer({
 
   function loadComposer() {
     message().value = conversationState.messageDrafts.get(conversationsCommands.conversationKey()) ?? '';
+    const entry = conversationsCommands.currentConversation();
     conversationState.messageGuide = editState.screenEditing ? (editState.screenEditing.editor.property === 'html-area' ? '선택한 영역에서 바꿀 내용을 적어 주세요.'
       : designPropertyLabel(editState.screenEditing.editor.property) + ' 변경을 설명해 주세요.') :
-      conversationsCommands.isProjectPolicyConversation(conversationsCommands.currentConversation()) ? '정할 정책이나 다음 작업을 AI에게 설명해 주세요.' : defaultMessageGuide;
+      entry?.projectChat ? '메시지를 입력하세요.' :
+        conversationsCommands.isProjectPolicyConversation(entry) ? '정할 정책이나 다음 작업을 AI에게 설명해 주세요.' : defaultMessageGuide;
   }
 
   function mount() {
@@ -428,6 +440,7 @@ export function createComposer({
         if (!model) return;
         selectModel(model);
         localStorage.setItem(modelStorageKey, id);
+        shellCommands.renderWork();
         if (modelPicker.get().efforts.length) {
           el('model-effort').focus({ preventScroll: true });
           return;
@@ -477,6 +490,7 @@ export function createComposer({
 
     talk.addEventListener('submit', event => {
       event.preventDefault();
+      if (!conversationState.selectedModel) return;
       if (usesStoryInput() && message().value.trim() && !activity.busy) {
         workflowCommands.submitStory(conversationsCommands.currentConversation());
         return;
@@ -499,6 +513,7 @@ export function createComposer({
     loadModels,
     mount,
     openDialogue,
+    openModelPicker,
     proposeFromAuthoring,
     renderComposer,
     renderContext,

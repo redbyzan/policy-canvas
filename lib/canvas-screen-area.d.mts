@@ -38,6 +38,7 @@ export type AreaSelectionActions = {
   edit: () => void;
   selectParent: () => void;
   detach: () => void;
+  selectModel: () => void;
 };
 /** The selection composer starts hidden; `form` and `message` are the elements the mount rendered. */
 export declare function mountAreaSelection(

@@ -58,7 +58,7 @@ type BoardAreaItem = {
 };
 type EditItem = { designRevision?: string; component?: string };
 type AreaCommands = {
-  composerCommands: Pick<ReturnType<typeof createComposer>, 'renderComposer' | 'loadComposer' | 'sendDialogue' | 'setEditingPlaceholder'>;
+  composerCommands: Pick<ReturnType<typeof createComposer>, 'renderComposer' | 'loadComposer' | 'openModelPicker' | 'sendDialogue' | 'setEditingPlaceholder'>;
   conversationsCommands: Pick<ReturnType<typeof createConversations>, 'saveHistoryPosition' | 'conversationKey'>;
   creationCommands: Pick<ReturnType<typeof createCreation>, 'reviewCanvasChange'>;
   navigationCommands: Pick<ReturnType<typeof createNavigation>, 'openTab' | 'select'>;
@@ -107,6 +107,11 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
     },
     selectParent: () => boardAction('workspace:area-parent'),
     detach: detachArea,
+    selectModel() {
+      policyState.reviewFrame = undefined;
+      navigationCommands.openTab('ai');
+      composerCommands.openModelPicker();
+    },
   });
   const { form: areaComposer, message: areaMessage } = selectionView;
   const manualFields = el('area-edit-fields');
@@ -581,8 +586,8 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
       canDirectEdit: Boolean(html),
       canSelectParent: Boolean(html?.hasParent),
       locked,
-      ready: conversationState.ready,
-      canSend: Boolean(visible && conversationState.ready && !locked && areaMessage.value.trim()),
+      ready: Boolean(conversationState.selectedModel),
+      canSend: Boolean(visible && conversationState.selectedModel && !locked && areaMessage.value.trim()),
       attachedLabel: attached && (attached.label ?? ''),
       clearAttached: !editState.screenEditing,
     });

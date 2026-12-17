@@ -31,11 +31,6 @@ export const labelWithEffort = (label: string, effort: string) => effort ? label
 export const modelStatusLabel = (status: string) => modelStatuses.get(status) ?? '모델 연결 필요';
 export const modelsReady = (data: ModelsResponse) => data.status === 'ready' && data.models.length > 0;
 
-/** The saved model when still offered, else the server default, else the first model. */
-export function preferredModel(models: readonly ComposerModel[], savedId: string | null): ComposerModel | undefined {
-  return models.find(item => item.id === savedId) || models.find(item => item.default) || models[0];
-}
-
 /** The picker view for a model; a stored effort applies only while the model still supports it. */
 export function modelSelection(model: ComposerModel | undefined, storage: EffortStorage, fallback = '모델 연결 필요'): ModelPickerSelection {
   const supported = model?.reasoningEfforts ?? [];

@@ -173,7 +173,7 @@ export function createConversations({
       query ? '검색 조건에 맞는 대화가 없습니다.' : '이 프로젝트에 저장된 대화가 없습니다.';
     if (ui['conversation-library-status']!.textContent !== statusText) ui['conversation-library-status']!.textContent = statusText;
     ui['conversation-library-filter']!.disabled = !entries.length;
-    shellView.setLibraryNewDisabled(activity.busy || !navigationState.frames.size);
+    shellView.setLibraryNewDisabled(activity.busy || !workspaceState.projectPolicyContext);
     ui['conversation-library-retry']!.hidden = true;
     viewsFor().renderLibrary(filtered.map(entry => {
       const date = new Date(entry.updatedAt);
@@ -188,7 +188,7 @@ export function createConversations({
     }));
     ui['conversation-library-empty-title']!.textContent = entries.length ? '대화를 선택하세요' : '첫 대화를 시작하세요';
     ui['conversation-library-empty-copy']!.textContent = entries.length ? '진행 중인 정책, 화면, 프로토타입을 이어서 확인할 수 있습니다.' :
-      '작업 기준 화면을 고르면 같은 프로젝트에서 대화를 시작합니다.';
+      '새 대화를 열고 메시지를 입력하세요.';
   }
 
   function renderConversationLibraryDetail() {
@@ -420,34 +420,18 @@ export function createConversations({
     });
 
     ui['conversation-library-new']!.addEventListener('click', () => {
-      const select = ui['conversation-library-new-frame']!;
-      select.replaceChildren(...Array.from(navigationState.frames.values(), frame => new Option(frame.title, frame.id)));
-      if (navigationState.selected && navigationState.frames.has(navigationState.selected)) select.value = navigationState.selected;
-      ui['conversation-library-new-error']!.hidden = true;
-      (ui['conversation-library-new-dialog'] as HTMLDialogElement).showModal();
-      select.focus();
-    });
-
-    ui['conversation-library-cancel']!.addEventListener('click', () => (ui['conversation-library-new-dialog'] as HTMLDialogElement).close());
-
-    ui['conversation-library-new-form']!.addEventListener('submit', event => {
-      event.preventDefault();
-      const frameId = ui['conversation-library-new-frame']!.value ?? '';
-      if (activity.busy || !navigationState.frames.has(frameId)) return;
-      const submit = ui['conversation-library-create']!;
+      if (activity.busy || !workspaceState.projectPolicyContext) return;
       const error = ui['conversation-library-new-error']!;
-      submit.disabled = true;
       error.hidden = true;
       void shellCommands.perform('', async () => {
         try {
-          const result = await request<NewConversation>('/api/conversations', { frameId });
+          const result = await request<NewConversation>('/api/conversations', { start: 'project-chat' });
           workspaceState.state = result.state;
-          (ui['conversation-library-new-dialog'] as HTMLDialogElement).close();
-          if (activateConversation(result.conversationId, true)) ui['conversation-library-detail-title']!.focus({ preventScroll: true });
+          if (activateConversation(result.conversationId, true)) ui.message!.focus({ preventScroll: true });
         } catch (failure) {
           error.textContent = failure instanceof Error ? failure.message : String(failure);
           error.hidden = false;
-        } finally { submit.disabled = false; }
+        }
       });
     });
 

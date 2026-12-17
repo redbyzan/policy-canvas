@@ -34,7 +34,7 @@ jobs:
           done
           npm exec -- cucumber-js --import test/cucumber/canvas-product.steps.mjs policies/projects/{canvas-zoom,ai-existing-state,canvas-instance,policy-approval-detail,canvas-file-upload,canvas-minimap}.feature
           npm exec -- cucumber-js --import test/cucumber/ai-a2ui-screen.steps.mjs policies/projects/ai-a2ui-screen.feature
-          npm exec -- cucumber-js --import test/cucumber/canvas-start.steps.mjs policies/projects/canvas-start-screen.feature
+          npm exec -- cucumber-js --import test/cucumber/canvas-start.steps.mjs policies/projects/canvas-start-screen.feature policies/projects/canvas-ai-conversation-start.feature
       - name: Pack and verify a clean installation
         shell: bash
         run: |

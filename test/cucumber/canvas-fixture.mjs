@@ -114,7 +114,7 @@ if (process.argv.includes('--version')) {
       }
       return;
     }
-    const results = { 'account/read': { account: { type: 'chatgpt' } }, 'model/list': { data: [{ model: 'fixture-model' }] },
+    const results = { 'account/read': { account: { type: 'chatgpt' } }, 'model/list': { data: [{ model: 'fixture-model', isDefault: true }] },
       'config/read': { config: {} },
       'thread/start': { thread: { id: 'fixture-thread' }, activePermissionProfile: { id: 'policy-canvas' } }, 'mcpServerStatus/list': { data: [] } };
     console.log(JSON.stringify({ id, result: results[method] ?? {} }));
@@ -256,6 +256,11 @@ if (process.argv.includes('--version')) {
       await rm(directory, { recursive: true, force: true });
     },
   };
+}
+
+export async function selectFixtureModel(page, trigger = '#model') {
+  await page.locator(trigger).click();
+  await page.locator('#model-options').getByRole('button', { name: 'fixture-model', exact: true }).click();
 }
 
 export async function api(server, route = '/api/workspace', body) {

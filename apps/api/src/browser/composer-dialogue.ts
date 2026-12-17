@@ -96,7 +96,7 @@ export function createDialogueRequests({
     const screenSelection = area && anchor;
     const conversationId = editing ? undefined : conversationsCommands.currentConversation(frameId)?.id;
     const files = intent === 'chat' && !areaRequest ? attachmentsCommands.attachmentDrafts.get(key) ?? [] : [];
-    if (activity.busy || editState.openingAreaRequest || !conversationState.ready || !frameId || (composingMessage && !text && !files.length) ||
+    if (activity.busy || editState.openingAreaRequest || !model || !frameId || (composingMessage && !text && !files.length) ||
         (editing && (!editState.screenEditing?.selected || frameId !== editor?.frameId))) return;
     const authoringEntry = editing ? undefined : conversationsCommands.currentConversation(frameId);
     const startDigest = work(frameId).draft?.digest;

@@ -88,6 +88,7 @@ export interface PolicyAuthoring {
 }
 
 export interface Conversation extends ConversationContent {
+  projectChat?: true;
   policyAuthoring?: PolicyAuthoring;
   proposedStory?: PolicyStoryPlan & { digest: string; historyLength: number };
   id: string;
