@@ -33,6 +33,7 @@
       "apps/api/src/browser/canvas-file-actions.ts",
       "apps/api/src/browser/canvas-screen-authoring.ts",
       "apps/api/src/browser/canvas-workspace-view.ts",
+      "apps/web/src/canvas/workspace/shell.tsx",
       "apps/api/src/browser/canvas-context.ts",
       "apps/api/src/browser/canvas-state.ts",
       "apps/api/src/browser/canvas-routes.ts",
@@ -689,8 +690,8 @@
             "description": "승인된 이전 버전과 승인 시각"
           },
           {
-            "path": "apps/api/src/browser/canvas-workspace-view.ts",
-            "anchor": "el('policy-status').textContent =",
+            "path": "apps/web/src/canvas/workspace/shell.tsx",
+            "anchor": "id=\"policy-status\" data-approved=",
             "lines": 3,
             "description": "검토 대기 중인 별도 초안 버전 표시"
           }
@@ -726,9 +727,9 @@
             "description": "정확한 링크 버전과 현재 버전 비교"
           },
           {
-            "path": "apps/api/src/browser/canvas-workspace-view.ts",
-            "anchor": "el('policy-link-change').hidden = !staleLink",
-            "lines": 7,
+            "path": "apps/web/src/canvas/workspace/shell.tsx",
+            "anchor": "id=\"policy-link-change\" hidden={hidden}",
+            "lines": 5,
             "description": "현재 검토 링크 표시"
           },
           {

@@ -94,6 +94,61 @@ export type WorkspaceSummaryFeed = {
   setSpecifications: (rows: readonly SpecificationRow[]) => void;
 };
 
+export type WorkspaceShellControls = {
+  overviewHidden: boolean;
+  screenEdit: { hidden: boolean; disabled: boolean; pressed: boolean; label: string };
+  resumeEdit: { hidden: boolean; disabled: boolean; title: string };
+  reviewImport: { hidden: boolean; disabled: boolean };
+  noLinkedPolicyHidden: boolean;
+  draft: { title: string; status: string; approved: boolean; readHidden: boolean; disabled: boolean; note: string };
+  staleReview: { hidden: boolean; current?: { href: string; label: string } };
+  records: { hidden: boolean; previousHidden: boolean; historyHidden: boolean; historyHref: string };
+  policyActions: { editHidden: boolean; writeDisabled: boolean; sendHidden: boolean; sendDisabled: boolean };
+};
+
+export const workspacePanelTabs = ['screen', 'policy', 'prototype', 'ai'] as const;
+export type WorkspacePanelTab = typeof workspacePanelTabs[number];
+export type WorkspaceShellNavigation = {
+  compact: boolean;
+  tab: WorkspacePanelTab;
+  propertiesOpen: boolean;
+  policyWork: boolean;
+  conversation: boolean;
+  title: string;
+  screenType: string;
+  screenTypeHidden: boolean;
+  returnChatHidden: boolean;
+};
+
+export type WorkspaceShellSlots = {
+  toolbar: HTMLElement;
+  libraryNew: HTMLElement;
+  returnChat: HTMLElement;
+  heading: HTMLElement;
+  staleReview: HTMLElement;
+  noLinkedPolicy: HTMLElement;
+  draftHeading: HTMLElement;
+  readDraft: HTMLElement;
+  draftNote: HTMLElement;
+  records: HTMLElement;
+  policyActions: HTMLElement;
+};
+export type WorkspaceShellHost = {
+  documentBody: HTMLElement;
+  workspace: HTMLElement;
+  inspector: HTMLElement;
+  overview: HTMLElement;
+  draftCard: HTMLElement;
+  panels: Record<WorkspacePanelTab, HTMLElement>;
+};
+export type WorkspaceDraftPresentation = { cardHidden: boolean; documentHidden: boolean };
+export type WorkspaceShellView = {
+  setControls: (controls: WorkspaceShellControls) => void;
+  setNavigation: (navigation: Partial<WorkspaceShellNavigation>) => void;
+  setLibraryNewDisabled: (disabled: boolean) => void;
+  setDraftPresentation: (presentation: WorkspaceDraftPresentation) => void;
+};
+
 export type ProductTestReport = {
   title: string;
   evidence: ImplementationEvidence[];
