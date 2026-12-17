@@ -62,7 +62,7 @@ test('browser copy and the Codex queue import the shared message module and the 
   assert.match(app, /from '\.\/development-request-message\.mjs'/);
   assert.match(app, /developmentRequestMessage\(\{ projectId: session\.projectId/);
   assert.match(codex, /developmentRequestMessage\(\{ \.\.\.notice, notice: true, origin \}\)/);
-  assert.match(project, /\['\/development-request-message\.mjs', \['development-request-message\.mjs', 'text\/javascript'\]\]/);
+  assert.match(project, /\['\/development-request-message\.mjs', \['development-request-message\.mjs', 'text\/javascript', contractsRoot\]\]/);
 });
 
 const source = 'Feature: Apply\n\n  Scenario: Empty name shows an error\n    Given the form is open\n    When the name is empty\n    Then an error appears\n';

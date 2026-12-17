@@ -5,6 +5,7 @@ import { conversationActive, formatReviewTime, notice, projectUrl, request, ui, 
 import { activity, editState, navigationState, policyState, workspaceState } from './canvas-state.js';
 import { parseStateEvent, verificationCases, workflowStates } from './workflow-machine.mjs';
 
+import type { MessagePayloadOnWire, WorkflowFrameMessage, WorkflowVerifyCommand } from '../../../../packages/contracts/dist/frame-messages.mjs';
 import type { WorkflowEdgeDef } from '../../../../lib/canvas-workflow.mjs';
 import type { WorkflowPrototypeView } from '../../../../lib/canvas-preview.mjs';
 import type { Conversation, Workspace } from '../workspace.js';
@@ -408,15 +409,16 @@ export function createWorkflow({ composerCommands, conversationsCommands, policy
         cleanup();
         reject(new Error('프로토타입이 응답하지 않았습니다. 처음부터 실행해 다시 검수하세요.'));
       }, 7000);
-      window.addEventListener('message', event => {
-        if (event.source !== source || event.origin !== 'null' || event.data?.type !== 'policy-canvas:prototype-verification' ||
-            event.data.runId !== runId || !Array.isArray(event.data.observations) ||
-            (live && event.data.channel !== channel)) return;
+      window.addEventListener('message', (event: MessageEvent<MessagePayloadOnWire<WorkflowFrameMessage> | null>) => {
+        const { data } = event;
+        if (event.source !== source || event.origin !== 'null' || data?.type !== 'policy-canvas:prototype-verification' ||
+            data.runId !== runId || !Array.isArray(data.observations) ||
+            (live && data.channel !== channel)) return;
         cleanup();
         if (prototypeDialog !== session || session.channel !== channel) reject(new Error('실행이 바뀌었습니다.'));
-        else resolve(event.data.observations);
+        else resolve(data.observations);
       }, { signal: controller.signal });
-      source!.postMessage({ type: 'policy-canvas:verify-prototype', runId, channel }, '*');
+      source!.postMessage({ type: 'policy-canvas:verify-prototype', runId, channel } satisfies WorkflowVerifyCommand, '*');
     });
   }
 

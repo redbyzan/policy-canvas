@@ -19,6 +19,7 @@ export { mountGitHubHandoffView, mountHandoffReviewView } from './development/ha
 export { mountDevelopmentApprovalView } from './development/approval.tsx';
 export { renderPolicyDocument, renderPolicyStory } from './policy-review/render.tsx';
 export { isWorkbenchApproved, mountBatchWorkView, workbenchPolicyStatus } from './workbench/view.tsx';
+export { mountWorkspaceShell } from './workspace/shell.tsx';
 export { mountWorkspaceSummary } from './workspace/index.ts';
 export { mountScreenRegistration, renderChangeScope as renderReactChangeScope } from './screen-creation/index.ts';
 export { mountPmReview, mountPreviewOverview, mountPrototypePanel, mountWorkflowDialog, mountWorkflowHistory, mountWorkflowMachine } from './preview/index.ts';

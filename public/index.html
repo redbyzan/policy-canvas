@@ -65,9 +65,7 @@
       <div class="toolbar-work" role="group" aria-label="화면과 참고 자료 작업">
         <input id="canvas-file-picker" type="file" multiple hidden>
         <button id="canvas-file-upload" type="button" class="tool" disabled>파일 올리기</button>
-        <button id="edit-screen" type="button" class="secondary" aria-pressed="false" hidden>AI로 화면 수정</button>
-        <button id="resume-screen-edit" type="button" class="primary" hidden>수정 이어가기</button>
-        <button id="review-bridge-import" type="button" class="tool" hidden>검토 가져오기</button>
+        <span id="workspace-screen-tools-slot" class="react-slot"></span>
         <span id="navigation-work-slot" class="react-slot"></span>
       </div>
     </nav>
@@ -79,7 +77,7 @@
           <h1 id="conversation-library-title" tabindex="-1">AI 대화 목록</h1>
           <p id="conversation-library-project" class="screen-notes"></p>
         </div>
-        <button type="button" class="primary" id="conversation-library-new" disabled>새 대화</button>
+        <span id="workspace-library-new-slot" class="react-slot"></span>
       </div>
       <div class="conversation-library-search">
         <label class="sr-only" for="conversation-library-filter">대화 검색</label>
@@ -125,10 +123,10 @@
             <h2 id="conversation-library-detail-title" tabindex="-1"></h2>
             <p id="conversation-library-detail-frame" class="screen-notes"></p>
           </div>
-          <button type="button" class="tool" id="conversation-library-return-chat" hidden>대화로 돌아가기</button>
+          <span id="workspace-library-return-slot" class="react-slot"></span>
           <a class="tool" id="conversation-library-open-canvas">캔버스에서 열기</a>
         </div>
-        <div class="selection"><p id="screen-type" class="eyebrow"></p><h1 id="screen-title" tabindex="-1">선택한 화면</h1></div>
+        <div class="selection" id="workspace-heading-slot"></div>
         <div class="inspector-actions">
           <div id="area-edit-history-slot" class="react-slot"></div>
           <span id="navigation-close-slot" class="react-slot"></span>
@@ -169,17 +167,14 @@
       </section>
       <section id="panel-policy" class="panel" hidden>
         <div class="panel-scroll policy-scroll">
-          <div class="section" id="policy-link-change" hidden>
-            <p role="status">이 링크가 가리키는 정책 버전이 바뀌었습니다.</p>
-            <a id="current-version-link" class="secondary" hidden>현재 버전 검토</a>
-          </div>
+          <div id="workspace-policy-stale-slot" class="react-slot"></div>
           <a id="workflow-policy-chat" class="workflow-return-link" hidden>제작 대화로 돌아가기</a>
           <section id="policy-request-context" class="section" aria-labelledby="policy-request-title" tabindex="-1" hidden>
             <h2 id="policy-request-title">화면 수정 요청</h2>
             <p id="policy-request-area" class="screen-notes"></p>
             <p id="policy-request-text"></p>
           </section>
-          <p id="no-linked-policy" class="screen-notes" hidden>이 화면에 연결된 정책이 없습니다.</p>
+          <div id="workspace-no-policy-slot" class="react-slot"></div>
           <div id="policy-prototype-host" class="react-slot"></div>
           <div id="linked-policies" class="linked-policies" aria-label="연결된 정책" hidden></div>
           <section class="policy-card" id="policy-read" aria-labelledby="policy-doc-title" hidden>
@@ -205,14 +200,12 @@
           </section>
           <div id="policy-editor-slot" class="react-slot"></div>
           <section class="policy-card" id="draft-content" aria-labelledby="draft-policy-title" hidden>
-            <p class="policy-card-status" id="policy-status"></p>
-            <h2 id="draft-policy-title">작성한 정책</h2>
+            <div id="workspace-draft-heading-slot" class="react-slot"></div>
             <div class="policy-card-actions">
-              <button type="button" id="read-draft" class="secondary policy-document-button" aria-haspopup="dialog">승인할 정책 보기</button>
-              <button type="button" id="open-draft-policy-document" class="secondary policy-document-button" aria-haspopup="dialog" hidden>정책 내용 보기</button>
+              <span id="workspace-read-draft-slot" class="react-slot"></span>
               <button type="button" id="open-draft-implementation" class="tool" aria-haspopup="dialog">제품 테스트</button>
             </div>
-            <p id="review-note"></p>
+            <div id="workspace-draft-note-slot" class="react-slot"></div>
           </section>
           <section id="proposals" class="policy-proposals" aria-labelledby="proposals-title" hidden>
             <header class="policy-section-heading">
@@ -235,20 +228,9 @@
               <button type="button" id="link-existing" class="primary">기존 정책 연결</button>
             </div>
           </details>
-          <details class="policy-utility" id="policy-records" hidden>
-            <summary>정책 기록 및 개발 요청</summary>
-            <details id="previous" hidden><summary>이전 정책 내용</summary><div id="previous-source" class="policy-document-content"></div></details>
-            <div class="policy-card-actions">
-              <a id="review-history" hidden>승인 기록 보기</a>
-            </div>
-          </details>
+          <div id="workspace-policy-records-slot" class="react-slot"></div>
         </div>
-        <div class="panel-footer">
-          <button type="button" id="send-development-request" class="secondary" aria-haspopup="dialog" hidden>개발 요청</button>
-          <button type="button" id="edit-policy-draft" class="secondary" hidden>초안 수정</button>
-          <button type="button" id="write-with-ai" class="secondary" disabled>AI와 정책 작성</button>
-          <button type="button" id="write-manually">직접 초안 작성</button>
-        </div>
+        <div class="panel-footer" id="workspace-policy-actions-slot"></div>
       </section>
       <section id="panel-ai" class="panel ai-panel" hidden>
         <div id="area-edit-fields" class="area-edit-fields" hidden></div>

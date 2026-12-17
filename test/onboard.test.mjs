@@ -180,12 +180,12 @@ test('onboard registers isolated HTML-only screens with explicit and automatic s
     assert.match(frame.headers.get('content-security-policy'), /default-src 'none'.*sandbox allow-scripts allow-forms/);
     const source = await frame.text();
     assert.match(source, /data-policy-canvas-pick/);
-    assert.match(source, /const inspect = true/);
+    assert.match(source, /"inspect":true/);
     assert.match(source, /Screen 1/);
     assert.doesNotMatch(source, /Screen 0/);
     const ordinary = await (await fetch(origin + '/frame?html=preferences')).text();
-    assert.match(ordinary, /const inspect = false/);
-    assert.match(ordinary, /event\.target\.closest\(sections\)/);
+    assert.match(ordinary, /"inspect":false/);
+    assert.match(ordinary, /target\.closest\(sections\)/);
     assert.equal((await fetch(origin + '/frame?html=missing')).status, 404);
     const screenSelection = { artifact: manifest.frames[1].html.sha256, label: '본문',
       anchor: { cssPath: '#content', stableId: 'content', tagName: 'main' }, section: { kind: 'section', title: '본문' } };
@@ -530,9 +530,14 @@ test('restarting without Codex cannot replace a declined development request for
     assert.equal(response.status, 200);
     assert.equal((await response.json()).request.id, requestId);
     assert.equal((await get('development-requests?id=' + requestId)).status, 409);
-    const served = await fetch(origin + '/development-request-message.mjs');
-    assert.equal(served.status, 200);
-    assert.match(await served.text(), /policy_canvas_confirm_development_request/);
+    const sharedModules = ['development-request-message', 'attachment-rules', 'composer-edit', 'review-bridge-import', 'review-prototype'];
+    for (const name of sharedModules) {
+      const served = await fetch(origin + '/' + name + '.mjs');
+      assert.equal(served.status, 200, name);
+      assert.match(served.headers.get('content-type') ?? '', /^text\/javascript\b/, name);
+      const compiled = readFileSync(new URL('../packages/contracts/dist/' + name + '.mjs', import.meta.url));
+      assert.deepEqual(Buffer.from(await served.arrayBuffer()), compiled, name);
+    }
     const { requests } = await (await get('development-outbox')).json();
     assert.deepEqual(requests.map(item => [item.id, item.status]), [[requestId, 'declined']]);
 

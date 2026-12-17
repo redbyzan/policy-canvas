@@ -12,7 +12,7 @@ import { createComposer } from './canvas-composer.js';
 import { createArea } from './canvas-screen-editing.js';
 import { createAttachments } from './canvas-attachments.js';
 import { createPreview } from './canvas-preview.js';
-import { createShell } from './canvas-workspace-view.js';
+import { createShell, createWorkspaceShell } from './canvas-workspace-view.js';
 import { createDelivery } from './canvas-development.js';
 import { createTests } from './canvas-implementation-panel.js';
 import { createFiles } from './canvas-file-actions.js';
@@ -43,6 +43,8 @@ const authoringCommands = {} as ReturnType<typeof createAuthoring>;
 const outboxCommands = {} as ReturnType<typeof createOutbox>;
 const webCommands = {} as ReturnType<typeof createWeb>;
 
+const shellView = createWorkspaceShell();
+
 Object.assign(startupCommands, createStartup({
   composerCommands,
   conversationsCommands,
@@ -54,6 +56,7 @@ Object.assign(startupCommands, createStartup({
   shellCommands,
 }));
 Object.assign(navigationCommands, createNavigation({
+  shellView,
   areaCommands,
   composerCommands,
   conversationsCommands,
@@ -61,6 +64,7 @@ Object.assign(navigationCommands, createNavigation({
   testsCommands,
 }));
 Object.assign(conversationsCommands, createConversations({
+  shellView,
   areaCommands,
   attachmentsCommands,
   composerCommands,
@@ -80,6 +84,7 @@ Object.assign(creationCommands, createCreation({
   shellCommands,
 }));
 Object.assign(policyCommands, createPolicy({
+  shellView,
   areaCommands,
   composerCommands,
   conversationsCommands,
@@ -149,6 +154,7 @@ Object.assign(shellCommands, createShell({
   previewCommands,
   reviewCommands,
   summary,
+  view: shellView,
   testsCommands,
   workflowCommands,
 }));

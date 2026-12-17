@@ -46,6 +46,7 @@
     "build:cached": "npm run build",
     "typecheck": "turbo run typecheck --cache=local:rw --no-update-notifier",
     "start": "node server.mjs",
+    "preimport:chat": "npm run build -- --filter=@policy-canvas/contracts",
     "import:chat": "node scripts/import-chat.mjs",
     "test": "turbo run test:node --cache=local:rw --no-update-notifier",
     "test:node": "node --test test/*.test.mjs",

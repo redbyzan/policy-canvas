@@ -1,4 +1,4 @@
-import type { WorkspaceSummaryFeed, ConversationViews, ConversationViewSlots, AttachmentViewHost, AttachmentViews, ProductTestOverviewState, ProductTestReport, ProductTestViewHost, ProductTestViews } from '@policy-canvas/contracts/canvas';
+import type { WorkspaceShellHost, WorkspaceShellSlots, WorkspaceShellView, WorkspaceSummaryFeed, ConversationViews, ConversationViewSlots, AttachmentViewHost, AttachmentViews, ProductTestOverviewState, ProductTestReport, ProductTestViewHost, ProductTestViews } from '@policy-canvas/contracts/canvas';
 
 export function mountAttachmentViews(options: AttachmentViewHost): AttachmentViews;
 
@@ -42,3 +42,5 @@ export { mountPmReview, mountPreviewOverview, mountPrototypePanel } from '../../
 export type WorkspaceSummarySlots = { notes: HTMLElement; policy: HTMLElement; details: HTMLElement };
 export type WorkspaceSummaryActions = { openPolicy: () => void; showScreen: (id: string) => void };
 export function mountWorkspaceSummary(slots: WorkspaceSummarySlots, actions: WorkspaceSummaryActions): WorkspaceSummaryFeed;
+
+export function mountWorkspaceShell(slots: WorkspaceShellSlots, host: WorkspaceShellHost): WorkspaceShellView;

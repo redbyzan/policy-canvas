@@ -1,3 +1,4 @@
+import type { WorkspaceShellView } from '@policy-canvas/contracts/canvas';
 import { canvasHistory } from './canvas-context.js';
 import { mountPolicyDraftEditor } from './canvas-react/canvas.js';
 import {
@@ -42,6 +43,7 @@ type PolicyOptions = {
   navigationCommands: Pick<ReturnType<typeof createNavigation>, 'openTab' | 'select'>;
   previewCommands: Pick<ReturnType<typeof createPreview>, 'selectScenario' | 'runExample'>;
   reviewCommands: Pick<ReturnType<typeof createReview>, 'inspectionFor' | 'setInlinePolicy' | 'openSavedDraftReview'>;
+  shellView: Pick<WorkspaceShellView, 'setDraftPresentation'>;
   shellCommands: { perform: (message: string, action: () => Promise<void>) => Promise<void>; renderWork: () => void };
   workflowCommands: {
     workflowForScreen: (id?: string) => Conversation | undefined;
@@ -66,6 +68,7 @@ export function createPolicy({
   navigationCommands,
   previewCommands,
   reviewCommands,
+  shellView,
   shellCommands,
   workflowCommands,
 }: PolicyOptions) {
@@ -112,8 +115,10 @@ export function createPolicy({
     const { draft } = work(id);
     const source = viewableDraftSource(id);
     const shownAsApproved = approved(id) && policyState.policyId === 'workspace:approved';
-    el('draft-content').hidden = !draft || policyState.editingFrame === id || shownAsApproved;
-    el('open-draft-policy-document').hidden = !source || shownAsApproved || !(approved(id) || declined(id) || !currentDraft(id));
+    shellView.setDraftPresentation({
+      cardHidden: !draft || policyState.editingFrame === id || shownAsApproved,
+      documentHidden: !source || shownAsApproved || !(approved(id) || declined(id) || !currentDraft(id)),
+    });
   }
 
   function activePolicy(id: string | undefined): CanvasPolicy | undefined {

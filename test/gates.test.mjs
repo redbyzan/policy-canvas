@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { AstBuilder, GherkinClassicTokenMatcher, Parser, compile } from '@cucumber/gherkin';
 import { IdGenerator } from '@cucumber/messages';
 import { contract, hash } from '../lib/policy.mjs';
+import { isHtmlAreaPatch } from '../lib/composer-edit.mjs';
 import { reviewPrototypeUrl } from '../lib/review-prototype.mjs';
 import { reviewScreenChange } from '../apps/api/dist/screen-change.js';
 
@@ -18,6 +19,11 @@ const editRule = { frameId: 'layout', component: contract.component, domId: 'com
 const headerRule = { frameId: 'layout', component: 'chat_header', selector: 'header.app-bar', label: '대화 헤더',
   property: 'padding-inline', baseline: '--space-5' };
 const frontendSkill = (await readFile(new URL('../skills/frontend-design/SKILL.md', import.meta.url), 'utf8')).trim();
+
+test('area patch validation preserves CSS token values and refuses backslashes', () => {
+  assert.equal(isHtmlAreaPatch({ styles: { 'padding-left': 'var(--space-2)' } }), true);
+  assert.equal(isHtmlAreaPatch({ styles: { 'padding-left': '\\31px' } }), false);
+});
 
 async function confirmScreenChange(send, route, payload) {
   const preview = await send('screen-change-preview', { ...payload, operation: '/api/' + route });
@@ -368,7 +374,7 @@ test('선택한 입력창만 토큰으로 편집하고 시안과 승인 정책�
     assert.ok(editTimes.every(Number.isFinite) && editTimes[0] <= editTimes[1]);
     const designPreview = await fetch(designUrl);
     assert.equal(designPreview.status, 200);
-    assert.match(await designPreview.text(), /const viewSpacing = "--space-2"/);
+    assert.match(await designPreview.text(), /"viewSpacing":"--space-2"/);
 
     const change = async action => {
       const response = await confirmScreenChange(send, 'screen-edit', {
@@ -507,7 +513,7 @@ test('프로젝트 디자인 시스템별 토큰을 강제하고 디자인 버�
     assert.equal((await get('/p/policy-canvas')).state.screens.layout.screenEdit.preview, '--other-gap');
     await switchDesign('alpha-design');
     const restored = await fetch(origin + '/frame?edit=layout&view=design');
-    assert.match(await restored.text(), /const viewSpacing = "--space-2"/);
+    assert.match(await restored.text(), /"viewSpacing":"--space-2"/);
   }, { multiple: true, editable: true, configure: async (state, env) => {
     await configureCodexFixture(state, env);
     const alternative = { ...editRule, spacing: { '--other-gap': 12, '--space-5': 20 } };
@@ -1452,13 +1458,21 @@ test('an A2UI catalog keeps manual registration and the policy form workflow ava
 test('workflow machine: legacy artifact, live contract and explicit bindings only', async () => {
   const machine = await import('../lib/workflow-machine.mjs');
   const { renderWorkflowForm, workflowBindings } = await import('../lib/conversation-workflow.mjs');
+  const { historicalComposerEditFrame, historicalHtmlAreaEditFrame } =
+    await import('../packages/contracts/dist/frame/historical-adapter.mjs');
   const form = { title: 't', summary: 's', label: 'l', placeholder: 'p', submit: 'b', error: 'e', success: 'c' };
   const catalog = { palette: { canvas: '#fff', ink: '#000', muted: '#666', surface: '#fff', border: '#ccc', accent: '#00f' }, spacing: { '--space-1': 8 } };
   const legacy = renderWorkflowForm(form, catalog, true, true);
+  const previousLive = renderWorkflowForm(form, catalog, true, 'previous-live');
   const live = renderWorkflowForm(form, catalog, true);
   assert.notEqual(legacy.sha256, live.sha256);
   assert.ok(!legacy.html.includes('policy-canvas:workflow-state') && live.html.includes('policy-canvas:workflow-state'));
   assert.equal(legacy.sha256, '32094016d9c42c5b32646067d600e0a50dfeb603f6b0ebe3afbf4cdc11226e1a');
+  assert.equal(previousLive.sha256, '41e0d8a1ccda9d30775807e2cd23e1c6c68781319e3dd63a6f63052ca244ef88');
+  assert.notEqual(previousLive.sha256, live.sha256);
+  const label = '이전 <제목>';
+  assert.match(historicalComposerEditFrame({ ...editRule, label }, '--space-2'), /이전 \\u003c제목>/);
+  assert.match(historicalHtmlAreaEditFrame({ ...editRule, selector: '#title' }, { styles: {}, text: label }), /이전 \\u003c제목>/);
   assert.equal(machine.workflowTransitions.length, 9);
   assert.deepEqual(machine.verificationCases.map(item => item.path.at(-1)), ['error', 'error', 'complete', 'complete']);
   const channel = 'a'.repeat(32);
