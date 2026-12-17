@@ -265,7 +265,7 @@ export function createComposer({
     const propose = el('talk-propose');
     const revise = el('talk-revise');
     const wrapper = el('policy-authoring-actions');
-    const plain = Boolean(editState.screenEditing || pending || workflowCommands.conversationWorkflow(workflowEntry));
+    const plain = Boolean(editState.screenEditing || pending || workflowEntry?.projectChat || workflowCommands.conversationWorkflow(workflowEntry));
     if (!authoring) {
       wrapper.hidden = !!plain || chat.history.at(-1)?.draftReady !== true;
       for (const id of ['policy-authoring-area', 'policy-authoring-question', 'policy-authoring-open-questions', 'policy-authoring-hint']) el(id).hidden = true;
@@ -370,6 +370,15 @@ export function createComposer({
     modelPicker.set(modelSelection(model, localStorage, fallback));
   }
 
+  function chooseModel(id: string) {
+    const model = availableModels.find(item => item.id === id);
+    if (!model) return false;
+    selectModel(model);
+    localStorage.setItem(modelStorageKey, id);
+    shellCommands.renderWork();
+    return true;
+  }
+
   function openModelPicker() {
     const trigger = el('model');
     trigger.focus({ preventScroll: true });
@@ -436,11 +445,7 @@ export function createComposer({
     modelPicker = mountConversationModelPicker(el('conversation-model-slot'), popover, {
       refresh: () => { void loadModels(true).catch(error => notice(error instanceof Error ? error.message : String(error), true)); },
       select: id => {
-        const model = availableModels.find(item => item.id === id);
-        if (!model) return;
-        selectModel(model);
-        localStorage.setItem(modelStorageKey, id);
-        shellCommands.renderWork();
+        if (!chooseModel(id)) return;
         if (modelPicker.get().efforts.length) {
           el('model-effort').focus({ preventScroll: true });
           return;
@@ -456,8 +461,6 @@ export function createComposer({
         modelPicker.set({ effort, label: labelWithEffort(model.label, effort) });
       },
     });
-    // Existing workflow and batch screens read the current model from these controls.
-    ui.model = el('conversation-model-slot').querySelector('button')!;
     ui['model-effort'] = popover.querySelector('select')!;
 
     el('open-draft-conversation').addEventListener('click', () => areaCommands.openScreenEditConversation());
@@ -511,6 +514,11 @@ export function createComposer({
     defaultMessageGuide,
     loadComposer,
     loadModels,
+    chooseModel,
+    modelOptions: () => {
+      const { models, model, status } = modelPicker.get();
+      return { models, model, status };
+    },
     mount,
     openDialogue,
     openModelPicker,

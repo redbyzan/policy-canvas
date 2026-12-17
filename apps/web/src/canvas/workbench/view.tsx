@@ -15,6 +15,7 @@ export type WorkbenchPreview = NonNullable<WorkbenchView['preview']>;
 const initial: WorkbenchView = {
   project: '', screens: [], scopeOpen: true, journeyOpen: true, sourceOpen: false, stage: 'story', busy: false,
   requirement: '', stale: false, titles: {}, status: '', statusError: false, guidance: '',
+  models: [], model: '', modelStatus: '', modelsRefreshing: false,
 };
 
 const stages = [['story', '스토리 협의', '1'], ['policy', '정책 검토', '2'], ['request', '개발 요청', '3']] as const;
@@ -106,8 +107,19 @@ export function mountBatchWorkView(dialog: HTMLDialogElement, actions: Workbench
               <label htmlFor="batch-work-requirement">사용자 스토리와 공통 요구사항</label>
               <textarea id="batch-work-requirement" rows={3} maxLength={3500} aria-describedby="batch-work-story-intro" required
                 value={view.requirement} disabled={busy} onChange={event => store.set({ requirement: event.currentTarget.value })} />
+              <div className="batch-work-model">
+                <label htmlFor="batch-work-model">AI 모델</label>
+                <select id="batch-work-model" value={view.model} disabled={busy || !view.models.length}
+                  onChange={event => actions.chooseModel(event.currentTarget.value)}>
+                  <option value="" disabled>모델 선택</option>
+                  {view.models.map(model => <option key={model.id} value={model.id}>{model.label}</option>)}
+                </select>
+                {!view.models.length && <button type="button" className="tool" disabled={busy || view.modelsRefreshing}
+                  onClick={actions.refreshModels}>모델 다시 확인</button>}
+              </div>
+              {view.modelStatus && !view.models.length && <p className="screen-notes" role="status">{view.modelStatus}</p>}
               <button type="submit" id="batch-work-discuss" className={proposal ? 'secondary' : 'primary'}
-                disabled={busy || !writing}>AI와 스토리 정리</button>
+                disabled={busy || !view.model || !writing}>AI와 스토리 정리</button>
             </form>
           </section>
           <section id="batch-work-stage-policy" aria-labelledby="batch-work-policy-heading" className="workbench-stage" hidden={!onPolicy}>
@@ -175,7 +187,7 @@ export function mountBatchWorkView(dialog: HTMLDialogElement, actions: Workbench
             {openPolicy ? '공통 정책 검토' : '공통 정책 작성'}</button>
           <button type="button" className="secondary" id="batch-work-refine" disabled={busy}
             hidden={!onStory || !proposal} onClick={actions.refine}>스토리 수정</button>
-          <button type="button" className="primary" id="batch-work-generate" disabled={busy || writing}
+          <button type="button" className="primary" id="batch-work-generate" disabled={busy || !view.model || writing}
             hidden={!onStory || !proposal} onClick={actions.draft}>이 스토리로 공통 정책 초안 만들기</button>
           <button type="button" className="primary" id="batch-work-approve" disabled={busy}
             hidden={!onPolicy || !policy || approved || view.stale} onClick={actions.approve}>이 공통 정책 승인</button>

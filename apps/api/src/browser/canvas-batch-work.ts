@@ -3,8 +3,9 @@ import type {
   BatchFrame, BatchKind, WorkbenchDiscussion, WorkbenchPolicy, WorkbenchPreview, WorkbenchReceipt, WorkbenchStage,
 } from '../../../../lib/canvas-batch.mjs';
 import { copyText, projectUrl, request, ui } from './canvas-context.js';
-import { workspaceState } from './canvas-state.js';
+import { conversationState, workspaceState } from './canvas-state.js';
 import type { Workspace } from '../workspace.js';
+import type { createComposer } from './canvas-composer.js';
 
 type Session = {
   frames: BatchFrame[];
@@ -26,7 +27,7 @@ const stageHeadings: Record<WorkbenchStage, string> = {
 };
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error);
 
-export function createBatchWork() {
+export function createBatchWork(composer: Pick<ReturnType<typeof createComposer>, 'chooseModel' | 'loadModels' | 'modelOptions'>) {
   const dialog = ui['batch-work-dialog'] as HTMLDialogElement;
   const compact = matchMedia('(max-width: 720px)');
   let current: Session | undefined;
@@ -36,6 +37,11 @@ export function createBatchWork() {
     close: () => { if (!current?.busy) dialog.close(); },
     stage(stage) { if (current && !current.busy && current.stage !== stage) openStage(current, stage); },
     submit,
+    chooseModel(id) {
+      composer.chooseModel(id);
+      renderModels();
+    },
+    refreshModels: () => { void refreshModels(); },
     refine: () => view.focus('batch-work-requirement'),
     draft,
     policy() {
@@ -60,6 +66,24 @@ export function createBatchWork() {
 
   function status(message: string, error = false) {
     view.set({ status: message, statusError: error });
+  }
+
+  function renderModels() {
+    const { models, model, status } = composer.modelOptions();
+    view.set({ models, model, modelStatus: status });
+  }
+
+  async function refreshModels() {
+    if (view.get().modelsRefreshing) return;
+    view.set({ modelsRefreshing: true });
+    try {
+      await composer.loadModels(true);
+      renderModels();
+    } catch (error) {
+      view.set({ modelStatus: errorMessage(error) });
+    } finally {
+      view.set({ modelsRefreshing: false });
+    }
   }
 
   function sameStory(policy: WorkbenchPolicy | null | undefined, proposal: WorkbenchDiscussion['proposal']) {
@@ -169,7 +193,9 @@ export function createBatchWork() {
       policy: undefined, stale: false, discussion: undefined, preview: undefined, receiptHref: undefined,
       scenarios: undefined, guidance: '', status: '', statusError: false, stage: 'story', busy: false,
     });
+    renderModels();
     dialog.showModal();
+    if (mode === 'policy' && !view.get().models.length) void refreshModels();
     void run(session, '공통 정책을 불러오는 중입니다.', async () => {
       const { policy, stale, discussion } = await request<PolicyReply>('/api/batch-policy', { frameIds: session.ids, action: 'read' });
       if (!active(session)) return;
@@ -192,12 +218,13 @@ export function createBatchWork() {
 
   function submit() {
     const session = current;
+    const model = conversationState.selectedModel;
     const requirement = view.get().requirement;
-    if (!session || !requirement.trim()) return;
+    if (!session || !model || !requirement.trim()) return;
     void run(session, '캔버스 AI가 사용자 스토리를 정리하고 있습니다.', async () => {
       const { discussion, state } = await request<{ discussion: WorkbenchDiscussion; state: Workspace }>('/api/batch-policy', {
         action: 'discuss', frameIds: session.ids, digest: session.policy?.digest ?? null,
-        requirement, model: ui.model?.value || undefined,
+        requirement, model,
       });
       workspaceState.state = state;
       if (!active(session)) return;
@@ -210,12 +237,13 @@ export function createBatchWork() {
 
   function draft() {
     const session = current;
+    const model = conversationState.selectedModel;
     const proposal = session?.discussion?.proposal;
-    if (!session || !proposal || view.get().requirement.trim()) return;
+    if (!session || !model || !proposal || view.get().requirement.trim()) return;
     void run(session, '확인한 스토리로 정책과 화면별 작업을 구성하고 있습니다.', async () => {
       const { policy, state, question, discussion } = await request<PolicyReply>('/api/batch-policy', {
         action: 'generate', frameIds: session.ids, digest: session.policy?.digest ?? null,
-        storyDigest: proposal.digest, model: ui.model?.value || undefined,
+        storyDigest: proposal.digest, model,
       });
       workspaceState.state = state;
       if (!active(session)) return;

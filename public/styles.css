@@ -1381,6 +1381,8 @@ body[data-compact] .canvas-batch { bottom: 66px; }
 .batch-work-form, .batch-work-review { display: grid; gap: 8px; }
 .batch-work-form textarea { width: 100%; min-height: 70px; resize: vertical; }
 .batch-work-form button { justify-self: start; }
+.batch-work-model { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.batch-work-model select { max-width: 100%; min-height: 38px; }
 .batch-work-review h4 { margin: 0; }
 #batch-work-status:empty { display: none; }
 
@@ -1543,5 +1545,6 @@ body[data-compact] .canvas-batch { bottom: 66px; }
   .workbench-footer #batch-work-status { flex-basis: 100%; }
   .workbench-footer #batch-work-status:empty { display: none; }
   .workbench-actions :is(button,a), .policy-workbench .batch-work-form button { min-height: 44px; }
+  .batch-work-model select { min-height: 44px; font-size: 16px; }
   .policy-workbench .batch-work-form textarea { font-size: 16px; }
 }

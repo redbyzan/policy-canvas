@@ -171,7 +171,7 @@ Object.assign(authoringCommands, createAuthoring({
 }));
 Object.assign(outboxCommands, createOutbox({ creationCommands, deliveryCommands }));
 Object.assign(webCommands, createWeb({ conversationsCommands }));
-const batchCommands = createBatchSelection({ deliveryCommands, navigationCommands, outboxCommands, policyCommands, reviewCommands });
+const batchCommands = createBatchSelection({ composerCommands, deliveryCommands, navigationCommands, outboxCommands, policyCommands, reviewCommands });
 
 startupCommands.mount();
 navigationCommands.mount();

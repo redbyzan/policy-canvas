@@ -6,6 +6,7 @@ import { createBatchWork } from './canvas-batch-work.js';
 
 type LinkedPolicy = { id: string; title: string; markdown?: string };
 type BatchSelectionOptions = {
+  composerCommands: Parameters<typeof createBatchWork>[0];
   deliveryCommands: {
     openDevelopmentRequest(frameId: string, trigger: HTMLElement | null | undefined, options: { openPolicy(): void }): unknown;
   };
@@ -35,11 +36,11 @@ type BatchSelectionOptions = {
 type FrameAction = (frame: BatchFrame) => void;
 
 export function createBatchSelection(
-  { deliveryCommands, navigationCommands, outboxCommands, policyCommands, reviewCommands }: BatchSelectionOptions,
+  { composerCommands, deliveryCommands, navigationCommands, outboxCommands, policyCommands, reviewCommands }: BatchSelectionOptions,
 ) {
   const dialog = ui['batch-policy-dialog'] as HTMLDialogElement;
   const list = ui['batch-policy-list'];
-  const batchWork = createBatchWork();
+  const batchWork = createBatchWork(composerCommands);
   let react: BatchSelectionMount | undefined;
   let dialogTrigger: HTMLElement | null | undefined;
   const mounted = () => {

@@ -752,7 +752,8 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     if (!discussing && (!confirmed || body.storyDigest !== confirmed.digest)) {
       reject('캔버스 AI와 정리한 현재 사용자 스토리를 확인한 뒤 정책을 작성해 주세요.', 409);
     }
-    if (body.model !== undefined && (typeof body.model !== 'string' || body.model.length > 100)) reject('사용할 AI 모델을 확인해 주세요.');
+    const model = body.model;
+    if (typeof model !== 'string' || !model.trim() || model.length > 100) reject('사용할 AI 모델을 선택해 주세요.');
     if ((existing?.digest ?? null) !== body.digest) reject('공통 정책의 최신 초안을 다시 열어 주세요.', 409);
     const context = scope.map(({ screen }) => {
       const frame = screens.get(screen.id)!;
@@ -766,9 +767,6 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     });
     busy = true;
     try {
-      const model = typeof body.model === 'string' ? body.model : await connector.detect()
-        .then(({ models }) => (models.find(item => item.default) ?? models[0])?.id);
-      if (!model) reject('캔버스에서 사용할 AI 모델을 확인해 주세요.', 409);
       const checkScope = () => {
         if (batchBuildVersion(batchScope(ids)) !== buildVersion) {
           reject('AI가 작성하는 동안 대상 화면이 변경되었습니다. 최신 화면으로 다시 작성해 주세요.', 409);
@@ -2571,7 +2569,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         const followUp = staleBase ? undefined : normalizeFollowUp(result?.followUp);
         const updatedAt = new Date().toISOString();
         const answer: Message = { ...(followUp ? { followUp } : {}), ...(sources.length ? { sources } : {}), role: 'assistant', text: reply || '검토할 정책 초안을 작성했습니다.', model: body.model, recommendedPolicyId, createdAt: updatedAt,
-          draftReady: !staleBase && result?.readyToDraft === true && !(propose && proposal) };
+          draftReady: !projectDialogue && !staleBase && result?.readyToDraft === true && !(propose && proposal) };
         const next: ConversationContent & { policyAuthoring?: PolicyAuthoring } = { history: [...history, answer], screenProposal: chat.screenProposal, screenReceipt: chat.screenReceipt };
         if (!projectDialogue && !propose && board && project && screenCatalog && result?.screen != null) {
           try {

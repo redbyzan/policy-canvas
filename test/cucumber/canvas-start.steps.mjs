@@ -238,4 +238,6 @@ Then('선택한 모델을 다시 표시하며 그 모델로 메시지를 전송�
   const response = await dialogue;
   assert.equal(response.status(), 200);
   assert.equal(response.request().postDataJSON().model, 'fixture-model');
+  await page.locator('#transcript').getByText('정책 조건을 정리했습니다.', { exact: true }).waitFor();
+  assert.equal(await page.locator('#talk-propose').isVisible(), false);
 });
