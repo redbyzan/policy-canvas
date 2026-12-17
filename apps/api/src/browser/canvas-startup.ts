@@ -273,7 +273,7 @@ export function createStartup({
     if (conversationLibrary) {
       document.title = 'AI 대화 목록 · 정책 캔버스';
       ui['conversation-library-canvas']!.hidden = false;
-      (ui['conversation-library-canvas']! as HTMLAnchorElement).href = projectUrl('/');
+      (ui['conversation-library-canvas']! as HTMLAnchorElement).href = projectUrl('/canvas');
       ui['conversation-library']!.hidden = false;
       ui['conversation-library-empty']!.hidden = false;
       ui['conversation-library-detail']!.hidden = false;
@@ -284,7 +284,7 @@ export function createStartup({
 
     ui['project-select']!.addEventListener('change', event => {
       const value = (event.target as HTMLSelectElement).value;
-      if (/^[a-z0-9-]{1,64}$/.test(value)) location.assign('/p/' + value + (conversationLibrary ? '/conversations' : '/'));
+      if (/^[a-z0-9-]{1,64}$/.test(value)) location.assign('/p/' + value + (conversationLibrary ? '/conversations' : '/canvas'));
     });
 
     ui['frame-retry']!.addEventListener('click', () => start(true));

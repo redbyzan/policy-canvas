@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
+import { readStartScreen, saveStartScreen } from '../../../api/src/browser/start-preference.js';
 
 type Connection = { label: string; source: string };
 type Build = Connection & { id: string | null; commit: string };
@@ -100,7 +101,7 @@ function Projects({ data }: { data: ProjectList }) {
           <p>{project.build?.label ?? '연결된 화면 없음'}</p>
           <p>{project.repository || '저장소 연결 대기'}</p>
           <div className="project-actions">
-            <a className="project-link" href={home}>캔버스 열기</a>
+            <a className="project-link" href={home}>프로젝트 열기</a>
             <a className="project-link secondary" href={home + 'tools'}>도구·API</a>
             <a className="project-link secondary" href={home + 'settings'}>설정</a>
           </div>
@@ -133,6 +134,36 @@ function Approvals({ approvals }: { approvals: Approval[] }) {
 function SettingFeedback({ value }: { value?: Notice }) {
   return <p className="setting-feedback" role="status" aria-live="polite" hidden={!value?.message}
     data-error={value?.error ? '' : undefined}>{value?.message}</p>;
+}
+
+function StartScreenSetting() {
+  const [preference, setPreference] = useState<string>(() => readStartScreen() ?? '');
+  const [feedback, setFeedback] = useState<Notice>();
+
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setFeedback(saveStartScreen(preference) ? { message: '시작 화면을 저장했습니다.' }
+      : { message: '이 브라우저에 시작 화면을 저장하지 못했습니다.', error: true });
+  }
+
+  return <section className="project-section" aria-labelledby="start-screen-heading">
+    <h2 id="start-screen-heading">기본 시작 화면</h2>
+    <form onSubmit={save}>
+      <label htmlFor="start-screen-setting">이 브라우저에서 프로젝트를 열 때 표시할 화면</label>
+      <div className="setting-action">
+        <select id="start-screen-setting" value={preference} onChange={event => {
+          setPreference(event.target.value);
+          setFeedback(undefined);
+        }} required>
+          <option value="" disabled>선택해 주세요</option>
+          <option value="conversations">AI 대화 목록</option>
+          <option value="canvas">캔버스</option>
+        </select>
+        <button className="primary" type="submit">시작 화면 저장</button>
+      </div>
+      <SettingFeedback value={feedback} />
+    </form>
+  </section>;
 }
 
 function ProjectSettings({ initial, path }: { initial: Settings; path: string }) {
@@ -176,8 +207,9 @@ function ProjectSettings({ initial, path }: { initial: Settings; path: string })
   return <section id="project-settings-view" aria-labelledby="settings-heading">
     <div className="project-heading">
       <div><p className="eyebrow">프로젝트 설정</p><h1 id="settings-heading">{project.name}</h1></div>
-      <a className="project-link secondary" id="open-project" href={home}>캔버스 열기</a>
+      <a className="project-link secondary" id="open-project" href={home + 'canvas'}>캔버스 열기</a>
     </div>
+    <StartScreenSetting />
     <section className="project-section" aria-labelledby="build-heading">
       <h2 id="build-heading">화면 버전</h2>
       <div className="connection-value" id="current-build">{build ? <>

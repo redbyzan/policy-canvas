@@ -121,7 +121,7 @@ test('개발 전송함: 작업 범위 펼침이 3초 새로고침 후에도 유�
     reviews.push(route.request().postDataJSON());
     await route.fulfill({ status: 400, json: { error: '승인 링크 거부' } });
   });
-  await page.goto(server.origin + server.project + '/');
+  await page.goto(server.origin + server.project + '/canvas');
   await page.locator('#project-menu-toggle').click();
   await page.locator('#open-development-outbox').click();
   const rows = page.locator('#development-outbox-list > li');

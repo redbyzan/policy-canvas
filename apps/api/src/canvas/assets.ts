@@ -13,7 +13,11 @@ const browserRoot = fileURLToPath(new URL('../browser/', import.meta.url));
 const contractsRoot = fileURLToPath(new URL('../../../../packages/contracts/dist/', import.meta.url));
 
 const staticFiles = new Map<string, [file: string, type: string, directory?: string]>([
-  ['/', ['index.html', 'text/html']], ['/conversations', ['index.html', 'text/html']], ['/app.js', ['app.js', 'text/javascript', browserRoot]],
+  ['/', ['start.html', 'text/html']], ['/canvas', ['index.html', 'text/html']],
+  ['/start.js', ['start.js', 'text/javascript', browserRoot]],
+  ['/start.css', ['start.css', 'text/css']],
+  ['/start-preference.js', ['start-preference.js', 'text/javascript', browserRoot]],
+  ['/conversations', ['index.html', 'text/html']], ['/app.js', ['app.js', 'text/javascript', browserRoot]],
   ['/canvas-conversations.js', ['conversations.js', 'text/javascript', browserRoot]],
   ['/canvas-files.js', ['canvas-files.js', 'text/javascript', browserRoot]],
   ['/attachment-encoding.js', ['attachment-encoding.js', 'text/javascript', browserRoot]],
@@ -71,7 +75,8 @@ const staticFiles = new Map<string, [file: string, type: string, directory?: str
   ['/review-pilot-assets/main.css', ['review-pilot-assets/main.css', 'text/css', reviewRoot]],
 ]);
 
-export function serveCanvasAsset(res: Response, path: string) {
+export function serveCanvasAsset(res: Response, { pathname, search }: URL) {
+  const path = pathname === '/' && search ? '/canvas' : pathname;
   if (path === '/favicon.ico') {
     res.writeHead(204);
     res.end();
@@ -93,7 +98,7 @@ export function serveCanvasAsset(res: Response, path: string) {
       }
       throw error;
     }
-    const images = ['/', '/conversations'].includes(path) ? " img-src 'self' blob:;" : '';
+    const images = ['/canvas', '/conversations'].includes(path) ? " img-src 'self' blob:;" : '';
     res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self';" + images + " frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
     res.writeHead(200, { 'Content-Type': type + '; charset=utf-8' });
     res.end(content);

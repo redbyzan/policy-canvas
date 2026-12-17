@@ -1430,7 +1430,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
       review: { policies: reviewPolicies, development: reviewDevelopment }, requests: described, request: detail, conversation, github, githubIncomplete };
   }
   async function handle(req: Request, res: Response, url: URL, prefix: string) {
-    if (req.method === 'GET' && serveCanvasAsset(res, url.pathname)) return;
+    if (req.method === 'GET' && serveCanvasAsset(res, url)) return;
     // Internal context MCP: authenticated by its per-request bearer instead of the browser session headers.
     if (url.pathname === contextPath) {
       if (prefix !== '/p/' + id) return respond(res, 404, { error: '프로젝트 범위를 확인해 주세요.' });

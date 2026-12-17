@@ -80,7 +80,7 @@ export function matchesBridgeDocument(document: BridgeDocument, frame: BridgeFra
     const url = new URL(document.pageUrl);
     if (url.origin !== origin) return false;
     if (url.pathname === projectPath + '/frame') return (url.searchParams.get('html') ?? url.searchParams.get('edit')) === frame.id;
-    return [projectPath + '/', projectPath, projectPath + '/canvas-board'].includes(url.pathname) &&
+    return [projectPath + '/', projectPath, projectPath + '/canvas', projectPath + '/canvas-board'].includes(url.pathname) &&
       url.searchParams.get('screen') === frame.id;
   } catch { return false; }
 }

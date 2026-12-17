@@ -46,6 +46,7 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/lib/*.d.mts",
+        "$TURBO_ROOT$/apps/api/src/browser/start-preference.ts",
         ".env*"
       ],
       "env": [
@@ -71,7 +72,8 @@
       ],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/lib/*.d.mts"
+        "$TURBO_ROOT$/lib/*.d.mts",
+        "$TURBO_ROOT$/apps/api/src/browser/start-preference.ts"
       ]
     }
   }

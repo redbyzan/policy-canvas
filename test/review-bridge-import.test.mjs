@@ -30,6 +30,8 @@ test('HTML Review Bridge document identity controls automatic area selection', (
   assert.equal(matchesBridgeDocument({ contentHash: 'b'.repeat(64), pageUrl }, frame, projectPath, origin), false);
   assert.equal(matchesBridgeDocument({ pageUrl }, frame, projectPath, origin), true);
   assert.equal(matchesBridgeDocument({ pageUrl: origin + projectPath + '/?screen=login' }, frame, projectPath, origin), true);
+  assert.equal(matchesBridgeDocument({ pageUrl: origin + projectPath + '/canvas?screen=login' }, frame, projectPath, origin), true);
+  assert.equal(matchesBridgeDocument({ pageUrl: origin + projectPath + '/canvas?screen=home' }, frame, projectPath, origin), false);
   assert.equal(matchesBridgeDocument({ pageUrl: origin + projectPath + '/?screen=home' }, frame, projectPath, origin), false);
   assert.equal(matchesBridgeDocument({ pageUrl: origin + '/p/other/frame?html=login' }, frame, projectPath, origin), false);
   assert.equal(matchesBridgeDocument({ pageUrl: 'https://other.example' + projectPath + '/frame?html=login' }, frame, projectPath, origin), false);

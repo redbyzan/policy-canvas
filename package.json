@@ -1,6 +1,6 @@
 {
   "name": "@redbyzan/policy-canvas",
-  "version": "0.18.2",
+  "version": "0.19.0",
   "description": "Review project policies, approve Gherkin, and verify running product behavior.",
   "license": "Apache-2.0",
   "repository": {
@@ -52,6 +52,7 @@
     "test:node": "node --test test/*.test.mjs",
     "test:canvas-minimap": "npm run build -- --filter=@policy-canvas/api && cucumber-js --import test/cucumber/canvas-product.steps.mjs policies/projects/canvas-minimap.feature",
     "test:canvas-files": "npm run build -- --filter=@policy-canvas/api && cucumber-js --import test/cucumber/canvas-product.steps.mjs policies/projects/canvas-file-upload.feature",
+    "test:canvas-start": "npm run build && cucumber-js --import test/cucumber/canvas-start.steps.mjs policies/projects/canvas-start-screen.feature",
     "test:canvas-ux-p0": "npm run build -- --filter=@policy-canvas/api && cucumber-js --import test/cucumber/canvas-ux-p0.steps.mjs policies/projects/canvas-ux-p0.feature",
     "test:canvas-ux-p1": "npm run build -- --filter=@policy-canvas/api && cucumber-js --import test/cucumber/canvas-ux-p1.steps.mjs policies/projects/canvas-ux-p1.feature",
     "test:canvas-ux-p2": "npm run build -- --filter=@policy-canvas/api && cucumber-js --import test/cucumber/canvas-ux-p2.steps.mjs policies/projects/canvas-ux-p2.feature",
