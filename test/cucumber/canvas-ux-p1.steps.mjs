@@ -68,7 +68,7 @@ const listEntries = (page, id) => section(page, id).locator('.work-item');
 const query = value => '?' + new URLSearchParams(value);
 
 async function canvas(world, search = '') {
-  await world.page.goto(world.origin + '/' + search);
+  await world.page.goto(world.origin + (search ? '/' + search : '/canvas'));
   await world.page.locator('#frame-empty').waitFor({ state: 'hidden' });
 }
 async function chooseScreen(page, name) {

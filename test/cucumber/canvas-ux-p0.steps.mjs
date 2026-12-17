@@ -60,7 +60,7 @@ async function open(world, server, path, query = '', prepare) {
   const page = await world.browser.newPage({ viewport: { width, height: 900 } });
   page.setDefaultTimeout(8_000);
   await prepare?.(page);
-  assert.equal((await page.goto(server.origin + path + '/' + query)).status(), 200);
+  assert.equal((await page.goto(server.origin + path + (query ? '/' + query : '/canvas'))).status(), 200);
   return page;
 }
 

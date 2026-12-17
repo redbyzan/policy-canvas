@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>시작 화면 선택 · 정책 캔버스</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/start.css">
+  <script type="module" src="/start.js"></script>
+</head>
+<body class="start-page">
+  <header class="top start-top">
+    <span class="identity"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>정책 캔버스</span>
+  </header>
+  <main class="start-content">
+    <section class="start-welcome" id="start-chooser" hidden aria-labelledby="start-title">
+      <header class="start-title">
+        <h1 id="start-title">어느 화면에서 시작할까요?</h1>
+        <p>두 화면을 미리 본 뒤 작업을 시작할 곳을 선택하세요.</p>
+      </header>
+      <div class="start-choices">
+        <section class="start-choice" id="ai-choice" aria-labelledby="ai-title">
+          <header><h2 id="ai-title">AI 대화 목록</h2><p>새 대화를 시작하거나 이전 대화를 이어갑니다.</p></header>
+          <div class="start-preview">
+            <section class="start-product" id="ai-workspace" aria-label="AI 대화 목록 화면">
+              <header class="start-product-header"><strong>정책 캔버스</strong><span class="start-product-command">← 캔버스로 돌아가기</span></header>
+              <div class="start-library">
+                <div class="start-library-index">
+                  <div class="start-library-head"><h3>AI 대화 목록</h3><span class="start-product-command">새 대화</span></div>
+                  <span class="start-search">제목, 화면, 메시지 검색</span>
+                  <ul>
+                    <li aria-current="true"><strong>첫 접속 흐름 검토</strong><small>시작 화면</small></li>
+                    <li><strong>설정 화면 문구 정리</strong><small>설정</small></li>
+                  </ul>
+                </div>
+                <div class="start-thread">
+                  <h3>첫 접속 흐름 검토</h3>
+                  <p class="start-user-message">시작 화면에서 두 가지 작업 방식을 보여주고 싶어요.</p>
+                  <p class="start-answer">AI 대화 목록과 캔버스 미리보기를 나란히 배치해 볼게요.</p>
+                  <div class="start-composer"><span>메시지를 입력하세요</span><span aria-hidden="true">↑</span></div>
+                </div>
+              </div>
+            </section>
+          </div>
+          <button type="button" class="primary" data-start="conversations">AI 대화 목록으로 시작</button>
+        </section>
+        <section class="start-choice" id="canvas-choice" aria-labelledby="canvas-title">
+          <header><h2 id="canvas-title">캔버스</h2><p>제품 화면을 한눈에 보고, 선택한 화면을 제작하거나 검토합니다.</p></header>
+          <div class="start-preview">
+            <section class="start-product start-canvas-product" id="canvas-workspace" aria-label="제품 화면 캔버스">
+              <header class="start-product-header"><strong>정책 캔버스</strong><span class="start-product-command">새로 등록</span></header>
+              <div class="start-canvas-tools"><span>화면 목록</span><span>−　75%　+</span><span>화면 맞춤</span><span>AI 대화</span></div>
+              <div class="start-canvas-body">
+                <div class="start-board">
+                  <div class="start-board-labels"><span>시작 화면</span><span>설정</span></div>
+                  <div class="start-artboards" aria-hidden="true">
+                    <div class="start-artboard"><span>시작 화면</span><i></i><i></i><i></i></div>
+                    <div class="start-artboard"><span>설정</span><i></i><i></i><i></i></div>
+                  </div>
+                </div>
+                <aside class="start-inspector" aria-label="화면 검토">
+                  <h3>시작 화면</h3>
+                  <div class="start-inspector-tabs"><strong>화면</strong><span>정책</span><span>프로토타입</span></div>
+                  <div class="start-inspector-policy">선택한 화면의 정책과 프로토타입을 확인합니다.</div>
+                </aside>
+              </div>
+            </section>
+          </div>
+          <button type="button" class="primary" data-start="canvas">캔버스로 시작</button>
+        </section>
+      </div>
+      <p class="start-footnote">선택한 화면은 다음 접속부터 바로 열립니다. 설정에서 언제든 바꿀 수 있습니다.</p>
+    </section>
+  </main>
+</body>
+</html>

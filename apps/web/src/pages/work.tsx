@@ -275,7 +275,7 @@ function Work() {
   const refresh = (retry: boolean) => refreshRef.current(retry);
 
   useEffect(() => {
-    byId('canvas-link')?.setAttribute('href', base + '/');
+    byId('canvas-link')?.setAttribute('href', base + '/canvas');
     const onHash = () => focusTarget(dataRef.current, false);
     const onShow = (event: PageTransitionEvent) => { if (event.persisted) void refreshRef.current(false); };
     window.addEventListener('hashchange', onHash);
