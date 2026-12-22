@@ -221,6 +221,8 @@ export type TranscriptMessage = {
   sources?: readonly TranscriptSource[];
   time?: { iso: string; text: string };
   copyable: boolean;
+  scope?: { count: number; allowAll: boolean; disabled: boolean;
+    choose: (choice: 'single' | 'all' | 'cancel') => void };
   onOpenPolicy?: () => void;
   onDraft?: () => void;
 };

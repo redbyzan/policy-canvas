@@ -36,7 +36,34 @@ export interface InlineAreaEdit {
   label: string;
   saveOnBlur: boolean;
 }
+export interface RepeatedAreaScope {
+  sections: string[];
+  identities: string[];
+  path: number[];
+  sectionShape: string;
+  targetShape: string;
+}
+
+export interface RepeatedAreaCandidate {
+  count: number;
+  labels: string[];
+  primary: string;
+  selectors: string[];
+  owners: string[];
+  scope?: RepeatedAreaScope;
+  editableText: boolean;
+  childCount: number | null;
+}
+
+export interface RepeatedAreaChange {
+  scope: RepeatedAreaScope;
+  primary: string;
+  change: HtmlAreaChange;
+  primaryFallback?: HtmlAreaChange;
+}
+
 export interface HtmlAreaPatch extends HtmlAreaChange {
+  repeated?: RepeatedAreaChange[];
   nearby?: Record<string, HtmlAreaChange>;
   interaction?: InlineAreaEdit;
 }
@@ -143,22 +170,47 @@ export function isInlineAreaEdit(value: unknown): value is InlineAreaEdit {
     typeof edit.saveOnBlur === 'boolean');
 }
 
+export function isRepeatedAreaScope(value: unknown): value is RepeatedAreaScope {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const { sections, identities, path, sectionShape, targetShape } = value as UnknownRecord;
+  const shape = (input: unknown) => typeof input === 'string' && /^\w{1,12}$/.test(input);
+  return Object.keys(value).length === 5 &&
+    Array.isArray(sections) && sections.length >= 2 && sections.length <= 16 &&
+    sections.every(id => typeof id === 'string' && /^[A-Za-z_][A-Za-z0-9_:-]{0,119}$/.test(id)) &&
+    new Set(sections).size === sections.length &&
+    Array.isArray(identities) && identities.length === sections.length && identities.every(shape) &&
+    Array.isArray(path) && path.length <= 6 && path.every(index =>
+      Number.isInteger(index) && index >= 0 && index < 256) &&
+    shape(sectionShape) && shape(targetShape);
+}
+
+function isRepeatedAreaChange(value: unknown): value is RepeatedAreaChange {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const { scope, primary, change, primaryFallback } = value as UnknownRecord;
+  return Object.keys(value).every(key => ['scope', 'primary', 'change', 'primaryFallback'].includes(key)) && isRepeatedAreaScope(scope) &&
+    typeof primary === 'string' && scope.sections.includes(primary) &&
+    isHtmlAreaChange(change, false) && (primaryFallback === undefined || isHtmlAreaChange(primaryFallback, false));
+}
+
 function isHtmlAreaChange(patch: unknown, allowNearby: boolean): boolean {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return false;
   const change = patch as UnknownRecord;
-  if (!Object.keys(change).every(key => key === 'styles' || key === 'text' || key === 'childOrder' || (allowNearby && (key === 'nearby' || key === 'interaction'))) ||
+  if (!Object.keys(change).every(key => key === 'styles' || key === 'text' || key === 'childOrder' || (allowNearby && (key === 'nearby' || key === 'interaction' || key === 'repeated'))) ||
       !change.styles || typeof change.styles !== 'object' || Array.isArray(change.styles)) return false;
   const styles = Object.entries(change.styles as Record<string, unknown>);
   if (change.nearby !== undefined && (!change.nearby || typeof change.nearby !== 'object' || Array.isArray(change.nearby))) return false;
   const nearby = Object.entries((change.nearby ?? {}) as Record<string, unknown>);
-  return styles.length <= 40 && styles.every(([name, value]) =>
+  const repeated = change.repeated;
+  return (repeated === undefined || Array.isArray(repeated) && repeated.length <= 16 &&
+      repeated.every(isRepeatedAreaChange)) &&
+    styles.length <= 40 && styles.every(([name, value]) =>
     cssProperty.test(name) && typeof value === 'string' && value === value.trim() &&
     value.length > 0 && value.length <= 240 && !unsafeCss.test(value)) &&
     (change.text === undefined || typeof change.text === 'string' && change.text.length <= 1000) &&
     (change.childOrder === undefined || isAreaChildOrder(change.childOrder)) &&
     (change.interaction === undefined || isInlineAreaEdit(change.interaction)) &&
     nearby.length <= 16 && nearby.every(([key, entry]) => isNearbyAreaKey(key) && isHtmlAreaChange(entry, false)) &&
-    (styles.length > 0 || change.text !== undefined || change.childOrder !== undefined || nearby.length > 0 || change.interaction !== undefined);
+    (styles.length > 0 || change.text !== undefined || change.childOrder !== undefined || nearby.length > 0 || change.interaction !== undefined || (Array.isArray(repeated) && repeated.length > 0));
 }
 
 export function isHtmlAreaPatch(value: unknown): value is HtmlAreaPatch {
@@ -195,7 +247,7 @@ export function composerEditSchema(rule: DesignEditRule): object {
     type: 'object', additionalProperties: false, required: ['reply', 'outcome', ...(html ? ['styles', 'text', 'target', 'childOrder', 'interaction'] : ['spacing'])],
     properties: {
       reply: { type: 'string' },
-      outcome: { enum: html ? ['design', 'design-and-policy', 'policy', 'clarify'] : ['design', 'policy', 'clarify'] },
+      outcome: { enum: html ? ['design', 'design-and-policy', 'policy', 'clarify', 'answer'] : ['design', 'policy', 'clarify'] },
       ...(html ? {
         styles: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['property', 'value'],
           properties: { property: { type: 'string' }, value: { type: 'string' } } } },

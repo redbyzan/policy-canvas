@@ -39,7 +39,7 @@ type Pending = { key?: string; intent?: string; text?: string; attachments?: Att
 type Options = {
   areaCommands: {
     screenEditConversations: () => ConversationEntry[];
-    screenEditWork: () => { history: Message[] } | undefined;
+    screenEditWork: () => ScreenWork['screenEdit'];
     openScreenEditConversation: (frameId: string, designRevision: string) => boolean;
     exitScreenEdit: (closeFrame: boolean, redraw?: boolean) => void;
   };
@@ -48,6 +48,7 @@ type Options = {
   };
   composerCommands: {
     loadComposer: () => void;
+    chooseEditScope: (scopeId: string, choice: 'single' | 'all' | 'cancel') => void;
     requestedPolicyDraft: (text: string) => unknown;
     proposeFromAuthoring: (action: 'open' | 'create' | 'revise') => unknown;
   };
@@ -329,7 +330,9 @@ export function createConversations({
   function renderHistory() {
     const id = dialogueTarget();
     const key = conversationKey(id);
-    const history: HistoryItem[] = editState.screenEditing ? areaCommands.screenEditWork()?.history ?? [] : chatWork(id).history;
+    const edit = editState.screenEditing ? areaCommands.screenEditWork() : undefined;
+    const scope = edit?.pendingRepeatEdit;
+    const history: HistoryItem[] = editState.screenEditing ? edit?.history ?? [] : chatWork(id).history;
     const pending: Pending | undefined = conversationState.dialoguePending?.key === key && conversationState.dialoguePending.intent !== 'propose' ? conversationState.dialoguePending : undefined;
     const feedback: Feedback | undefined = conversationState.dialogueFeedback.get(key);
     const messages: { item: HistoryItem; key: string }[] = history.map((item, index) => ({ item, key: String(index) }));
@@ -361,6 +364,10 @@ export function createConversations({
           return { text, web: source.kind === 'web' && (source.web || source.preview) && !editState.screenEditing ?
             webCommands.webEvidence(source, id!) : undefined };
         }) : undefined,
+        scope: scope && item.role === 'assistant' && item.scopeRequestId === scope.id ? {
+          count: scope.candidates.count, allowAll: Boolean(scope.all), disabled: activity.busy || !editState.screenEditing?.selected,
+          choose: choice => composerCommands.chooseEditScope(scope.id, choice),
+        } : undefined,
         onOpenPolicy: item.role === 'assistant' && item.policyRequest && editState.screenEditing?.editor.property !== 'html-area' ?
           () => policyCommands.openRequestedPolicy(item.policyRequest!) : undefined,
         onDraft: inlineDraftAction && item === latest && item.role === 'assistant' ?

@@ -136,6 +136,26 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
     },
   });
 
+  let measurementId = 0;
+  let finishMeasurement: ((id: number, metrics: EditMetrics) => void) | undefined;
+  function measureEditingArea(edit: ScreenEditing): Promise<EditMetrics> {
+    const { frameId, designRevision } = edit.editor;
+    const measurement = ++measurementId;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        finishMeasurement = undefined;
+        reject(new Error('선택한 영역을 확인할 수 없습니다. 영역을 다시 열어 주세요.'));
+      }, 3000);
+      finishMeasurement = (id, metrics) => {
+        if (measurement !== id || edit !== editState.screenEditing) return;
+        clearTimeout(timer);
+        finishMeasurement = undefined;
+        resolve(metrics);
+      };
+      boardAction('workspace:edit-patch', { frameId, designRevision, measurement });
+    });
+  }
+
   function screenEditWork(editor: FrameEditor | undefined = editState.screenEditing?.editor): SavedEdit | undefined {
     if (!editor) return;
     const record = work(editor.frameId);
@@ -324,7 +344,7 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
           applied: edit?.applied, resizable, reorderable: manual, verify, comparePrevious });
     }
     const verified = !html || !screenEditing.verifiesPreview || screenEditing.previewCheck?.changed === true;
-    const latest = edit?.history.at(-1);
+    const latest = edit?.history.filter(item => item.role === 'assistant' && !item.replyKind).at(-1);
     const previous = html && !screenEditing.direct && (screenEditing.noNewVisiblePreview === current ||
       latest?.previewResult === 'unchanged' || latest?.previewResult === undefined && Boolean(latest?.policyRequest));
     button('apply', { label: previous ? '이전 시안 확정' : '시안 확정',
@@ -336,7 +356,7 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
     for (const action of ['compare', 'apply', 'discard', 'reset', 'view-html'] as const) button(action, { disabled: activity.busy });
     if (screenEditing.original) button('apply', { disabled: true });
     if (html) {
-      composerCommands.setEditingPlaceholder('예: 문구는 그대로 두고, 버튼을 조금 더 넓혀 줘');
+      composerCommands.setEditingPlaceholder('선택 영역의 구성을 묻거나 수정할 내용을 입력하세요.');
       view.designHidden = true;
       view.status = screenEditing.unavailable ? '이전 대화를 볼 수 있습니다. 편집하려면 시안 영역을 다시 여세요.'
         : !screenEditing.selected ? '선택한 영역을 준비하는 중…'
@@ -777,9 +797,13 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
         renderScreenEdit();
       }
     },
-    'board:edit-metrics'(item: EditItem & { metrics?: AreaMetrics }) {
+    'board:edit-metrics'(item: EditItem & { metrics?: AreaMetrics; measurement?: number }) {
       if (editState.screenEditing && editState.screenEditing.editor.designRevision === item.designRevision &&
           editState.screenEditing.editor.component === item.component && hasComputed(item.metrics)) {
+        if (typeof item.measurement === 'number') {
+          finishMeasurement?.(item.measurement, item.metrics);
+          return;
+        }
         editState.screenEditing.metrics = item.metrics;
         renderManualEdit(areaPatch());
       }
@@ -991,6 +1015,7 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
     editPreviewState,
     exitScreenEdit,
     mount,
+    measureEditingArea,
     recordAreaStep,
     renderAreaContext,
     renderScreenEdit,

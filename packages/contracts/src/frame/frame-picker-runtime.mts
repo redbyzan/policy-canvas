@@ -33,6 +33,11 @@ export function runHtmlSectionPicker(config: PickerConfig, deps: PickerDeps): vo
   const names: Record<string, string> = { article: '카드', section: '섹션', div: '영역', ul: '목록', li: '목록 항목', header: '헤더',
     nav: '탐색', main: '본문', aside: '사이드 패널', form: '입력 양식', footer: '하단 영역' };
   const source = deps.areaSource();
+  const repeat = deps.areaRepeatTools(source, areaTextNode, deps.resolveNearbyArea);
+  function areaContext(element: Element) {
+    const neighborhood = areaNeighborhood(element, source, areaTextNode);
+    return { neighborhood, repeatedAreas: repeat.measure(element, Object.keys(neighborhood)) };
+  }
   let picked: HTMLElement | undefined;
   let point: { x: number; y: number } | undefined;
   let restoringAreaView = false;
@@ -160,7 +165,7 @@ export function runHtmlSectionPicker(config: PickerConfig, deps: PickerDeps): vo
       .map((name): [string, string] => [name, style.getPropertyValue(name).trim()]).filter(([, value]) => value && value.length <= 180));
     return { label,
       ...(live && { view: editing.areaView.captureAreaView(element, elementPath) }),
-      htmlContext: { ...areaMetrics(element, areaTextNode), neighborhood: areaNeighborhood(element, source, areaTextNode),
+      htmlContext: { ...areaMetrics(element, areaTextNode), ...areaContext(element),
         colorTokens: areaColorTokens(element), tokens, component, editableText: Boolean(directText), hasParent: Boolean(element.parentElement) },
       anchor: { ...bridge?.anchor, ...described.anchor },
       section: bridge?.section ?? described.section };
@@ -267,15 +272,28 @@ export function runHtmlSectionPicker(config: PickerConfig, deps: PickerDeps): vo
     }
 
     function previewEffects(element: HTMLElement, patch: HtmlAreaPatch | null | undefined, applied: HtmlAreaPatch | null | undefined): unknown[] {
-      const keys = new Set<string | null>([null, ...Object.keys(patch?.nearby ?? {}), ...Object.keys(applied?.nearby ?? {})]);
-      return Array.from(keys, key => {
-        const node = key === null ? element : editorDeps.resolveNearbyArea(element, source, key);
-        if (!node?.getClientRects().length) return null;
+      const nodes = new Map<Element, Set<string>>([[element, new Set()]]);
+      function measureStyleNames(node: Element, styles: object) {
+        const names = nodes.get(node) ?? new Set<string>();
+        for (const name of Object.keys(styles)) names.add(name);
+        nodes.set(node, names);
+      }
+      for (const value of [patch, applied]) {
+        measureStyleNames(element, value?.styles ?? {});
+        for (const [key, change] of Object.entries(value?.nearby ?? {})) {
+          const node = editorDeps.resolveNearbyArea(element, source, key);
+          if (node) measureStyleNames(node, change.styles);
+        }
+        for (const group of value?.repeated ?? []) {
+          for (const node of repeat.resolve(group.scope, element)?.values() ?? []) measureStyleNames(node, group.change.styles);
+          const primary = group.primaryFallback && repeat.resolveOne(group.scope, group.primary, element);
+          if (primary && group.primaryFallback) measureStyleNames(primary, group.primaryFallback.styles);
+        }
+      }
+      return Array.from(nodes, ([node, styleNames]) => {
+        if (!node.getClientRects().length) return null;
         const computed = getComputedStyle(node);
         if (computed.visibility === 'hidden') return null;
-        const change = key === null ? patch : patch?.nearby?.[key];
-        const base = key === null ? applied : applied?.nearby?.[key];
-        const styleNames = new Set([...Object.keys(change?.styles ?? {}), ...Object.keys(base?.styles ?? {})]);
         const box = node.getBoundingClientRect();
         return [box.x, box.y, box.width, box.height,
           ...Array.from(styleNames, name => computed.getPropertyValue(name)),
@@ -365,7 +383,10 @@ export function runHtmlSectionPicker(config: PickerConfig, deps: PickerDeps): vo
     function restoreAppliedEdits(): void {
       for (const edit of appliedEdits.values()) {
         const prior = appliedTargets.get(edit.component);
-        if (prior?.element.isConnected) continue;
+        if (prior?.element.isConnected) {
+          if (edit.patch.repeated && prior !== activeEditor && prior !== pausedTarget) prior.apply(edit.patch);
+          continue;
+        }
         prior?.sheet.ownerNode?.remove();
         appliedTargets.delete(edit.component);
         const matches = source.find(edit.selector);
@@ -381,7 +402,8 @@ export function runHtmlSectionPicker(config: PickerConfig, deps: PickerDeps): vo
     addEventListener('DOMContentLoaded', () => {
       function refreshEdits(): void {
         restoreAppliedEdits();
-        restorePausedDraft();
+        restorePausedDraft(Boolean(pausedDraft?.patch?.repeated ?? pausedDraft?.applied?.repeated));
+        if (activeEditor?.patch?.repeated && activeEditor.element.isConnected) activeEditor.apply(activeEditor.patch);
       }
       const observer = new MutationObserver(refreshEdits);
       observer.observe(document.body, { subtree: true, childList: true });
@@ -455,6 +477,11 @@ export function runHtmlSectionPicker(config: PickerConfig, deps: PickerDeps): vo
           if (verify) notify({ type: 'policy-canvas:preview-result', component, check: verify, changed: false });
           return;
         }
+        if (typeof data.measurement === 'number') {
+          notify({ type: 'policy-canvas:edit-metrics', component, measurement: data.measurement,
+            metrics: { ...areaMetrics(element, areaTextNode), ...areaContext(element) } });
+          return;
+        }
         editor.controls?.(editor.patch, false, false);
         if (verify) {
           const measure = (): string => JSON.stringify(previewEffects(element, patch, applied));
@@ -479,7 +506,7 @@ export function runHtmlSectionPicker(config: PickerConfig, deps: PickerDeps): vo
           ? getControls(editor, component)(patch, resizable, data.reorderable === true)
           : false;
         const metrics: AreaMetrics & { neighborhood: object; colorTokens: object; reorderable: boolean } = {
-          ...areaMetrics(element, areaTextNode), neighborhood: areaNeighborhood(element, source, areaTextNode),
+          ...areaMetrics(element, areaTextNode), ...areaContext(element),
           colorTokens: areaColorTokens(element), reorderable,
         };
         notify({ type: 'policy-canvas:edit-metrics', component, metrics });

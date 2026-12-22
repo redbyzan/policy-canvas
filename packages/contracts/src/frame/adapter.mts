@@ -14,6 +14,7 @@ import {
   installCanvasZoomBridge, installIsolatedStorage, runAppliedAreaEdit, runComposerEdit, runFrameScript, runHtmlAreaEdit, runPmReview,
 } from './frame-edit-runtime.mjs';
 import type { ComposerEditConfig, FrameScriptConfig } from './frame-edit-runtime.mjs';
+import { areaRepeatTools } from './frame-repeat-area.mjs';
 import { createAreaPatcher } from './frame-patch-runtime.mjs';
 import { runHtmlSectionPicker } from './frame-picker-runtime.mjs';
 import type { HtmlAreaEditConfig, LiveEdit, PickerConfig } from './frame-runtime-types.mjs';
@@ -39,12 +40,15 @@ function selectionDependencies(): Record<string, string> {
     areaNeighborhood: source(areaNeighborhood),
     areaColorTokens: source(areaColorTokens),
     areaSource: source(areaSource),
+    resolveNearbyArea: source(resolveNearbyArea),
+    areaRepeatTools: source(areaRepeatTools),
   };
 }
 
 function editorDependencies(): Record<string, string> {
   return {
     resolveNearbyArea: source(resolveNearbyArea),
+    areaRepeatTools: source(areaRepeatTools),
     installInlineEdit: source(installInlineEdit),
     createAreaPatcher: source(createAreaPatcher),
     installAreaOrder: source(installAreaOrder),
@@ -91,7 +95,7 @@ export function htmlSectionPicker(rules: DesignEditRule[], inspect = false, acti
 
 export function htmlAreaEditFrame(rule: DesignEditRule, patch?: HtmlAreaPatch, interactive = false, highlight = false): string {
   const config: HtmlAreaEditConfig = { selector: rule.selector as string, component: rule.component, patch, interactive, highlight };
-  if (!interactive && !patch?.nearby && !patch?.interaction) {
+  if (!interactive && !patch?.nearby && !patch?.interaction && !patch?.repeated) {
     return script(call(runAppliedAreaEdit, json(config), source(areaSource), source(areaTextNode)));
   }
   return script(call(runHtmlAreaEdit, json(config), dependencies({ ...selectionDependencies(), ...editorDependencies() })));

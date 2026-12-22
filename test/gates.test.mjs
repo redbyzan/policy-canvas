@@ -695,7 +695,17 @@ if (process.argv[2] === '--version') {
     }
     const screen = ${JSON.stringify(screen ?? null)};
     if (screen && params.input[0].text.includes('등록되지 않은 토큰')) screen.sections[0].spacing = '--missing-token';
+    const request = properties.styles ? JSON.parse(prompt.split('\\n').at(-1)).request : '';
+    const responseFields = { styles: [], text: null, target: null, childOrder: null, interaction: null };
     const answer = properties.styles ? (
+      request.startsWith('시트가 여러개') ? { ...responseFields, reply: '워크시트와 연결 열을 파일별로 선택합니다.', outcome: 'answer' } :
+      request === '변경이 섞인 답변' ? { ...responseFields, reply: '설명', outcome: 'answer', target: '0:' } :
+      request === '형식이 빠진 답변' ? { styles: [], text: null, reply: '설명', outcome: 'answer' } :
+      request === '빈 화면 수정' ? { ...responseFields, reply: '시안', outcome: 'design' } :
+      request === '간격과 처리 조건 변경' ? { ...responseFields, reply: '간격을 넓혔습니다.', outcome: 'design-and-policy',
+        styles: [{ property: 'gap', value: '12px' }] } :
+      request === '선택기를 조금 더 넓혀 주세요' ? { ...responseFields, reply: '선택기 너비를 넓혔습니다.', outcome: 'design',
+        styles: [{ property: 'width', value: '190px' }] } :
       prompt.includes('허용되지 않은 CSS') ? { reply: '시안', outcome: 'design',
         styles: [{ property: 'background', value: 'url(https://example.test/image.png)' }], text: null } :
       prompt.includes('"request":"문구 변경') ? { reply: '시안', outcome: 'design', styles: [], text: '계속하기' } :
@@ -904,6 +914,105 @@ test('registered HTML edits target exact elements without requiring spacing toke
     assert.equal(reset.status, 200);
     assert.doesNotMatch(await (await fetch(frameUrl)).text(), /"min-height":"var\(--control-lg\)"/);
     assert.equal(workspace.project.artifact, (await (await fetch(origin + '/api/workspace')).json()).project.artifact);
+  }, { htmlScreen: html, configure: configureCodexFixture });
+});
+
+test('HTML area questions and repeat choices preserve state until an explicit scope selection', { timeout: 20000 }, async () => {
+  const html = '<html><head></head><body><div id="files"><section id="order"><div><label>워크시트<select><option>합성 주문</option></select></label></div></section>' +
+    '<section id="support"><div><label>워크시트<select><option>합성 상담</option></select></label></div></section></div></body></html>';
+  await withServer(async ({ send, getWorkspace, state: directory }) => {
+    const artifact = hash(html);
+    const screenSelection = { artifact, label: '워크시트', section: { kind: 'section' },
+      anchor: { cssPath: '#order > div:nth-of-type(1) > label:nth-of-type(1) > select:nth-of-type(1)', tagName: 'select' } };
+    const { editor } = await (await send('screen-edit/area', { mode: 'html', screenSelection })).json();
+    const repeatedAreas = { '0:': { count: 2, labels: ['합성 주문', '합성 상담'], primary: 'order', editableText: false, childCount: 1,
+      scope: { sections: ['order', 'support'], identities: ['order', 'support'], path: [0, 0, 0], sectionShape: 'group', targetShape: 'select' } } };
+    const htmlContext = { computed: { width: '140px' }, editableText: false, repeatedAreas,
+      neighborhood: { '0:': { tag: 'select', label: '워크시트', childCount: 1, editableText: false } } };
+    const context = { ...editor, screenSelection, htmlContext };
+    const current = async () => (await getWorkspace()).state;
+    const sendAtCurrent = async (route, data) => send(route, { revision: (await current()).revision, ...context, ...data });
+    const screenEdit = () => current().then(state => state.screens.target.screenEdit);
+    let turn = 0;
+    const dialogue = text => sendAtCurrent('dialogue', { text, intent: 'design', model: 'fixture-model',
+      dialogueId: (++turn).toString(16).padStart(32, '0') });
+    const choose = (scopeId, choice, data) => sendAtCurrent('screen-edit/scope', { scopeId, choice, ...data });
+    const question = '시트가 여러개, 열이 여러개 일경우에 화면구성은 어떻게 되나요?';
+    const editRequest = '선택기를 조금 더 넓혀 주세요';
+    const answer = await dialogue(question);
+    assert.equal(answer.status, 200, await answer.clone().text());
+    assert.deepEqual((await screenEdit()).history.map(message => message.role), ['user', 'assistant']);
+    assert.equal((await screenEdit()).history.at(-1).replyKind, 'answer');
+    assert.equal((await screenEdit()).preview, undefined);
+    const baseline = { styles: { width: '150px' } };
+    assert.equal((await sendAtCurrent('screen-edit', { action: 'preview', patch: baseline })).status, 200);
+    assert.equal((await dialogue(question)).status, 200);
+    const explanatory = (await screenEdit()).history.at(-1);
+    assert.match(explanatory.text, /파일별로 선택/);
+    assert.equal(explanatory.previewResult, undefined);
+    assert.equal(explanatory.policyRequest, undefined);
+    assert.deepEqual((await screenEdit()).preview, baseline);
+    for (const invalid of ['변경이 섞인 답변', '형식이 빠진 답변', '빈 화면 수정']) {
+      assert.equal((await dialogue(invalid)).status, 422);
+      assert.deepEqual((await screenEdit()).preview, baseline);
+    }
+
+    assert.equal((await dialogue(editRequest)).status, 200);
+    let pending = (await screenEdit()).pendingRepeatEdit;
+    assert.ok(pending?.all);
+    assert.deepEqual((await screenEdit()).preview, baseline);
+    assert.match((await screenEdit()).history.at(-1).text, /같은 섹션 2곳/);
+    assert.equal((await sendAtCurrent('screen-edit', { action: 'preview', patch: pending.all })).status, 409);
+    const modelTurn = await readFile(join(directory, 'codex-last-turn.json'), 'utf8');
+    assert.equal((await choose(pending.id, 'all')).status, 200);
+    const grouped = (await screenEdit()).preview;
+    assert.equal(grouped.repeated[0].change.styles.width, '190px');
+    assert.deepEqual(grouped.repeated[0].scope.sections, ['order', 'support']);
+    assert.equal((await screenEdit()).pendingRepeatEdit, undefined);
+    assert.equal(await readFile(join(directory, 'codex-last-turn.json'), 'utf8'), modelTurn);
+    const historyCount = (await screenEdit()).history.length;
+    assert.equal((await choose(pending.id, 'all')).status, 200);
+    assert.equal((await screenEdit()).history.length, historyCount);
+    assert.equal((await dialogue(editRequest)).status, 200);
+    assert.equal((await screenEdit()).pendingRepeatEdit, undefined);
+    assert.deepEqual((await screenEdit()).preview, grouped);
+    assert.equal((await screenEdit()).history.at(-1).previewResult, 'unchanged');
+    assert.equal((await sendAtCurrent('screen-edit', { action: 'preview', patch: baseline })).status, 200);
+    assert.equal((await sendAtCurrent('screen-edit', { action: 'preview', patch: grouped })).status, 200);
+    assert.equal((await sendAtCurrent('screen-edit', { action: 'preview', patch: baseline })).status, 200);
+
+    assert.equal((await dialogue(editRequest)).status, 200);
+    pending = (await screenEdit()).pendingRepeatEdit;
+    assert.equal((await choose(pending.id, 'single')).status, 200);
+    assert.deepEqual((await screenEdit()).preview, { styles: { width: '190px' } });
+    assert.equal((await dialogue(editRequest)).status, 200);
+    pending = (await screenEdit()).pendingRepeatEdit;
+    assert.ok(pending?.all);
+    assert.doesNotMatch(pending.answer.text, /같은 변경|새로 반영할 변경이 없습니다/);
+    assert.equal((await choose(pending.id, 'cancel')).status, 200);
+
+    assert.equal((await dialogue('간격과 처리 조건 변경')).status, 200);
+    pending = (await screenEdit()).pendingRepeatEdit;
+    assert.equal((await screenEdit()).history.at(-1).policyRequest, undefined);
+    assert.equal((await choose(pending.id, 'cancel')).status, 200);
+    assert.equal((await screenEdit()).history.at(-1).policyRequest, undefined);
+    assert.deepEqual((await screenEdit()).preview, { styles: { width: '190px' } });
+    assert.equal((await dialogue('간격과 처리 조건 변경')).status, 200);
+    pending = (await screenEdit()).pendingRepeatEdit;
+    const modified = { styles: { width: '210px' } };
+    assert.equal((await sendAtCurrent('screen-edit', { action: 'preview', patch: modified })).status, 200);
+    assert.equal((await choose(pending.id, 'all')).status, 200);
+    assert.deepEqual((await screenEdit()).preview, modified);
+    assert.equal((await screenEdit()).pendingRepeatEdit, undefined);
+    assert.match((await screenEdit()).history.at(-1).text, /바뀌었습니다/);
+    assert.equal((await dialogue('간격과 처리 조건 변경')).status, 200);
+    pending = (await screenEdit()).pendingRepeatEdit;
+    assert.equal((await choose(pending.id, 'all', { htmlContext: { ...htmlContext, repeatedAreas: {} } })).status, 200);
+    assert.deepEqual((await screenEdit()).preview, modified);
+    assert.equal((await dialogue('간격과 처리 조건 변경')).status, 200);
+    pending = (await screenEdit()).pendingRepeatEdit;
+    assert.equal((await choose(pending.id, 'all')).status, 200);
+    assert.ok((await screenEdit()).history.at(-1).policyRequest);
   }, { htmlScreen: html, configure: configureCodexFixture });
 });
 
