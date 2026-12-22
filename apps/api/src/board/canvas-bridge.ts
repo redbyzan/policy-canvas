@@ -42,7 +42,7 @@
     increment: number; scenario: string; designRevision: string; conversation?: string; mode: string; inspect?: unknown;
     reviewImportId?: number; anchor?: FrameAnchor; version?: unknown; spacing?: string | null; run: Run; sample: string;
     frameId: string; draft?: PausedDraft; selector?: string; status?: string; applied?: PausedDraft['applied']; patch?: PausedDraft['patch'];
-    resizable?: boolean; reorderable?: boolean; verify?: number; comparePrevious?: boolean;
+    resizable?: boolean; reorderable?: boolean; measurement?: number; verify?: number; comparePrevious?: boolean;
     tags: Record<string, string>; target?: string; references: Iterable<string>;
     preselected?: string; resume?: PausedDraft;
   };
@@ -1272,7 +1272,7 @@
         notify('board:preview-result', { designRevision: preview.designRevision, component: data.component,
           check: data.check, changed: data.changed === true, changedSinceRequest: data.changedSinceRequest });
       } else if (preview.editing && data?.type === 'policy-canvas:edit-metrics') {
-        notify('board:edit-metrics', { designRevision: preview.designRevision, component: data.component, metrics: data.metrics });
+        notify('board:edit-metrics', { designRevision: preview.designRevision, component: data.component, metrics: data.metrics, measurement: data.measurement });
       } else if (preview.editing && data?.type === 'policy-canvas:edit-unavailable') {
         notify('board:edit-unavailable', { frameId: preview.frameId, designRevision: preview.designRevision });
         if (!preview.liveEditing) closePreviewFromControl();
@@ -1374,7 +1374,7 @@
       case 'workspace:edit-patch':
         if (preview?.editing && preview.frameId === action.frameId && preview.designRevision === action.designRevision) {
           preview.frame.contentWindow?.postMessage({ type: 'policy-canvas:edit-patch', patch: action.patch, applied: action.applied, resizable: action.resizable,
-            reorderable: action.reorderable, verify: action.verify, comparePrevious: action.comparePrevious } satisfies FrameCommand, '*');
+            reorderable: action.reorderable, measurement: action.measurement, verify: action.verify, comparePrevious: action.comparePrevious } satisfies FrameCommand, '*');
         }
         break;
       case 'workspace:state': draftTags = action.tags; refreshTags(); refreshSelection(); break;

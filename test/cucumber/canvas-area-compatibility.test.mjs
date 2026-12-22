@@ -269,3 +269,86 @@ test('시안을 생성하는 동안 현재 탭과 선택 영역을 유지하고 
   assert.equal(await page.locator('#screen-edit-apply').isVisible(), false);
   assert.equal(await row.getByRole('button', { name: '기기 승인' }).isVisible(), true);
 });
+
+test('선택 영역 질문과 반복 섹션의 범위 선택을 실제 시안 대화에서 처리한다', { timeout: 30000 }, async t => {
+  const file = (id, name) => `<section id="${id}" class="review-file"><header><h2>${name}</h2></header>
+    <div class="review-fields"><div class="field"><label>워크시트<select><option>${name}</option></select></label></div>
+    <div class="field"><label>연결 열<select><option>연락처</option></select></label></div></div></section>`;
+  const project = await fixture(undefined, undefined, undefined, 1, `<!doctype html>
+    <html><head><style>:root { --space-3: 12px; --space-4: 16px; } select { width: 120px; }</style></head><body><main id="files">
+    ${file('orders', '합성 주문')}${file('support', '합성 상담')}</main></body></html>`);
+  t.after(() => project.close());
+  const server = project.launch(await unusedPort());
+  await waitForServer(server, server.origin);
+  const browser = await chromium.launch({ channel: 'chrome' }).catch(() => chromium.launch());
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1400, height: 920 } });
+  page.setDefaultTimeout(6000);
+  page.on('pageerror', error => t.diagnostic(error.stack));
+  await page.goto(server.origin + server.project + '/?screen=target');
+  const board = page.frameLocator('#board-frame');
+  await board.locator('iframe.inline-frame').waitFor();
+  await page.locator('#edit-screen').click();
+  const inspect = board.locator('iframe.inline-frame[data-area-inspect]');
+  await inspect.waitFor();
+  const frame = board.frameLocator('iframe.inline-frame');
+  await inspect.contentFrame().locator('#orders select').first().click();
+  await page.locator('#canvas-selection-edit').click();
+  await board.locator('iframe.inline-frame[data-area-editing]').waitFor();
+  await page.getByRole('button', { name: 'AI로 수정', exact: true }).click();
+  await selectFixtureModel(page);
+  const submit = async text => {
+    await page.locator('#message').fill(text);
+    await page.locator('#talk-send').click();
+  };
+  const values = async () => frame.locator('.field:first-child select').evaluateAll(nodes =>
+    nodes.map(node => [node.value, getComputedStyle(node).width]));
+  async function waitForWidths(widths) {
+    await frame.locator('main').evaluate((node, expected) => new Promise((resolve, reject) => {
+      const deadline = performance.now() + 2500;
+      function measure() {
+        const controls = Array.from(node.querySelectorAll('.field:first-child select'));
+        if (controls.length === expected.length && controls.every((control, index) => getComputedStyle(control).width === expected[index])) resolve();
+        else if (performance.now() >= deadline) reject(new Error('선택한 범위에 기대한 너비가 반영되지 않았습니다.'));
+        else requestAnimationFrame(measure);
+      }
+      measure();
+    }), widths);
+  }
+  const initial = [['합성 주문', '120px'], ['합성 상담', '120px']];
+  const updated = [['합성 주문', '190px'], ['합성 상담', '190px']];
+  const question = '시트가 여러개, 열이 여러개 일경우에 화면구성은 어떻게 되나요?';
+  await submit(question);
+  await page.getByText('워크시트와 연결 열을 파일별로 선택합니다.', { exact: true }).waitFor();
+  assert.deepEqual(await values(), initial);
+  await submit('선택기 너비를 150px로 바꿔 주세요');
+  await page.getByRole('button', { name: '선택한 곳만' }).click();
+  await waitForWidths(['150px','120px']);
+  const single = [['합성 주문', '150px'], ['합성 상담', '120px']];
+  await submit('선택기 너비를 190px로 바꿔 주세요');
+  const both = page.getByRole('button', { name: '같은 섹션 모두 (2곳)' });
+  await both.waitFor();
+  assert.deepEqual(await values(), single);
+  await both.click();
+  await page.getByRole('button', { name: '시안 확정' }).waitFor();
+  await waitForWidths(['190px','190px']);
+  assert.deepEqual(await values(), updated);
+  await page.getByRole('button', { name: '원본 보기', exact: true }).click();
+  await waitForWidths(['120px','120px']);
+  assert.deepEqual(await values(), initial);
+  await submit(question);
+  const replies = page.getByText('워크시트와 연결 열을 파일별로 선택합니다.', { exact: true });
+  await replies.nth(1).waitFor();
+  assert.deepEqual(await values(), initial);
+  await page.getByRole('button', { name: '시안 보기', exact: true }).click();
+  await waitForWidths(['190px','190px']);
+  assert.deepEqual(await values(), updated);
+  await page.locator('#area-edit-undo').click();
+  await waitForWidths(['150px','120px']);
+  assert.deepEqual(await values(), single);
+  await page.locator('#area-edit-redo').click();
+  await waitForWidths(['190px','190px']);
+  assert.deepEqual(await values(), updated);
+  await frame.locator('#support').evaluate(node => node.remove());
+  await waitForWidths(['150px']);
+});

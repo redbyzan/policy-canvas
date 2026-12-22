@@ -105,7 +105,7 @@ export function createComposer({
   let composing = false;
   let composerView: ReturnType<typeof mountConversationComposer>;
   let modelPicker: ReturnType<typeof mountConversationModelPicker>;
-  const { sendDialogue, stopDialogue } = createDialogueRequests({
+  const { sendDialogue, stopDialogue, chooseEditScope } = createDialogueRequests({
     areaCommands, attachmentsCommands, conversationsCommands, reviewCommands, shellCommands,
     modelSelection: () => modelPicker.get(),
     renderComposer,
@@ -161,7 +161,8 @@ export function createComposer({
     const storyDiscussion = usesStoryInput();
     const action = pending ? '중지' : editState.screenEditing ? '시안 만들기' : storyDiscussion ? '스토리 의견 보내기' : '보내기';
     const disabled = pending ? pending.cancelling : activity.busy || !conversationState.selectedModel || !frame || Boolean(editState.openingAreaRequest) || (editState.screenEditing
-      ? !editState.screenEditing.selected || editState.screenEditing.original || !message().value.trim()
+      ? !editState.screenEditing.selected ||
+        (editState.screenEditing.original && editState.screenEditing.editor.property !== 'html-area') || !message().value.trim()
       : !message().value.trim() && !attachmentsCommands.attachmentDrafts.get(conversationsCommands.conversationKey(frameId, false))?.length);
     const suggestion = composerSuggestion();
     composerView.set({
@@ -516,6 +517,7 @@ export function createComposer({
     loadComposer,
     loadModels,
     chooseModel,
+    chooseEditScope,
     modelOptions: () => {
       const { models, model, status } = modelPicker.get();
       return { models, model, status };

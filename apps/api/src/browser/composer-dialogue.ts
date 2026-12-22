@@ -1,3 +1,4 @@
+import type { EditMetrics } from './canvas-area-state.js';
 import type { AttachmentEntry } from '@policy-canvas/contracts/canvas';
 import type { ScreenEditValue } from '../../../../lib/composer-edit.mjs';
 import type { Conversation, ScreenWork, Workspace } from '../workspace.js';
@@ -18,6 +19,7 @@ type Options = {
     areaDrafts: Map<string, string>;
     areaDraftKey: (area: DialogueArea) => string;
     stageDirectEdit: () => Promise<void>;
+    measureEditingArea: (edit: ScreenEditing) => Promise<EditMetrics>;
     areaPatch: (edit: ScreenEditing) => ScreenEditValue | null;
     sameAreaPatch: (before: ScreenEditValue | null | undefined, after: ScreenEditValue | null | undefined) => boolean;
     screenEditWork: (editor: FrameEditor) => ScreenWork['screenEdit'];
@@ -80,6 +82,37 @@ export function createDialogueRequests({
     }
   }
 
+  function recordPreview(edit: ScreenEditing, previousPatch: ScreenEditValue | null) {
+    const answer = areaCommands.screenEditWork(edit.editor)?.history.at(-1);
+    if (answer?.replyKind) return;
+    edit.original = false;
+    const next = areaCommands.areaPatch(edit);
+    if (edit.selection?.htmlContext && !areaCommands.sameAreaPatch(previousPatch, next)) {
+      if (answer?.previewResult === 'changed') edit.newPreview = next;
+      areaCommands.recordAreaStep(edit, previousPatch);
+    }
+  }
+
+  function chooseEditScope(scopeId: string, choice: 'single' | 'all' | 'cancel') {
+    const edit = editState.screenEditing;
+    if (!edit?.selected || !edit.selection?.htmlContext || activity.busy ||
+        areaCommands.screenEditWork(edit.editor)?.pendingRepeatEdit?.id !== scopeId) return;
+    const { htmlContext, ...screenSelection } = edit.selection;
+    const { frameId, artifact, designRevision } = edit.editor;
+    void shellCommands.perform('', async () => {
+      if (choice !== 'cancel') await areaCommands.stageDirectEdit();
+      const before = areaCommands.areaPatch(edit);
+      const metrics = choice === 'cancel' ? undefined : await areaCommands.measureEditingArea(edit);
+      workspaceState.state = await request<Workspace>('/api/screen-edit/scope', {
+        frameId, artifact, designRevision, screenSelection, scopeId, choice,
+        htmlContext: metrics && { ...htmlContext, ...metrics },
+      });
+      if (editState.screenEditing === edit && choice !== 'cancel') recordPreview(edit, before);
+    }).then(() => {
+      if (editState.screenEditing === edit) conversationsCommands.renderHistory();
+    });
+  }
+
   function sendDialogue(intent: DialogueIntent, areaRequest?: AreaRequest, proposeOptions?: ProposeOptions) {
     const frameId = dialogueTarget();
     const { model, effort: reasoningEffort } = modelSelection();
@@ -125,13 +158,14 @@ export function createDialogueRequests({
         if (editing) await areaCommands.stageDirectEdit();
         let result: DialogueResult = { cancelled: true };
         if (!pending.cancelledBeforeRequest) {
-          pending.requestStarted = true;
           const context = editor ? { artifact: editor.artifact, component: editor.component, designRevision: editor.designRevision } :
             { attachments, references: conversationsCommands.chatReferences(frameId), basePolicyId: conversationsCommands.chatBase(frameId)?.id ?? null };
-          const htmlContext = editing && areaContext
-            ? { ...areaContext, ...editState.screenEditing?.metrics }
-            : undefined;
-          result = await request<DialogueResult>('/api/dialogue', { dialogueId, text, intent, model, effort, frameId, conversationId,
+          const edit = editState.screenEditing;
+          const metrics = editor?.property === 'html-area' && edit && areaContext
+            ? await areaCommands.measureEditingArea(edit) : edit?.metrics;
+          const htmlContext = editing && areaContext ? { ...areaContext, ...metrics } : undefined;
+          if (!pending.cancelledBeforeRequest) pending.requestStarted = true;
+          if (!pending.cancelledBeforeRequest) result = await request<DialogueResult>('/api/dialogue', { dialogueId, text, intent, model, effort, frameId, conversationId,
             screenSelection, htmlContext, ...(proposeOptions?.draftAction && { draftAction: proposeOptions.draftAction, draftDigest: proposeOptions.draftDigest }), ...(editing && { view: area?.view, areaMode: editState.screenEditing?.areaMode }), ...context });
         }
         if (current()) conversationsCommands.saveHistoryPosition();
@@ -143,14 +177,7 @@ export function createDialogueRequests({
         const edit = editing && current() ? editState.screenEditing : undefined;
         const previousPatch = edit ? areaCommands.areaPatch(edit) : null;
         workspaceState.state = result;
-        if (edit) {
-          edit.original = false;
-          const nextPatch = areaCommands.areaPatch(edit);
-          if (edit.selection?.htmlContext && !areaCommands.sameAreaPatch(previousPatch, nextPatch)) {
-            if (areaCommands.screenEditWork(edit.editor)?.history.at(-1)?.previewResult === 'changed') edit.newPreview = nextPatch;
-            areaCommands.recordAreaStep(edit, previousPatch);
-          }
-        }
+        if (edit) recordPreview(edit, previousPatch);
         if (files.length) {
           attachmentsCommands.attachmentDrafts.delete(key);
           for (const { preview } of files) if (preview) URL.revokeObjectURL(preview);
@@ -174,6 +201,7 @@ export function createDialogueRequests({
         }
       }
     }).then(() => {
+      if (editing && current()) conversationsCommands.renderHistory();
       // Review opens only after the shell is idle and only for the conversation that asked for the draft.
       if (savedDraft && !activity.busy && current() && conversationState.activeConversationId === authoringEntry?.id && dialogueTarget() === frameId) {
         reviewCommands.openSavedDraftReview(frameId);
@@ -181,5 +209,5 @@ export function createDialogueRequests({
     });
   }
 
-  return { sendDialogue, stopDialogue };
+  return { sendDialogue, stopDialogue, chooseEditScope };
 }

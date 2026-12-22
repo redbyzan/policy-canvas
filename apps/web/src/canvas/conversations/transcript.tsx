@@ -47,6 +47,14 @@ function Message({ item, props }: { item: TranscriptMessage; props: TranscriptPr
             <li key={`${index}:${source.web.identity}`} className="web-source"><WebEvidenceView data={source.web} /></li> : <li key={index}>{source.text}</li>)}
         </ul>
       </> : null}
+      {item.scope && <div role="group" aria-label="수정 범위 선택">
+        <button type="button" className="secondary policy-request-link" disabled={item.scope.disabled}
+          onClick={() => item.scope?.choose('single')}>선택한 곳만</button>
+        {item.scope.allowAll && <button type="button" className="secondary policy-request-link" disabled={item.scope.disabled}
+          onClick={() => item.scope?.choose('all')}>같은 섹션 모두 ({item.scope.count}곳)</button>}
+        <button type="button" className="secondary policy-request-link" disabled={item.scope.disabled}
+          onClick={() => item.scope?.choose('cancel')}>취소</button>
+      </div>}
       {role === 'assistant' && item.onOpenPolicy ?
         <button type="button" className="secondary policy-request-link" onClick={item.onOpenPolicy}>동작 정책 열기</button> : null}
       {role === 'assistant' && item.onDraft ?

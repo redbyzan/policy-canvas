@@ -117,6 +117,7 @@ export function runHtmlAreaEdit(config: HtmlAreaEditConfig, deps: HtmlAreaEditDe
   const origin = new URL(location.href).origin;
   const notify = (message: ScreenFrameMessage): void => parent.postMessage(message, origin);
   const source = deps.areaSource();
+  const repeat = deps.areaRepeatTools(source, areaTextNode, deps.resolveNearbyArea);
   addEventListener('DOMContentLoaded', () => requestAnimationFrame(() => {
     const matches = source.find(config.selector);
     if (matches.length !== 1) {
@@ -141,13 +142,20 @@ export function runHtmlAreaEdit(config: HtmlAreaEditConfig, deps: HtmlAreaEditDe
       const data = typeof event.data === 'object' && event.data !== null ? event.data as FrameCommandOnWire : undefined;
       if (event.source === parent && event.origin === origin && data?.type === 'policy-canvas:edit-patch') {
         const patch = data.patch as HtmlAreaPatch | null | undefined;
+        if (typeof data.measurement === 'number') {
+          const neighborhood = areaNeighborhood(element, source, areaTextNode);
+          notify({ type: 'policy-canvas:edit-metrics', component: config.component, measurement: data.measurement,
+            metrics: { ...areaMetrics(element, areaTextNode), neighborhood, repeatedAreas: repeat.measure(element, Object.keys(neighborhood)) } });
+          return;
+        }
         order.cancel();
         geometry.cancel();
         apply(patch);
         geometry.update(patch as AreaResizePatch | null | undefined ?? undefined, data.resizable === true);
         const reorderable = order.update(data.reorderable === true);
+        const neighborhood = areaNeighborhood(element, source, areaTextNode);
         notify({ type: 'policy-canvas:edit-metrics', component: config.component, metrics: {
-          ...areaMetrics(element, areaTextNode), neighborhood: areaNeighborhood(element, source, areaTextNode), colorTokens, reorderable,
+          ...areaMetrics(element, areaTextNode), neighborhood, repeatedAreas: repeat.measure(element, Object.keys(neighborhood)), colorTokens, reorderable,
         } });
       }
     });

@@ -36,7 +36,7 @@ export type ScreenFrameMessage =
   | { type: 'policy-canvas:edit-order'; component: string; childOrder: number[] }
   | { type: 'policy-canvas:area-draft-visible'; visible: boolean }
   | { type: 'policy-canvas:preview-result'; component: string; check: number; changed: boolean; changedSinceRequest?: boolean }
-  | { type: 'policy-canvas:edit-metrics'; component: string; metrics: object };
+  | { type: 'policy-canvas:edit-metrics'; component: string; metrics: object; measurement?: number };
 
 export type FrameCommand =
   | { type: 'policy-canvas:area-clear' }
@@ -49,7 +49,7 @@ export type FrameCommand =
   | { type: 'policy-canvas:live-edit-close'; draft?: FrameDraft; applied?: HtmlAreaPatch | null; inspect?: boolean }
   | { type: 'policy-canvas:edit-spacing'; spacing?: string | null }
   | { type: 'policy-canvas:edit-patch'; patch?: HtmlAreaPatch | null; applied?: HtmlAreaPatch | null; resizable?: boolean;
-      reorderable?: boolean; verify?: number; comparePrevious?: boolean };
+      reorderable?: boolean; measurement?: number; verify?: number; comparePrevious?: boolean };
 
 // Receiving a packet does not establish its payload types. Retain the discriminator
 // and the relevant keys while leaving the values untrusted for the receiver's checks.

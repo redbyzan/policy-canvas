@@ -156,7 +156,13 @@ if (process.argv.includes('--version')) {
         const allowed = areas.find(([, area]) => area.label === '이 기기 허용' && area.bounds[2] > 0);
         const trigger = areas.find(([, area]) => area.tag === 'button' && area.label === '기기 승인');
         const value = areas.find(([, area]) => area.tag === 'strong' && area.label === '화자 1');
-        if (request === '거절을 이 기기 허용 옆으로 이동' && parent && allowed) {
+        if (request.startsWith('시트가 여러개')) {
+          fileReply = { reply: '워크시트와 연결 열을 파일별로 선택합니다.', outcome: 'answer', styles: [],
+            text: null, target: null, childOrder: null, interaction: null };
+        } else if ((request === '선택기 너비를 190px로 바꿔 주세요' || request === '선택기 너비를 150px로 바꿔 주세요')) {
+          fileReply = { reply: '선택기 너비를 바꾸는 시안입니다.', outcome: 'design',
+            styles: [{ property: 'width', value: request.includes('150px') ? '150px' : '190px' }], text: null, target: null, childOrder: null, interaction: null };
+        } else if (request === '거절을 이 기기 허용 옆으로 이동' && parent && allowed) {
           fileReply = { reply: '두 버튼을 나란히 놓았습니다.', outcome: 'design', styles: [],
             text: null, target: parent[0], childOrder: [0, 2, 1] };
         } else if (request === '이 기기 허용 버튼 문구 바꿔줘' && allowed) {

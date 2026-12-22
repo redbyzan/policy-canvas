@@ -2,6 +2,7 @@ import type { HtmlAreaChange, HtmlAreaPatch } from '../composer-edit.mjs';
 import type { AreaViewControl, FrameAnchor, FrameDraft } from '../frame-messages.mjs';
 import type { AreaDragHandlers, AreaDragSource } from './frame-drag.mjs';
 import type { installInlineEdit } from './frame-inline-edit.mjs';
+import type { areaRepeatTools } from './frame-repeat-area.mjs';
 import type { AreaResizePatch } from './frame-resize.mjs';
 
 // Types only. Nothing in this module may be referenced from serialized iframe code.
@@ -46,6 +47,7 @@ export interface AreaPatcherOptions {
 export interface AreaPatcherDeps {
   areaTextNode: AreaTextNode;
   resolveNearbyArea: ResolveNearbyArea;
+  areaRepeatTools: typeof areaRepeatTools;
   installInlineEdit: InstallInlineEdit;
 }
 export interface AreaPatcher {
@@ -80,6 +82,8 @@ export interface AreaSelectionDeps {
   areaMetrics: (element: Element, areaTextNode: AreaTextNode) => AreaMetrics;
   areaNeighborhood: (element: Element, source: AreaSourceApi, areaTextNode: AreaTextNode) => object;
   areaColorTokens: (element: Element) => object;
+  resolveNearbyArea: ResolveNearbyArea;
+  areaRepeatTools: typeof areaRepeatTools;
 }
 interface EditorDeps extends Omit<AreaPatcherDeps, 'areaTextNode'> {
   createAreaPatcher: CreateAreaPatcher;

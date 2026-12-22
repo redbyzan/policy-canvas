@@ -1,3 +1,5 @@
+import type { RepeatedAreaCandidate } from './composer-edit.mjs';
+
 export interface ScreenSelection {
   artifact: string;
   label: string;
@@ -11,6 +13,7 @@ export type AreaViewControl = { kind: 'tab'; selector: string; label: string } |
 export function parseAreaView(value: unknown): AreaViewControl[] | undefined;
 export function parseHtmlAreaContext(value: unknown): { editableText: boolean; computed: Record<string, string>;
   tokens: Record<string, string>;
+  repeatedAreas: Record<string, RepeatedAreaCandidate>;
   neighborhood: Record<string, { label: string | null; tag: string | null; editableText: boolean; bounds?: number[];
     display: string | null; direction: string | null; flexDirection: string | null; position: string | null;
     cssOrder: string | null; childCount: number; childOrder?: number[] }>;

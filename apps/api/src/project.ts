@@ -36,6 +36,7 @@ import { historicalComposerEditFrame, historicalHtmlAreaEditFrame, historicalIso
   from '../../../packages/contracts/dist/frame/historical-adapter.mjs';
 import { parseAreaView, parseHtmlAreaContext, parseScreenSelection } from '../../../lib/screen-selection.mjs';
 import { reviewPrototypeEntries, type ReviewPrototype } from '../../../lib/review-prototype.mjs';
+import { describeScope, repeatedAreaPreview } from './canvas/repeated-area-edit.js';
 import { readWorkspace, type PolicyAuthoring, type Conversation, type ConversationContent, type CreatedScreen, type DeletedScreen, type ScreenWork,
   type Workspace, type OperationWork, type RegisteredPrototype, type AgentDevelopmentRequest,
   type BatchScreen, type BatchStoryDiscussion, type DevelopmentBrief } from './workspace.js';
@@ -2126,7 +2127,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
     sameRevision(body);
     const frameId = body.frameId ?? 'layout';
     const action = operationAction(url.pathname);
-    if (!action && !['/api/dialogue', '/api/screen-edit', '/api/screen-edit/area', '/api/draft', '/api/link-policy',
+    if (!action && !['/api/dialogue', '/api/screen-edit', '/api/screen-edit/area', '/api/screen-edit/scope', '/api/draft', '/api/link-policy',
       '/api/inspect-draft', '/api/approve', '/api/decline', '/api/export-request', '/api/run', '/api/review',
       '/api/handoff-review-start', '/api/handoff-review-finish', '/api/handoff-preview', '/api/handoff-submit']
       .includes(url.pathname)) reject('요청한 동작을 찾지 못했습니다.', 404);
@@ -2184,6 +2185,37 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         storeScreen(frameId, { ...work, areaRules: [...(work.areaRules ?? []), { ...rule, artifact: html.sha256 }] });
         frameEditors.push(editor);
         return respond(res, 201, { state: workspaceView(), editor });
+      } else if (url.pathname === '/api/screen-edit/scope') {
+        const { editor, edit } = requireScreenEdit(body, frameId, work);
+        const pending = edit.pendingRepeatEdit;
+        const choice = body.choice;
+        if (editor.property !== 'html-area' || !isDialogueId(body.scopeId) ||
+            (choice !== 'single' && choice !== 'all' && choice !== 'cancel')) reject('수정 범위를 다시 선택해 주세요.');
+        if (!pending || pending.id !== body.scopeId) return respond(res, 200, workspaceView());
+        if (choice === 'all' && !pending.all) reject('선택한 영역만 수정하거나 취소해 주세요.', 409);
+        const selection = resolveSelection(body.screenSelection, frame);
+        const context = parseHtmlAreaContext(body.htmlContext);
+        const now = new Date().toISOString();
+        const expired = choice !== 'cancel' && (!selection || !matchesDesignArea(editor, selection.anchor) ||
+          JSON.stringify(context?.repeatedAreas[pending.target]) !== JSON.stringify(pending.candidates) ||
+          pending.baseline !== hash(JSON.stringify([edit.preview ?? null, edit.applied ?? null])));
+        if (expired || choice === 'cancel') {
+          const notice: Message = { role: 'assistant', replyKind: 'scope', createdAt: now,
+            text: expired ? '선택 영역이나 시안이 바뀌었습니다. 편집 요청을 다시 보내 수정 범위를 확인해 주세요.'
+              : '범위 선택을 취소했습니다.' };
+          storeScreenEdit(frameId, work, { ...edit, pendingRepeatEdit: undefined, history: [...edit.history, notice] });
+        } else {
+          const preview = choice === 'all' ? pending.all : pending.single;
+          const answer: Message = choice === 'all'
+            ? { ...pending.answer, createdAt: now, previewResult: 'changed',
+              text: '같은 섹션 ' + pending.candidates.count + '곳에 시안을 표시합니다. ' + pending.allReply }
+            : { ...pending.answer, createdAt: now };
+          const approvedGroup = choice === 'all' ? pending.all?.repeated?.at(-1) : undefined;
+          const repeatAuthorizations = approvedGroup
+            ? [...(edit.repeatAuthorizations ?? []), approvedGroup].slice(-80) : edit.repeatAuthorizations;
+          storeScreenEdit(frameId, work, { ...edit, pendingRepeatEdit: undefined, repeatAuthorizations, preview,
+            history: [...edit.history, answer] });
+        }
       } else if (url.pathname === '/api/screen-edit') {
         const { editor, edit } = requireScreenEdit(body, frameId, work);
         if (body.action === 'remember' && editor.property === 'html-area' && edit.preview) {
@@ -2201,6 +2233,10 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
           }
           const current = edit.preview ?? edit.applied;
           if (preview) {
+            const authorized = new Set((edit.repeatAuthorizations ?? []).map(group => JSON.stringify(group)));
+            if (preview.repeated?.some(group => !authorized.has(JSON.stringify(group)))) {
+              reject('반복 섹션의 수정 범위를 먼저 확인해 주세요.', 409);
+            }
             const tokens = cssDesignTokens(stylesFromHtml(registeredHtml.get(frameId)?.html ?? ''));
             for (const [name, value] of Object.entries(context.tokens)) tokens.set(name, value);
             const previous = isHtmlAreaPatch(current) ? current : undefined;
@@ -2279,6 +2315,8 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
             '선택 요소를 수정하면 target은 null입니다. 다른 요소가 수정 대상이면 htmlContext.neighborhood에 있는 키 하나를 target으로 지정하세요. 0:은 선택 요소, 1:은 부모이며 콜론 오른쪽은 해당 위치에서의 원본 자식 인덱스입니다.',
             '같은 행이나 컨테이너에서 요소의 순서를 바꾸려면 두 요소가 속한 컨테이너를 target으로 정하고 컨테이너의 childOrder에 있는 원본 인덱스 전체를 원하는 순서로 반환하세요. 나머지 자식의 상대 순서를 유지하세요. 순서를 바꾸지 않으면 childOrder는 null입니다.',
             '옆, 앞, 뒤처럼 다른 요소를 기준으로 한 요청에서는 사용자가 옮기려는 요소와 기준 요소를 구별하세요. flex·grid와 현재 배치 방향을 활용하고, HTML 원본 순서가 다른 경우 실제 화면 좌표를 확인하세요.',
+            '현재 구성이 궁금하거나 여러 데이터에서 어떻게 보일지 묻는 질문은 outcome을 answer로 두고 600자 이내로 설명하세요. 예를 들어 어떻게 배치할 수 있나요는 설명, 두 선택기를 세로로 배치해 주세요는 편집입니다.',
+            '화면에서 확인한 컨트롤과 주변 구조를 근거로 답하세요. 제품 동작을 확인할 수 없으면 구성을 가정으로 표시하거나 필요한 조건을 물으세요.',
             '크기, 여백, 글꼴, 색상, CSS 배치 등 시각 요청은 outcome을 design으로 두고 styles에 CSS 속성명과 값을 넣으세요.',
             '크기를 키워 달라는 요청에 수치가 없으면 현재 계산된 크기에서 적당히 늘리세요. 여러 CSS 속성을 바꿔도 됩니다.',
             '요소에 직접 들어 있는 텍스트 수정은 editableText가 true일 때만 text에 전체 새 문구를 넣으세요. 문구 유지 시 text는 null입니다.',
@@ -2291,7 +2329,7 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
             'interaction은 선택 영역을 기준으로 기존 동작을 추가하거나 교체합니다. 현재 동작을 시안에서 제거할 때는 kind: remove만 보내세요. 시안 동작을 유지하거나 동작 변경이 없으면 interaction은 null입니다.',
             '외부 저장·처리 등 지원하지 않는 동작만 요청받으면 outcome을 policy로 두고 시안에서 직접 재현할 수 있는 범위를 설명하세요. 대상이나 의도를 구별할 수 없으면 outcome을 clarify로 두세요.',
             '시각 변경과 동작 변경이 함께 있으면 outcome을 design-and-policy로 두고, 편집 가능한 시각 변경을 실제 패치로 반환하세요. 예를 들어 문구가 있는 버튼을 아이콘으로 바꾸려면 그 버튼을 target으로 지정하고 text에 아이콘 문자를, 필요하면 styles에 스타일을 넣으세요. 지원되는 입력란 전환은 interaction으로 반환하고 나머지 동작은 시안의 제약으로 짧게 알려 주세요.',
-            'reply에서는 실제 시안에 들어간 표시와 동작을 설명하세요. 실제 제품 구현이나 정책 승인으로 표현하지 마세요. policy와 clarify에는 빈 styles와 null text, target, childOrder, interaction을 반환하세요.',
+            'reply에서는 실제 시안에 들어간 표시와 동작을 설명하세요. 실제 제품 구현이나 정책 승인으로 표현하지 마세요. answer, policy, clarify에는 빈 styles와 null text, target, childOrder, interaction을 반환하세요.',
           ] : [
             '한국어로 답하세요. 선택한 영역에서 지정한 디자인 속성 한 개만 바꾸는 작업입니다.',
             '지정된 속성 변경은 outcome을 design으로 두고 spacing에 토큰을 고르세요.',
@@ -2328,10 +2366,12 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
         const invalidProposal = 'Codex가 화면 편집 형식에 맞는 답변을 반환하지 않았습니다.';
         if (!proposal || typeof proposal !== 'object' || !('reply' in proposal) || !('outcome' in proposal) ||
             (proposal.outcome !== 'design' && proposal.outcome !== 'policy' && proposal.outcome !== 'clarify' &&
-              !(htmlArea && proposal.outcome === 'design-and-policy')) ||
+              !(htmlArea && (proposal.outcome === 'design-and-policy' || proposal.outcome === 'answer'))) ||
             typeof proposal.reply !== 'string' || !proposal.reply.trim() || proposal.reply.length > 1000) {
           reject(invalidProposal);
         }
+        const explanation = proposal.outcome === 'answer';
+        let repeatScope: { target: string; candidates: NonNullable<typeof htmlContext>['repeatedAreas'][string]; all?: typeof preview } | undefined;
         const includesDesign = proposal.outcome === 'design' || proposal.outcome === 'design-and-policy';
         const includesPolicy = proposal.outcome === 'policy' || proposal.outcome === 'design-and-policy';
         let preview = edit.preview;
@@ -2339,6 +2379,9 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
           if (Object.keys(proposal).some(key => !['reply', 'outcome', 'styles', 'text', 'target', 'childOrder', 'interaction'].includes(key)) ||
               !('styles' in proposal) || !('text' in proposal) ||
               !Array.isArray(proposal.styles)) reject(invalidProposal);
+          if (explanation && (proposal.styles.length || proposal.text !== null ||
+              !('target' in proposal) || proposal.target !== null || !('childOrder' in proposal) || proposal.childOrder !== null ||
+              !('interaction' in proposal) || proposal.interaction !== null)) reject(invalidProposal);
           const target = 'target' in proposal && proposal.target !== '0:' ? proposal.target ?? null : null;
           const childOrder = 'childOrder' in proposal ? proposal.childOrder ?? null : null;
           const interaction = 'interaction' in proposal ? proposal.interaction : null;
@@ -2375,6 +2418,27 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
               } else reject(invalidProposal);
             }
             preview = isHtmlAreaPatch(patch) && JSON.stringify(patch) !== JSON.stringify(edit.applied) ? patch : undefined;
+            const candidateKey = target ?? (isInlineAreaEdit(interaction) && !visualChange ? interaction.trigger : '0:');
+            const candidates = htmlContext!.repeatedAreas[candidateKey];
+            if (candidates) {
+              const delta = visualChange
+                ? htmlAreaProposalPatch({ styles: proposal.styles, text: proposal.text, childOrder },
+                  undefined, targetContext?.editableText ?? htmlContext!.editableText) : undefined;
+              // Other edit sessions can own a separate patch on a peer. Avoid overlapping those patches.
+              const otherEdits = (work.screenEditArchive ?? []).concat(work.screenEdit ?? []).filter(item =>
+                item.designRevision !== editor.designRevision && (item.preview || item.applied));
+              const conflicts = otherEdits.some(item => {
+                const other = editorFor(frameId, item.designRevision);
+                return Boolean(other?.selector && candidates.selectors.includes(other.selector) ||
+                  other && candidates.owners.includes(other.component));
+              });
+              const repeated = interaction == null && !conflicts && isHtmlAreaPatch(patch)
+                ? repeatedAreaPreview(previous, patch, target, candidates, delta) : {};
+              if (repeated.unchanged) preview = edit.preview;
+              else if (repeated.preview || JSON.stringify(preview) !== JSON.stringify(edit.preview)) {
+                repeatScope = { target: candidateKey, candidates, all: repeated.preview };
+              }
+            }
           } else if (proposal.styles.length || proposal.text !== null || target !== null || childOrder !== null || interaction != null) {
             reject(invalidProposal);
           }
@@ -2389,25 +2453,40 @@ export function createProjectHandler(location: ProjectLocation, listProjects: ()
           }
         }
         const changed = JSON.stringify(preview) !== JSON.stringify(edit.preview);
+        const policyGuide = '이 요청의 일부 동작은 현재 시안에서 재현할 수 없습니다. 여기서 시안을 계속 편집할 수 있습니다.';
         let reply = proposal.reply.trim();
-        if (htmlArea && includesDesign && !changed) {
+        if (htmlArea && includesDesign && !changed && !repeatScope?.all) {
           reply = edit.preview ? '이전 시안과 같은 변경이 제안되어 새 시안을 만들지 않았습니다.'
             : '화면에 새로 반영할 변경이 없습니다.';
         }
         if (htmlArea && includesPolicy) {
-          const policyGuide = '이 요청의 일부 동작은 현재 시안에서 재현할 수 없습니다. 여기서 시안을 계속 편집할 수 있습니다.';
           reply = includesDesign ? reply + '\n\n' + policyGuide : policyGuide;
         }
         const answer: Message = { role: 'assistant', text: reply, model: body.model, createdAt: new Date().toISOString(),
-          ...(htmlArea && { previewResult: changed && preview !== undefined ? 'changed' : 'unchanged' }) };
-        if (includesPolicy || (isHtmlAreaPatch(preview) && preview.interaction && changed)) {
+          ...(explanation && { replyKind: 'answer' as const }),
+          ...(htmlArea && !explanation && { previewResult: changed && preview !== undefined ? 'changed' : 'unchanged' }) };
+        if (includesPolicy || (includesDesign && isHtmlAreaPatch(preview) && preview.interaction && changed)) {
           const area = selection ?? parseScreenSelection({ artifact: editor.artifact, label: editor.label,
             anchor: { cssPath: '#' + editor.domId, stableId: editor.domId }, section: { kind: 'section', title: editor.label },
           }, editor.artifact);
           answer.policyRequest = { id: body.dialogueId, frameId, text, area };
         }
-        storeScreenEdit(frameId, work, { ...edit, preview, history: [...edit.history, user, answer],
-          ...(htmlArea && selection && { resume: screenEditResume(selection, body, edit.resume) }) });
+        if (repeatScope && selection) {
+          const { candidates, target, all } = repeatScope;
+          const question: Message = { role: 'assistant', replyKind: 'scope', scopeRequestId: body.dialogueId,
+            text: describeScope(candidates, htmlContext?.neighborhood[target]?.label || selection.label, Boolean(all)),
+            model: body.model, createdAt: answer.createdAt };
+          storeScreenEdit(frameId, work, { ...edit, history: [...edit.history, user, question],
+            resume: screenEditResume(selection, body, edit.resume),
+            pendingRepeatEdit: { id: body.dialogueId, candidates, target, single: preview,
+              all: isHtmlAreaPatch(all) ? all : undefined, answer,
+              allReply: includesPolicy ? proposal.reply.trim() + '\n\n' + policyGuide : proposal.reply.trim(),
+              baseline: hash(JSON.stringify([edit.preview ?? null, edit.applied ?? null])) } });
+        } else {
+          storeScreenEdit(frameId, work, { ...edit, preview, history: [...edit.history, user, answer],
+            ...(includesDesign && { pendingRepeatEdit: undefined }),
+            ...(htmlArea && selection && (!explanation || !edit.resume) && { resume: screenEditResume(selection, body, edit.resume) }) });
+        }
       } else if (url.pathname === '/api/dialogue') {
         const conversation = conversationFor(frameId, body.conversationId);
         const chat = conversation ?? work;

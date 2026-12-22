@@ -1,7 +1,7 @@
 import type { PolicyStory, PolicyStoryPlan } from '../../../lib/policy-story.mjs';
 import type { CanvasFile } from '../../../lib/canvas-files.mjs';
 import type { Draft, Frame, Message, Policy } from '../../../lib/policy.mjs';
-import type { DesignEditRule, ScreenEditValue } from '../../../lib/composer-edit.mjs';
+import type { DesignEditRule, HtmlAreaPatch, RepeatedAreaCandidate, RepeatedAreaChange, ScreenEditValue } from '../../../lib/composer-edit.mjs';
 import type { AreaViewControl, ScreenSelection } from '../../../lib/screen-selection.mjs';
 import type { ScreenDesign, ScreenSpec, WorkflowForm } from '../../../lib/screen-authoring.mjs';
 interface ScreenEdit {
@@ -10,6 +10,17 @@ interface ScreenEdit {
   history: Message[];
   applied?: ScreenEditValue;
   preview?: ScreenEditValue;
+  repeatAuthorizations?: RepeatedAreaChange[];
+  pendingRepeatEdit?: {
+    id: string;
+    target: string;
+    candidates: RepeatedAreaCandidate;
+    baseline: string;
+    single?: ScreenEditValue;
+    all?: HtmlAreaPatch;
+    allReply: string;
+    answer: Message;
+  };
   resume?: { selection: ScreenSelection; view?: AreaViewControl[]; mode?: 'manual' | 'ai' };
 }
 
