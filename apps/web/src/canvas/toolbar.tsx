@@ -12,7 +12,7 @@ export function BatchToggle({ view, send, actions, elements }: Props) {
   const { selection, catalogSize } = useView(view);
   return (
     <button id="batch-select-toggle" type="button" className="tool" aria-pressed={selection.mode}
-      title="드래그로 선택하고 Shift를 누른 채 드래그하면 선택에 추가합니다." disabled={!catalogSize}
+      title="영역을 드래그해 선택하고 Shift를 눌러 추가합니다. 선택한 화면의 제목을 끌면 함께 이동합니다." disabled={!catalogSize}
       ref={node => { elements.toggle = node; }}
       onClick={() => {
         if (selection.mode) send({ type: 'workspace:batch-clear' });

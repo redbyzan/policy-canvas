@@ -109,8 +109,9 @@ body.policy-canvas {
 .policy-canvas .artboard-text { grid-template-columns: 1fr; }
 .policy-canvas .artboard-text .canvas-frame-title { font-size: min(44px, calc(13px / var(--camera-zoom, 1))); }
 @media (pointer: fine) {
-  .policy-canvas .artboard-text .canvas-frame-title { cursor: grab; }
-  .policy-canvas .frame-dragging .canvas-frame-title { cursor: grabbing; }
+  .policy-canvas .artboard-text .canvas-frame-title, .canvas-file-title, .canvas-batch-surface[data-move-title] { cursor: grab; }
+  .policy-canvas .frame-dragging .canvas-frame-title, .canvas-file.frame-dragging .canvas-file-title,
+  [data-card-dragging] .canvas-batch-surface { cursor: grabbing; }
 }
 .policy-canvas .artboard-text span { font-size: min(27px, calc(11px / var(--camera-zoom, 1))); }
 .policy-canvas .canvas-artboard[data-workspace-selected] .artboard-preview {
@@ -163,7 +164,8 @@ body.policy-canvas {
   position: absolute; z-index: 2; width: 450px; padding: 12px; display: grid; gap: 8px;
   background: var(--pc-paper); color: var(--pc-ink); border: 1px solid var(--pc-frame-line); border-radius: 8px;
 }
-.canvas-file strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 15px system-ui; }
+.canvas-file.frame-dragging { z-index: 3; }
+.canvas-file-title { user-select: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 15px system-ui; }
 .canvas-file-preview { display: block; width: 100%; height: 270px; border: 0; background: var(--pc-surface); object-fit: contain; border-radius: 4px; }
 .canvas-file-actions, .canvas-file-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 9px; }
 .canvas-file-actions a { color: var(--pc-accent); }

@@ -14,6 +14,7 @@
   type ArrangementState = {
     frames: Record<string, Point>;
     files: Record<string, Point>;
+    gridOffsets: Record<string, Point>;
     labels: (Point & { text: string })[];
   };
   type ScreenGroup = { anchor: string; members: string[] };
@@ -33,9 +34,13 @@
     returnToInspect?: boolean; returnToHtml?: string; areaPoint?: Point; reviewImport?: ReviewImport;
   };
   type Marquee = { pointer: number; start: Point; add: boolean; moved: boolean };
-  type FrameDrag = {
-    id: string; placed: boolean; target: HTMLElement; pointer: number; startX: number; startY: number;
-    originX: number; originY: number; moved?: boolean;
+  type DragItem = {
+    id: string; kind: 'file' | 'arranged' | 'gridOffset' | 'legacy';
+    target: HTMLElement; origin: Point;
+  };
+  type CardDrag = {
+    items: DragItem[]; singleScreen?: string; toggleOnClick?: string;
+    pointer: number; start: Point; moved: boolean;
   };
   type HostAction = {
     type?: string; files?: unknown; x?: unknown; y?: unknown; id: string; keepBatch?: unknown; enabled?: unknown;
@@ -192,12 +197,13 @@
   const validPoint = <T extends Partial<Point>>(point: T | null | undefined): point is T & Point => Number.isFinite(point?.x) && Number.isFinite(point?.y);
   const readPositions = (saved?: Record<string, Partial<Point>> | null): Record<string, Point> => Object.assign(Object.create(null),
     Object.fromEntries(Object.entries(saved ?? {}).filter(([, point]) => validPoint(point))));
-  let arranged: ArrangementState = { frames: readPositions(), files: readPositions(), labels: [] };
+  let arranged: ArrangementState = { frames: readPositions(), files: readPositions(), gridOffsets: readPositions(), labels: [] };
   try {
     const saved = JSON.parse(localStorage.getItem(layoutKey) || 'null');
     if (saved) arranged = {
       frames: readPositions(saved.frames),
       files: readPositions(saved.files),
+      gridOffsets: readPositions(saved.gridOffsets),
       labels: Array.isArray(saved.labels) ? saved.labels.filter((item: Partial<Point> & { text?: unknown }): item is Point & { text: string } => validPoint(item) && typeof item.text === 'string') : [],
     };
   } catch { /* no saved arrangement */ }
@@ -206,6 +212,7 @@
     const { target } = screenPlacements.get(id)!;
     target.dataset.arrangedCard = '';
     target.style.translate = '';
+    node.style.translate = '';
     node.dataset.arrangedScreen = '';
   }
 
@@ -223,11 +230,18 @@
     positionCard(target, anchor ? { x: point.x - anchor.x, y: point.y - anchor.y } : point);
   }
 
+  function translateCard(node: HTMLElement, { x, y }: Point) {
+    node.style.translate = x + 'px ' + y + 'px';
+  }
+
   function placeArranged() {
     for (const [id, node] of nodes) {
-      if (!arranged.frames[id]) continue;
-      prepareScreen(id, node);
-      positionScreen(id);
+      if (arranged.frames[id]) {
+        prepareScreen(id, node);
+        positionScreen(id);
+      } else if (arranged.gridOffsets[id]) {
+        translateCard(node, arranged.gridOffsets[id]);
+      }
     }
     for (const [id, card] of fileNodes) {
       const point = arranged.files[id];
@@ -268,7 +282,7 @@
     const files = [...fileNodes].map(([id, card]) => ({ id, ...sized(card) }));
     delete world.dataset.arrangeMeasuring;
     viewport.style.setProperty('--camera-zoom', original);
-    arranged = globalThis.policyCanvasArrange.planArrangement({ screens, files, relations });
+    arranged = { ...globalThis.policyCanvasArrange.planArrangement({ screens, files, relations }), gridOffsets: readPositions() };
     placeArranged();
     saveArrangement();
     overviewMode();
@@ -282,6 +296,7 @@
       card.dataset.canvasFileId = file.id;
       positionCard(card, arranged.files[file.id] ?? file);
       const heading = document.createElement('strong');
+      heading.className = 'canvas-file-title';
       heading.textContent = file.name;
       heading.title = file.name;
       const view: HTMLIFrameElement | HTMLImageElement = file.preview === 'html' ? document.createElement('iframe') : document.createElement('img');
@@ -1035,7 +1050,8 @@
   }
 
   viewport.addEventListener('pointerdown', event => {
-    if (!event.isPrimary || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (drag || !event.isPrimary || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (startCardDrag(event)) return;
     const blank = !targetElement(event).closest('.canvas-artboard, .canvas-file, .canvas-arrange-label, button, a, input');
     if (!marqueeMode && (event.pointerType !== 'mouse' || (!event.shiftKey && !blank))) return;
     event.preventDefault();
@@ -1047,7 +1063,11 @@
   }, true);
 
   viewport.addEventListener('pointermove', event => {
-    if (marquee?.pointer !== event.pointerId) return;
+    if (marquee?.pointer !== event.pointerId) {
+      selectionSurface.toggleAttribute('data-move-title', !drag && event.target === selectionSurface &&
+        !event.shiftKey && Boolean(dragHandle(event)));
+      return;
+    }
     event.stopImmediatePropagation();
     const point = marqueePoint(event);
     if (!marquee.moved && Math.hypot(point.x - marquee.start.x, point.y - marquee.start.y) < 6) return;
@@ -1094,57 +1114,116 @@
     event.stopImmediatePropagation();
   }, true);
 
-  let drag: FrameDrag | undefined;
+  let drag: CardDrag | undefined;
   let suppressClick = false;
-  world.addEventListener('pointerdown', event => {
-    if (event.pointerType !== 'mouse' || event.button !== 0 || event.shiftKey) return;
-    const title = targetElement(event).closest<HTMLElement>('.canvas-frame-title');
-    if (!title) return;
-    const node = title.closest<HTMLElement>('.canvas-artboard')!;
-    const id = node.dataset.frameId!;
+
+  function dragHandle(event: MouseEvent) {
+    const target = event.target === selectionSurface
+      ? document.elementsFromPoint(event.clientX, event.clientY).find(element => element !== selectionSurface)
+      : targetElement(event);
+    const title = target?.closest<HTMLElement>('.canvas-frame-title, .canvas-file-title');
+    const screenId = title?.closest<HTMLElement>('.canvas-artboard')?.dataset.frameId;
+    if (marqueeMode && (!screenId || batch.size < 2 || !batch.has(screenId))) return;
+    return title && { title, screenId };
+  }
+
+  function screenDragItem(id: string, together: boolean): DragItem {
+    const node = nodes.get(id)!;
+    const { target } = screenPlacements.get(id)!;
     const placed = arranged.frames[id];
-    const position = placed ?? positions[id];
-    focusRequest++;
-    drag = { id, placed: Boolean(placed), target: placed ? screenPlacements.get(id)!.target : pairFor(node),
-      pointer: event.pointerId, startX: event.clientX, startY: event.clientY,
-      originX: position && Number.isFinite(position.x) ? position.x : 0, originY: position && Number.isFinite(position.y) ? position.y : 0 };
-    title.setPointerCapture(event.pointerId);
-    event.stopPropagation();
-  }, true);
-  world.addEventListener('pointermove', event => {
-    if (drag?.pointer !== event.pointerId) return;
-    const x = event.clientX - drag.startX;
-    const y = event.clientY - drag.startY;
-    if (!drag.moved && Math.hypot(x, y) < 6) return;
-    drag.moved = true;
-    const scale = cameraScale();
-    const position = { x: Math.round(drag.originX + x / scale), y: Math.round(drag.originY + y / scale) };
-    if (drag.placed) {
-      arranged.frames[drag.id] = position;
-      const { anchor, members } = screenPlacements.get(drag.id)!.group;
-      const changed = drag.id === anchor ? members : [drag.id];
-      for (const id of changed) if (arranged.frames[id]) positionScreen(id);
-    } else {
-      positions[drag.id] = position;
-      drag.target.style.translate = position.x + 'px ' + position.y + 'px';
+    if (placed) return { id, kind: 'arranged', target, origin: placed };
+    // Translate each selected artboard independently in the original grid. Imported
+    // boards can have selected and unselected artboards in the same wrapper.
+    const wrapper = pairFor(node);
+    if (together || wrapper === world) {
+      return { id, kind: 'gridOffset', target: node, origin: arranged.gridOffsets[id] ?? { x: 0, y: 0 } };
     }
-    drag.target.classList.add('frame-dragging');
+    const saved = positions[id];
+    return { id, kind: 'legacy', target: wrapper, origin: validPoint(saved) ? saved : { x: 0, y: 0 } };
+  }
+
+  function startCardDrag(event: PointerEvent) {
+    if (event.shiftKey || (event.pointerType !== 'mouse' && !marqueeMode)) return false;
+    const handle = dragHandle(event);
+    if (!handle) return false;
+    const { title, screenId } = handle;
+    const together = Boolean(screenId && batch.size > 1 && batch.has(screenId));
+    let items: DragItem[];
+    if (screenId) {
+      items = together ? [...batch].map(id => screenDragItem(id, true)) : [screenDragItem(screenId, false)];
+    } else {
+      const card = title.closest<HTMLElement>('.canvas-file')!;
+      items = [{ id: card.dataset.canvasFileId!, kind: 'file', target: card,
+        origin: { x: parseFloat(card.style.left), y: parseFloat(card.style.top) } }];
+    }
+    const capture = marqueeMode ? viewport : title;
+    drag = { items, pointer: event.pointerId, start: { x: event.clientX, y: event.clientY }, moved: false,
+      singleScreen: together ? undefined : screenId, toggleOnClick: marqueeMode ? screenId : undefined };
+    focusRequest++;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    capture.setPointerCapture(event.pointerId);
+    return true;
+  }
+
+  function moveCards(items: DragItem[], delta: Point) {
+    const reflow = new Set<string>();
+    for (const { id, kind, target, origin } of items) {
+      const position = { x: origin.x + delta.x, y: origin.y + delta.y };
+      if (kind === 'arranged') {
+        arranged.frames[id] = position;
+        const { anchor, members } = screenPlacements.get(id)!.group;
+        for (const member of id === anchor ? members : [id]) if (arranged.frames[member]) reflow.add(member);
+      } else if (kind === 'file') {
+        arranged.files[id] = position;
+        positionCard(target, position);
+      } else {
+        if (kind === 'gridOffset') arranged.gridOffsets[id] = position;
+        else positions[id] = position;
+        translateCard(target, position);
+      }
+    }
+    for (const id of reflow) positionScreen(id);
+    updateMinimap?.();
+  }
+
+  viewport.addEventListener('pointermove', event => {
+    if (drag?.pointer !== event.pointerId) return;
+    const x = event.clientX - drag.start.x;
+    const y = event.clientY - drag.start.y;
+    if (!drag.moved) {
+      if (Math.hypot(x, y) < 6) return;
+      drag.moved = true;
+      viewport.setAttribute('data-card-dragging', '');
+      for (const { target } of drag.items) target.classList.add('frame-dragging');
+    }
+    const scale = cameraScale();
+    moveCards(drag.items, { x: Math.round(x / scale), y: Math.round(y / scale) });
   });
+
   function finishDrag(event: PointerEvent) {
     if (drag?.pointer !== event.pointerId) return;
     const completed = drag;
     drag = undefined;
-    if (!completed.moved) return;
-    completed.target.classList.remove('frame-dragging');
+    if (!completed.moved) {
+      if (event.type === 'pointerup' && completed.toggleOnClick) toggleBatch(completed.toggleOnClick);
+      return;
+    }
+    viewport.removeAttribute('data-card-dragging');
+    for (const { target } of completed.items) target.classList.remove('frame-dragging');
+    if (event.type !== 'pointerup') {
+      moveCards(completed.items, { x: 0, y: 0 });
+      return;
+    }
     suppressClick = true;
     setTimeout(() => { suppressClick = false; }, 250);
-    if (completed.placed) saveArrangement();
-    else {
+    if (completed.items.some(item => item.kind !== 'legacy')) saveArrangement();
+    if (completed.items.some(item => item.kind === 'legacy')) {
       try { localStorage.setItem(arrangementKey, JSON.stringify(positions)); } catch { /* retain this session's layout */ }
     }
-    select(completed.id);
+    if (completed.singleScreen) select(completed.singleScreen);
   }
-  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) world.addEventListener(event, finishDrag);
+  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) viewport.addEventListener(event, finishDrag);
 
   world.addEventListener('click', event => {
     const control = targetElement(event).closest('.frame-hit, .canvas-frame-title');
