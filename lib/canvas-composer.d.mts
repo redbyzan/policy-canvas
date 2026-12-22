@@ -1,3 +1,5 @@
+import type { ModelProvider } from './canvas-ai.mjs';
+
 export type ComposerView = {
   placeholder: string;
   suggestion: string;
@@ -16,7 +18,8 @@ export type ComposerActions = {
 
 type Option = { id: string; label: string };
 export type ModelPickerView = {
-  models: readonly Option[];
+  models: readonly (Option & { provider?: ModelProvider })[];
+  providers?: readonly { id: ModelProvider; label: string; status: string }[];
   model: string;
   label: string;
   effort: string;

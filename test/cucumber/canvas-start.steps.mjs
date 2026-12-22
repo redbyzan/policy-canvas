@@ -220,7 +220,7 @@ Then('모델을 미선택 상태로 표시하고 모델을 고를 때까지 메�
   await assert.rejects(api(this.server, '/api/dialogue', {
     frameId: 'project:policy', conversationId: this.conversationId, intent: 'chat', model: '',
     dialogueId: '1'.repeat(32), text: '선택하지 않은 모델',
-  }), /Codex 모델을 선택해 주세요/);
+  }), /AI 모델을 선택해 주세요/);
   await page.locator('#model').click();
   const option = page.locator('#model-options button').filter({ hasText: /^fixture-model$/ });
   await option.waitFor();

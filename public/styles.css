@@ -491,6 +491,10 @@ button.attachment-open:hover { background: var(--tint); }
   border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: inherit; font: inherit;
 }
 .model-options { display: grid; gap: 2px; padding-top: 4px; }
+.model-provider { display: grid; gap: 2px; }
+.model-provider + .model-provider { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 4px; }
+.model-provider h3 { color: var(--muted); font-size: 12px; margin: 4px 8px; }
+.model-provider .screen-notes { margin: 0 8px 4px; }
 .model-options button { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; white-space: normal; }
 .model-options button[aria-pressed="true"] { background: var(--tint); color: var(--accent); }
 .model-options button[aria-pressed="true"]::after {

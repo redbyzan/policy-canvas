@@ -1053,7 +1053,7 @@ test('AI screens require a project catalog and one exact confirmation for an edi
     const listing = async () => (await (await fetch(origin + '/api/agent-review')).json()).screens;
     const before = await listing();
     const { models } = await (await fetch(origin + '/api/models')).json();
-    assert.deepEqual(models.map(({ id, reasoningEfforts, defaultReasoningEffort }) => ({ id, reasoningEfforts, defaultReasoningEffort })), [
+    assert.deepEqual(models.filter(model => model.provider === 'codex').map(({ id, reasoningEfforts, defaultReasoningEffort }) => ({ id, reasoningEfforts, defaultReasoningEffort })), [
       { id: 'fixture-model', reasoningEfforts: ['low', 'high'], defaultReasoningEffort: 'low' },
       { id: 'fixture-basic', reasoningEfforts: [], defaultReasoningEffort: null },
     ]);
