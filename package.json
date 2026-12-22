@@ -59,7 +59,8 @@
     "import:agent": "node scripts/import-agent-screens.mjs",
     "import:canvas": "node scripts/import-policy-canvas.mjs",
     "prepack": "node --input-type=module -e \"import { rmSync } from 'node:fs'; for (const directory of ['apps/api/dist', 'apps/web/dist', 'packages/contracts/dist']) rmSync(directory, { recursive: true, force: true })\" && turbo run build --cache=local:w --no-update-notifier",
-    "postinstall": "node scripts/install-project-skill.mjs"
+    "postinstall": "node scripts/install-project-skill.mjs",
+    "test:canvas-ai-models": "npm run build && cucumber-js --import test/cucumber/canvas-ai-models.steps.mjs policies/projects/canvas-ai-model-selection.feature"
   },
   "dependencies": {
     "@cucumber/cucumber": "13.3.0",

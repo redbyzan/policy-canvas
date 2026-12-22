@@ -32,6 +32,7 @@ import {
   labelWithEffort,
   modelEffortKey,
   modelSelection,
+  modelProviders,
   modelStatusLabel,
   modelStorageKey,
   modelsReady,
@@ -395,7 +396,10 @@ export function createComposer({
       const savedId = localStorage.getItem(modelStorageKey);
       const saved = availableModels.find(model => model.id === savedId);
       const status = modelStatusLabel(data.status);
-      modelPicker.set({ models: availableModels, status: conversationState.ready ? '' : status });
+      modelPicker.set({
+        models: availableModels, providers: modelProviders(data.providers),
+        status: conversationState.ready ? '' : status,
+      });
       selectModel(saved, conversationState.ready ? '모델 선택' : status);
       shellCommands.renderWork();
     } finally { modelPicker.set({ refreshing: false }); }

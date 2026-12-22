@@ -376,8 +376,9 @@ npm exec -- policy-canvas storage export --output ../policy-canvas-state-export
 ## 로컬 시범의 범위
 
 - 서버가 루프백 주소에 바인딩된 단일 사용자 시범입니다. 저장은 Mac의 `.local/state/`에서 이루어집니다. 분리 검수에는 `POLICY_CANVAS_STATE`와 `POLICY_CANVAS_PORT`를 지정합니다.
-- 정책 저장소와 모델 실행기는 이 Mac에 있습니다. 협업 계정, Windows 커넥터, Claude 연결과 다중 시나리오는 후속 구현 범위입니다.
-- 모델 호출은 Mac Codex App Server의 기존 로그인으로 실행합니다. 토큰이나 로그인 파일을 가져오지 않고 계정 종류만 확인합니다. 대화는 격리 권한 프로필과 해당 요청에 허용된 MCP 도구를 확인한 뒤 보내고, 프레임은 합성 계정을 사용합니다.
+- 정책 저장소와 모델 실행기는 이 Mac에 있습니다. 협업 계정, Windows 커넥터와 다중 시나리오는 후속 구현 범위입니다.
+- 캔버스 AI의 모델 목록에서 Codex와 Claude Code를 선택합니다. Codex는 기존 ChatGPT 구독 로그인을 사용합니다. Claude Code는 캔버스 서버를 실행하는 기기에 2.1.248 이상을 설치하고 `claude auth login`으로 Claude 구독에 로그인합니다. 연결 상태가 바뀌면 모델 목록에서 **모델 다시 확인**을 누릅니다.
+- 같은 대화에서 모델을 바꿔도 이전 메시지와 응답이 이어집니다. 캔버스는 CLI의 로그인 상태를 확인하며 토큰이나 로그인 파일을 복사하지 않습니다. 모델 실행에는 해당 요청에 허용된 정책 근거 조회 도구만 연결합니다.
 - 연결된 채팅 제품의 스타일, 폰트, A2UI 렌더러는 해당 프로젝트 빌드에서 가져옵니다. 이 웹 제품의 로컬 검수 결과는 네이티브 배포판의 사용자 인수 검수와 구분합니다.
 - 이음오피스 공개 소스의 [실행 파일 탐색](https://github.com/pblsketch/ieumoffice/blob/be72c3a344ab4f870dd7955a51890d77b517fbc7/packages/ai-provider/src/subscription/locate.ts#L725-L822)과 [Codex 연결](https://github.com/pblsketch/ieumoffice/blob/be72c3a344ab4f870dd7955a51890d77b517fbc7/packages/ai-provider/src/codex-app-server.ts)을 참고했습니다. 프로토콜은 [Codex App Server 문서](https://learn.chatgpt.com/docs/app-server)를 따릅니다.
 

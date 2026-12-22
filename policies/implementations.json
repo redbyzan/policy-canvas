@@ -1743,6 +1743,52 @@
           "inputGroup": "canvas-browser"
         }
       }
+    ],
+    "policy-canvas": [
+      {
+        "policyFile": "policies/projects/canvas-ai-model-selection.feature",
+        "policySha256": "0f030db929da87feee50b36b441cb282f5ea1f04d6f1792ec6327a8b375d9b45",
+        "scenario": "선택한 실행기로 캔버스 AI 요청을 보낸다",
+        "baseCommit": "aff2c5a1451cf6f7110e0ea96a722d3bf2bb1ac5",
+        "implementation": [
+          {
+            "path": "lib/claude-code.mjs",
+            "anchor": "async function claudeTurn",
+            "lines": 40,
+            "description": "Claude Code에서 선택한 모델로 구조화된 응답 받기"
+          },
+          {
+            "path": "lib/canvas-ai.mjs",
+            "anchor": "export function createCanvasAiConnector",
+            "lines": 39,
+            "description": "실행기별 모델 목록과 선택한 모델로 요청 전달"
+          },
+          {
+            "path": "apps/web/src/canvas/conversations/model-picker.tsx",
+            "anchor": "function Picker()",
+            "lines": 34,
+            "description": "모델 목록에 Claude Code와 Codex 연결 상태 표시"
+          }
+        ],
+        "checks": [],
+        "cucumber": {
+          "support": [
+            "test/cucumber/canvas-ai-models.steps.mjs"
+          ],
+          "inputs": [
+            "lib/claude-code.mjs",
+            "lib/codex.mjs",
+            "lib/canvas-ai.mjs",
+            "apps/api/src/project.ts",
+            "apps/api/src/browser/canvas-composer.ts",
+            "apps/api/src/browser/composer-model.ts",
+            "apps/api/src/browser/composer-dialogue.ts",
+            "apps/web/src/canvas/conversations/model-picker.tsx",
+            "test/cucumber/canvas-fixture.mjs",
+            "public/styles.css"
+          ]
+        }
+      }
     ]
   }
 }

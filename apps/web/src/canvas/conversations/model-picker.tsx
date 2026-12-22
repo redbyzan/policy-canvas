@@ -19,13 +19,14 @@ export function mountConversationModelPicker(trigger: HTMLElement, popover: HTML
 
   function moveFocus(event: KeyboardEvent<HTMLButtonElement>) {
     const option = event.currentTarget;
-    const list = option.parentElement;
+    const buttons = Array.from(option.closest('#model-options')?.querySelectorAll('button') ?? []);
+    const index = buttons.indexOf(option);
     const next = ({
-      ArrowDown: option.nextElementSibling ?? list?.firstElementChild,
-      ArrowUp: option.previousElementSibling ?? list?.lastElementChild,
-      Home: list?.firstElementChild,
-      End: list?.lastElementChild,
-    } as Record<string, Element | null | undefined>)[event.key];
+      ArrowDown: buttons[(index + 1) % buttons.length],
+      ArrowUp: buttons[(index - 1 + buttons.length) % buttons.length],
+      Home: buttons[0],
+      End: buttons.at(-1),
+    } as Record<string, HTMLButtonElement | undefined>)[event.key];
     if (!(next instanceof HTMLButtonElement)) return;
     event.preventDefault();
     next.focus();
@@ -33,6 +34,10 @@ export function mountConversationModelPicker(trigger: HTMLElement, popover: HTML
 
   function Picker() {
     const view = useSyncExternalStore(store.subscribe, store.get);
+    const modelButton = (option: ModelPickerView['models'][number]) => <button
+      key={option.id} type="button" value={option.id} aria-pressed={option.id === view.model}
+      ref={element => { element?.toggleAttribute('autofocus', option.id === view.model); }}
+      onKeyDown={moveFocus} onClick={() => actions.select(option.id)}>{option.label}</button>;
     return <>
       <header className="model-picker-header">
         <h2 id="model-picker-title">모델 선택</h2>
@@ -48,9 +53,12 @@ export function mountConversationModelPicker(trigger: HTMLElement, popover: HTML
         </select>
       </label>
       <div id="model-options" className="model-options" role="group" aria-labelledby="model-picker-title">
-        {view.models.map(option => <button key={option.id} type="button" value={option.id} aria-pressed={option.id === view.model}
-          ref={element => { element?.toggleAttribute('autofocus', option.id === view.model); }}
-          onKeyDown={moveFocus} onClick={() => actions.select(option.id)}>{option.label}</button>)}
+        {view.providers ? view.providers.map(provider => <section key={provider.id} className="model-provider"
+          aria-labelledby={'model-provider-' + provider.id}>
+          <h3 id={'model-provider-' + provider.id}>{provider.label}</h3>
+          {provider.status && <p className="screen-notes">{provider.status}</p>}
+          {view.models.filter(option => option.provider === provider.id).map(modelButton)}
+        </section>) : view.models.map(modelButton)}
       </div>
     </>;
   }
