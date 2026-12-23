@@ -11,6 +11,9 @@ const canvasReactRoot = fileURLToPath(new URL('../../../web/dist/canvas/', impor
 const pagesRoot = fileURLToPath(new URL('../../../web/dist/pages/', import.meta.url));
 const browserRoot = fileURLToPath(new URL('../browser/', import.meta.url));
 const contractsRoot = fileURLToPath(new URL('../../../../packages/contracts/dist/', import.meta.url));
+const messagePreviewPolicy = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; " +
+  "style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; " +
+  "frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
 
 const staticFiles = new Map<string, [file: string, type: string, directory?: string]>([
   ['/', ['start.html', 'text/html']], ['/canvas', ['index.html', 'text/html']],
@@ -18,6 +21,7 @@ const staticFiles = new Map<string, [file: string, type: string, directory?: str
   ['/start.css', ['start.css', 'text/css']],
   ['/start-preference.js', ['start-preference.js', 'text/javascript', browserRoot]],
   ['/conversations', ['index.html', 'text/html']], ['/app.js', ['app.js', 'text/javascript', browserRoot]],
+  ['/message-html-preview', ['message-html-preview.html', 'text/html']],
   ['/canvas-conversations.js', ['conversations.js', 'text/javascript', browserRoot]],
   ['/canvas-files.js', ['canvas-files.js', 'text/javascript', browserRoot]],
   ['/attachment-encoding.js', ['attachment-encoding.js', 'text/javascript', browserRoot]],
@@ -99,7 +103,8 @@ export function serveCanvasAsset(res: Response, { pathname, search }: URL) {
       throw error;
     }
     const images = ['/canvas', '/conversations'].includes(path) ? " img-src 'self' blob:;" : '';
-    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self';" + images + " frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+    res.setHeader('Content-Security-Policy', path === '/message-html-preview' ? messagePreviewPolicy :
+      "default-src 'self'; script-src 'self'; style-src 'self';" + images + " frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
     res.writeHead(200, { 'Content-Type': type + '; charset=utf-8' });
     res.end(content);
     return true;

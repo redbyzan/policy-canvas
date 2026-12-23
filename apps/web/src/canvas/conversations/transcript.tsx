@@ -1,31 +1,12 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment } from 'react';
 import { AttachmentChip } from '../attachments/chip.tsx';
+import { AssistantMessageText } from './assistant-message.tsx';
+import { CopyButton } from './copy-button.tsx';
 import { WebEvidenceView } from './web-evidence.tsx';
 
-import type { TranscriptCopy, TranscriptMessage, TranscriptView as TranscriptProps } from '@policy-canvas/contracts/canvas';
+import type { TranscriptMessage, TranscriptView as TranscriptProps } from '@policy-canvas/contracts/canvas';
 
 export type { TranscriptCopy, TranscriptMessage, TranscriptSource, TranscriptView as TranscriptProps, WebEvidenceData } from '@policy-canvas/contracts/canvas';
-
-function CopyButton({ text, copy }: { text: string; copy: TranscriptCopy }) {
-  const [copied, setCopied] = useState(false);
-  const ref = useRef<HTMLButtonElement>(null);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  const click = async () => {
-    const button = ref.current;
-    if (!button) return;
-    try {
-      await copy.copy(text, button);
-      if (!button.isConnected) return;
-      setCopied(true);
-      copy.setStatus('메시지를 복사했습니다.');
-      clearTimeout(timer.current);
-      timer.current = setTimeout(() => { setCopied(false); copy.setStatus(''); }, 2000);
-    } catch { copy.fail(); }
-  };
-  return <button ref={ref} type="button" className="message-copy" aria-label="메시지 복사" title="메시지 복사"
-    data-copied={copied ? '' : undefined} onClick={() => void click()} />;
-}
 
 function Message({ item, props }: { item: TranscriptMessage; props: TranscriptProps }) {
   const { role } = item;
@@ -39,7 +20,7 @@ function Message({ item, props }: { item: TranscriptMessage; props: TranscriptPr
           {item.attachments.map((entry, index) =>
             <AttachmentChip key={index} entry={entry} onOpen={trigger => props.openAttachment(entry, trigger)} />)}
         </ul> : null}
-      {item.text ? <p>{item.text}</p> : null}
+      {item.text ? role === 'assistant' ? <AssistantMessageText text={item.text} copy={props.copy} /> : <p>{item.text}</p> : null}
       {role === 'assistant' && item.sources?.length ? <>
         <small className="message-sources-heading">답변 근거</small>
         <ul className="message-sources" aria-label="답변에 사용한 근거">

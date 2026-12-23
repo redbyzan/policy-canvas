@@ -1788,6 +1788,60 @@
             "public/styles.css"
           ]
         }
+      },
+      {
+        "policyFile": "policies/projects/canvas-ai-response-rendering.feature",
+        "policySha256": "50fccab92855e6ab5b2de400b8ddd37a64e6ad3c44fc2bddae29cda793fcdd14",
+        "scenario": "코드를 개별 복사하고 사용자가 선택한 HTML 시안만 실행한다",
+        "baseCommit": "f096d1d29a9a8289115ef24a78d24df88e9cbf10",
+        "implementation": [
+          {
+            "path": "apps/web/src/canvas/conversations/assistant-message.tsx",
+            "anchor": "const markdown = new MarkdownIt",
+            "lines": 60,
+            "description": "Markdown 렌더링과 코드 본문 및 HTML 미리보기 분리"
+          },
+          {
+            "path": "apps/web/src/canvas/conversations/assistant-message.tsx",
+            "anchor": "function MarkdownPartView(",
+            "lines": 26,
+            "description": "코드 블록과 HTML 미리보기마다 해당 본문의 복사 버튼 표시"
+          },
+          {
+            "path": "apps/web/src/canvas/conversations/html-preview.tsx",
+            "anchor": "function PreviewFrame(",
+            "lines": 51,
+            "description": "명시적으로 실행한 HTML 시안을 표시하고 문서 이동 시 닫기"
+          },
+          {
+            "path": "public/message-html-preview.html",
+            "anchor": "function renderPreview(",
+            "lines": 13,
+            "description": "실행한 HTML 문서의 준비 완료와 이탈을 전달"
+          },
+          {
+            "path": "apps/web/src/canvas/conversations/copy-button.tsx",
+            "anchor": "export function CopyButton(",
+            "lines": 29,
+            "description": "선택한 본문을 복사하고 성공 또는 실패 표시"
+          }
+        ],
+        "checks": [],
+        "cucumber": {
+          "support": [
+            "test/cucumber/canvas-ai-response-rendering.steps.mjs"
+          ],
+          "inputs": [
+            "apps/api/src/browser/canvas-context.ts",
+            "apps/api/src/browser/canvas-conversation-flow.ts",
+            "apps/api/src/canvas/assets.ts",
+            "apps/web/src/canvas/conversations/html-preview.tsx",
+            "apps/web/src/canvas/conversations/transcript.tsx",
+            "public/message-html-preview.html",
+            "public/styles.css",
+            "test/cucumber/canvas-fixture.mjs"
+          ]
+        }
       }
     ]
   }

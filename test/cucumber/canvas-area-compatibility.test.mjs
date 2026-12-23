@@ -152,7 +152,7 @@ test('시안을 생성하는 동안 현재 탭과 선택 영역을 유지하고 
 
   async function checkDraftConversation(tab) {
     await tab.locator('#transcript').getByText(request, { exact: true }).waitFor();
-    await tab.locator('#transcript [data-role=assistant]').getByText(savedResponse, { exact: true }).waitFor();
+    await tab.locator('#transcript [data-role=assistant]').last().getByText(savedResponse, { exact: true }).waitFor();
     await tab.locator('#area-edit-ai[aria-pressed="true"]').waitFor();
     assert.equal(await tab.locator('#ai-area-name').textContent(), '화자 1');
   }

@@ -1,6 +1,6 @@
 {
   "name": "@redbyzan/policy-canvas",
-  "version": "0.21.0",
+  "version": "0.22.0",
   "description": "Review project policies, approve Gherkin, and verify running product behavior.",
   "license": "Apache-2.0",
   "repository": {
@@ -60,7 +60,8 @@
     "import:canvas": "node scripts/import-policy-canvas.mjs",
     "prepack": "node --input-type=module -e \"import { rmSync } from 'node:fs'; for (const directory of ['apps/api/dist', 'apps/web/dist', 'packages/contracts/dist']) rmSync(directory, { recursive: true, force: true })\" && turbo run build --cache=local:w --no-update-notifier",
     "postinstall": "node scripts/install-project-skill.mjs",
-    "test:canvas-ai-models": "npm run build && cucumber-js --import test/cucumber/canvas-ai-models.steps.mjs policies/projects/canvas-ai-model-selection.feature"
+    "test:canvas-ai-models": "npm run build && cucumber-js --import test/cucumber/canvas-ai-models.steps.mjs policies/projects/canvas-ai-model-selection.feature",
+    "test:canvas-ai-response-rendering": "npm run build && cucumber-js --import test/cucumber/canvas-ai-response-rendering.steps.mjs policies/projects/canvas-ai-response-rendering.feature"
   },
   "dependencies": {
     "@cucumber/cucumber": "13.3.0",

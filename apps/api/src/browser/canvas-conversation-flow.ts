@@ -79,6 +79,7 @@ export function createConversations({
 }: Options) {
   const workspace = workspaceElement!;
   let chatScrollFrame = 0;
+  let copyStatusTimer: ReturnType<typeof setTimeout> | undefined;
   const historyPositions = new Map<string, number | null>();
   const messageTimeFormat = new Intl.DateTimeFormat('ko-KR', { hour: 'numeric', minute: '2-digit' });
   let views: ConversationViews | undefined;
@@ -318,8 +319,13 @@ export function createConversations({
 
   const copyActions = {
     copy: (value: string, trigger: HTMLButtonElement) => copyText(value, trigger),
-    setStatus: (text: string) => { ui['message-copy-status']!.textContent = text; },
-    fail: () => notice('메시지를 복사하지 못했습니다.', true),
+    setStatus: (text: string) => {
+      const status = ui['message-copy-status']!;
+      clearTimeout(copyStatusTimer);
+      status.textContent = text;
+      if (text) copyStatusTimer = setTimeout(() => { status.textContent = ''; }, 2000);
+    },
+    fail: (message: string) => notice(message, true),
   };
 
   function messageTime(item: Message) {
