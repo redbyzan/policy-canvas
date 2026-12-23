@@ -83,7 +83,7 @@ Given('저장된 AI 응답에 Markdown 본문, 일반 코드 블록과 HTML 코�
   await this.page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: server.origin });
 });
 
-When('사용자가 대화를 다시 열고 각 코드 블록과 HTML 미리보기의 코드 복사 버튼을 차례로 누른다', async function () {
+When('사용자가 대화를 다시 열고 각 블록의 코드 복사 버튼을 누른 뒤 HTML 미리보기 실행을 누른다', async function () {
   const { page, server } = this;
   page.setDefaultTimeout(8_000);
   const query = new URLSearchParams({ conversation, panel: 'ai', screen: 'target' });
@@ -92,6 +92,11 @@ When('사용자가 대화를 다시 열고 각 코드 블록과 HTML 미리보�
   const expected = [html, script, indented, userText + '\n', standalone, unclosed];
   await buttons.nth(expected.length - 1).waitFor();
   assert.equal(await buttons.count(), expected.length);
+  const transcript = page.locator('#transcript');
+  assert.equal(await transcript.locator('iframe').count(), 0);
+  const sources = transcript.locator('.message-html-source code');
+  assert.deepEqual(await sources.allTextContents(), [html, standalone]);
+  assert.equal(await transcript.locator('.message-html-source :is(button, h1, style)').count(), 0);
   this.clipboard = [];
   for (const [index, source] of expected.entries()) {
     const button = buttons.nth(index);
@@ -100,9 +105,15 @@ When('사용자가 대화를 다시 열고 각 코드 블록과 HTML 미리보�
     this.clipboard.push({ expected: source, actual: await page.evaluate(() => navigator.clipboard.readText()) });
     assert.equal(await page.locator('#message-copy-status').textContent(), '코드를 복사했습니다.');
   }
+  assert.equal(await transcript.locator('iframe').count(), 0);
+  const run = transcript.getByRole('button', { name: 'HTML 미리보기 실행', exact: true });
+  assert.equal(await run.count(), 2);
+  await run.first().click();
+  await run.first().click();
+  await transcript.locator('iframe[data-ready]').nth(1).waitFor();
 });
 
-Then('Markdown 제목·목록·표·링크를 서식에 맞게 표시하고, HTML은 대화 안에서 버튼을 조작하는 격리된 화면으로 표시한다. 각 복사 버튼은 해당 블록의 코드 본문만 들여쓰기와 줄바꿈을 보존해 클립보드에 넣고 복사 결과를 알린다.', async function () {
+Then('Markdown 제목·목록·표·링크를 서식에 맞게 표시한다. 각 복사 버튼은 해당 블록의 코드 본문만 들여쓰기와 줄바꿈을 보존해 복사하고 결과를 알린다. HTML은 실행을 누르기 전까지 코드로 표시하고, 누른 뒤 대화 안의 격리된 화면에서 조작한다. 미리보기 문서가 다른 페이지로 이동하면 미리보기를 닫는다.', async function () {
   const { page } = this;
   for (const { expected, actual } of this.clipboard) assert.equal(actual, expected);
   const transcript = page.locator('#transcript');
@@ -136,6 +147,22 @@ Then('Markdown 제목·목록·표·링크를 서식에 맞게 표시하고, HTM
   await button.click();
   await firstPreview.getByRole('button', { name: '동작 확인됨' }).waitFor();
   await previews.last().contentFrame().getByRole('heading', { name: '독립 HTML 문서' }).waitFor();
+
+  const htmlCopy = assistant.locator('.message-html-block').getByRole('button', { name: '코드 복사', exact: true });
+  await page.evaluate(() => navigator.clipboard.writeText('복사 전'));
+  await htmlCopy.click();
+  await page.waitForFunction(async expected => await navigator.clipboard.readText() === expected, html);
+
+  // Benign same-origin navigation driven through the browser test API.
+  const frame = await (await previews.first().elementHandle()).contentFrame();
+  await frame.evaluate(url => { location.href = url; }, this.server.origin + '/message-html-preview');
+  await assistant.getByText('미리보기 문서가 다른 페이지로 이동해 닫았습니다.', { exact: true }).waitFor();
+  assert.equal(await assistant.locator('iframe').count(), 0);
+  assert.equal(await assistant.locator('.message-html-source code').textContent(), html);
+  await assistant.getByRole('button', { name: 'HTML 미리보기 실행', exact: true }).waitFor();
+  await page.evaluate(() => navigator.clipboard.writeText('복사 전'));
+  await htmlCopy.click();
+  await page.waitForFunction(async expected => await navigator.clipboard.readText() === expected, html);
 
   const messageCopy = assistant.getByRole('button', { name: '메시지 복사', exact: true });
   await messageCopy.click();

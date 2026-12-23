@@ -5,9 +5,14 @@
   function renderPreview(event) {
     if (window.parent === window || event.source !== window.parent ||
         event.origin !== location.origin || event.data?.type !== 'policy-canvas:message-html' ||
-        typeof event.data.html !== 'string') return;
+        typeof event.data.html !== 'string' || !event.ports[0]) return;
     window.removeEventListener('message', renderPreview);
+    const port = event.ports[0];
+    const post = port.postMessage.bind(port);
     document.open();
+    // Registered after open() (which drops listeners) and before any authored content runs.
+    window.addEventListener('load', () => post('rendered'), { once: true });
+    window.addEventListener('pagehide', () => post('left'), { once: true });
     document.write(event.data.html);
     document.close();
   }
