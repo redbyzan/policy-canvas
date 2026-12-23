@@ -318,6 +318,31 @@ summary { cursor: pointer; font-size: 12px; padding: 5px; }
 @media (pointer: coarse) { .ai-transcript { --message-action-size: 44px; } }
 .ai-transcript b { display: block; margin-bottom: 3px; color: var(--muted); font-size: 11px; }
 .ai-transcript p { white-space: pre-wrap; word-break: keep-all; }
+.message-markdown > * { margin-block: 0; }
+.message-markdown > * + * { margin-block-start: 0.75em; }
+.message-markdown p { white-space: normal; }
+.message-markdown :is(h1,h2,h3,h4,h5,h6) { line-height: 1.4; }
+.message-markdown h1 { font-size: 1.35em; }
+.message-markdown h2 { font-size: 1.2em; }
+.message-markdown :is(h3,h4,h5,h6) { font-size: 1.05em; }
+.message-markdown :is(ul,ol) { padding-inline-start: 1.6em; }
+.message-markdown li + li { margin-block-start: 0.25em; }
+.message-markdown blockquote { margin-inline: 0; padding-inline-start: 0.8em; border-inline-start: 2px solid var(--pc-accent-line); }
+.message-markdown hr { border: 0; border-top: 1px solid var(--line); }
+.message-markdown img { max-width: 100%; height: auto; }
+.message-code-block, .message-html-block {
+  min-width: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--canvas);
+}
+.message-html-block { margin-block: 8px; }
+.message-code-actions {
+  display: flex; justify-content: flex-end; padding: 2px 5px; border-bottom: 1px solid var(--line); background: var(--surface);
+}
+.message-code-copy { font-size: 12px; color: var(--muted); }
+.message-code-copy:hover:not(:disabled), .message-code-copy[data-copied] { color: var(--accent); }
+@media (pointer: coarse) { .message-code-copy { min-height: 44px; } }
+.message-html-preview {
+  display: block; width: 100%; height: clamp(260px, 50dvh, 480px); border: 0; background: #fff;
+}
 .policy-request-link { margin-top: 7px; }
 #policy-request-context { border-top: 0; margin-top: 0; padding-top: 0; }
 #policy-request-text { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -981,26 +1006,27 @@ button.attachment-open:hover { background: var(--tint); }
 .policy-document-steps dd { min-width: 0; }
 .policy-document-content .policy-document-examples { margin-top: 3px; font-size: 1em; }
 .policy-document-content blockquote { margin: 6px 0; padding-inline-start: 10px; border-inline-start: 2px solid var(--pc-accent-line); white-space: pre-wrap; }
-.policy-document-table { max-width: 100%; overflow: auto; }
-.policy-document-table table { width: 100%; border-collapse: collapse; }
-.policy-document-table :is(th,td) { text-align: start; padding: 5px 8px; border: 1px solid var(--line); }
-.policy-document-table th { background: var(--surface); }
+:is(.policy-document-table, .message-markdown-table) { max-width: 100%; overflow: auto; }
+:is(.policy-document-table, .message-markdown-table) table { width: 100%; border-collapse: collapse; }
+:is(.policy-document-table, .message-markdown-table) :is(th,td) { text-align: start; padding: 5px 8px; border: 1px solid var(--line); }
+:is(.policy-document-table, .message-markdown-table) th { background: var(--surface); }
 .policy-document-markdown > * + * { margin-block-start: 12px; }
 .policy-document-content .policy-document-markdown :is(h3,h4,h5,h6):not(:first-child) { margin-block-start: 24px; }
 .policy-document-content .policy-document-markdown p:not(.policy-document-embedded p) { white-space: normal; }
 .policy-document-markdown :is(ul,ol) { margin-block-end: 0; padding-inline-start: 24px; }
 .policy-document-markdown :is(li, blockquote) > p + p { margin-block-start: 8px; }
-.policy-document-markdown pre {
+:is(.policy-document-markdown, .message-markdown) pre {
   max-width: 100%; overflow: auto; padding: 12px; border-radius: 6px;
   border: 1px solid var(--line); background: var(--canvas);
 }
-.policy-document-markdown code {
+.message-markdown .message-code-block pre { margin: 0; border: 0; border-radius: 0; }
+:is(.policy-document-markdown, .message-markdown) code {
   padding: .15em .35em; border-radius: 4px; background: var(--surface); font-size: .9em;
 }
-.policy-document-markdown pre code { padding: 0; background: transparent; }
-.policy-document-table .policy-document-align-left { text-align: left; }
-.policy-document-table .policy-document-align-center { text-align: center; }
-.policy-document-table .policy-document-align-right { text-align: right; }
+:is(.policy-document-markdown, .message-markdown) pre code { padding: 0; background: transparent; }
+:is(.policy-document-table, .message-markdown-table) :is(.policy-document-align-left,.message-markdown-align-left) { text-align: left; }
+:is(.policy-document-table, .message-markdown-table) :is(.policy-document-align-center,.message-markdown-align-center) { text-align: center; }
+:is(.policy-document-table, .message-markdown-table) :is(.policy-document-align-right,.message-markdown-align-right) { text-align: right; }
 .policy-document-embedded { display: grid; gap: 8px; }
 .policy-document-embedded > .policy-document-section { padding-inline-start: 11px; border-inline-start: 2px solid var(--line); }
 @media (max-width: 600px) {

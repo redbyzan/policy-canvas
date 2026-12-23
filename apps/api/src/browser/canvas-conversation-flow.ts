@@ -319,7 +319,7 @@ export function createConversations({
   const copyActions = {
     copy: (value: string, trigger: HTMLButtonElement) => copyText(value, trigger),
     setStatus: (text: string) => { ui['message-copy-status']!.textContent = text; },
-    fail: () => notice('메시지를 복사하지 못했습니다.', true),
+    fail: (message: string) => notice(message, true),
   };
 
   function messageTime(item: Message) {

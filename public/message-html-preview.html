@@ -1,0 +1,15 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>HTML 미리보기</title>
+<script>
+  function renderPreview(event) {
+    if (window.parent === window || event.source !== window.parent ||
+        event.origin !== location.origin || event.data?.type !== 'policy-canvas:message-html' ||
+        typeof event.data.html !== 'string') return;
+    window.removeEventListener('message', renderPreview);
+    document.open();
+    document.write(event.data.html);
+    document.close();
+  }
+  window.addEventListener('message', renderPreview);
+</script>

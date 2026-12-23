@@ -230,7 +230,7 @@ export type TranscriptMessage = {
 export type TranscriptCopy = {
   copy: (text: string, trigger: HTMLButtonElement) => Promise<void>;
   setStatus: (text: string) => void;
-  fail: () => void;
+  fail: (message: string) => void;
 };
 
 export type TranscriptView = {

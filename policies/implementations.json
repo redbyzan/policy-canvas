@@ -1788,6 +1788,48 @@
             "public/styles.css"
           ]
         }
+      },
+      {
+        "policyFile": "policies/projects/canvas-ai-response-rendering.feature",
+        "policySha256": "a8a4037a225a7a1010bdb9f065eff9490f40b4b04e8a276d116c9d2e05963f38",
+        "scenario": "저장된 응답의 서식을 읽고 각 블록의 코드만 복사한다",
+        "baseCommit": "f096d1d29a9a8289115ef24a78d24df88e9cbf10",
+        "implementation": [
+          {
+            "path": "apps/web/src/canvas/conversations/assistant-message.tsx",
+            "anchor": "for (const rule of",
+            "lines": 49,
+            "description": "Markdown의 코드 본문을 분리하고 HTML 블록의 미리보기 구성"
+          },
+          {
+            "path": "apps/web/src/canvas/conversations/assistant-message.tsx",
+            "anchor": "function MarkdownPartView(",
+            "lines": 26,
+            "description": "코드 블록과 HTML 미리보기마다 해당 본문의 복사 버튼 표시"
+          },
+          {
+            "path": "apps/web/src/canvas/conversations/copy-button.tsx",
+            "anchor": "export function CopyButton(",
+            "lines": 29,
+            "description": "선택한 본문을 복사하고 성공 또는 실패 표시"
+          }
+        ],
+        "checks": [],
+        "cucumber": {
+          "support": [
+            "test/cucumber/canvas-ai-response-rendering.steps.mjs"
+          ],
+          "inputs": [
+            "apps/api/src/browser/canvas-context.ts",
+            "apps/api/src/browser/canvas-conversation-flow.ts",
+            "apps/api/src/canvas/assets.ts",
+            "apps/web/src/canvas/conversations/html-preview.tsx",
+            "apps/web/src/canvas/conversations/transcript.tsx",
+            "public/message-html-preview.html",
+            "public/styles.css",
+            "test/cucumber/canvas-fixture.mjs"
+          ]
+        }
       }
     ]
   }
