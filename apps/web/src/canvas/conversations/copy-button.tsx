@@ -15,7 +15,7 @@ export function CopyButton({ text, copy, kind = 'message' }: { text: string; cop
       setCopied(true);
       copy.setStatus(code ? '코드를 복사했습니다.' : '메시지를 복사했습니다.');
       clearTimeout(timer.current);
-      timer.current = setTimeout(() => { setCopied(false); copy.setStatus(''); }, 2000);
+      timer.current = setTimeout(() => setCopied(false), 2000);
     } catch {
       if (!button.isConnected) return;
       clearTimeout(timer.current);

@@ -1797,9 +1797,9 @@
         "implementation": [
           {
             "path": "apps/web/src/canvas/conversations/assistant-message.tsx",
-            "anchor": "for (const rule of",
-            "lines": 49,
-            "description": "Markdown의 코드 본문을 분리하고 HTML 블록의 미리보기 구성"
+            "anchor": "const markdown = new MarkdownIt",
+            "lines": 60,
+            "description": "Markdown 렌더링과 코드 본문 및 HTML 미리보기 분리"
           },
           {
             "path": "apps/web/src/canvas/conversations/assistant-message.tsx",

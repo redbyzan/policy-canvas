@@ -71,6 +71,13 @@ Given('저장된 AI 응답에 Markdown 본문, 일반 코드 블록과 HTML 코�
   }));
   const server = this.server = project.launch(await unusedPort());
   await waitForServer(server, server.origin);
+  const preview = await fetch(server.origin + '/message-html-preview');
+  assert.equal(preview.status, 200);
+  const directives = preview.headers.get('content-security-policy')?.split(';').map(part => part.trim()) ?? [];
+  for (const directive of ["sandbox allow-scripts", "default-src 'none'", "frame-ancestors 'self'", "form-action 'none'"]) {
+    assert.ok(directives.includes(directive), directive);
+  }
+  await preview.body?.cancel();
   this.browser = await chromium.launch({ channel: 'chrome' }).catch(() => chromium.launch());
   this.page = await this.browser.newPage({ viewport: { width: 390, height: 900 } });
   await this.page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: server.origin });
