@@ -60,11 +60,34 @@ body[data-conversation-library] .top-menu-canvas { display: none; }
 .zoom output { min-width: 39px; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
 .tool[aria-expanded="true"] { background: var(--tint); color: var(--pc-accent-strong); }
 .workspace { display: grid; grid-template-columns: minmax(0,1fr) 350px; min-height: 0; position: relative; }
-.canvas { min-width: 0; min-height: 0; overflow: hidden; background: var(--canvas); position: relative; }
+.canvas { --mode-tray-bottom: 20px; min-width: 0; min-height: 0; overflow: hidden; background: var(--canvas); position: relative; }
+[data-compact] .canvas { --mode-tray-bottom: 74px; }
 .canvas iframe { display: block; width: 100%; height: 100%; border: 0; }
+.html-screen-modes {
+  position: absolute; z-index: 2; inset-inline: 0; inset-block-end: var(--mode-tray-bottom); margin-inline: auto;
+  display: grid; gap: 4px; width: min(332px, calc(100% - 16px));
+  padding: 4px; border: 1px solid var(--pc-accent-line); border-radius: 10px; background: var(--paper);
+  box-shadow: 0 6px 22px rgb(var(--pc-shadow-rgb) / 45%);
+}
+.html-screen-mode-buttons { display: flex; gap: 4px; }
+.html-screen-mode-guide { margin: 0; padding: 2px 6px 4px; color: var(--muted); font-size: 12px; line-height: 1.4; text-align: center; word-break: keep-all; }
+.html-screen-modes button {
+  display: inline-flex; flex: 1; align-items: center; justify-content: center; gap: 6px;
+  min-height: 44px; padding-inline: 8px; font-size: 14px;
+}
+.html-screen-modes button::before {
+  content: ""; width: 5px; height: 9px; border: solid currentColor; border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg); visibility: hidden;
+}
+.html-screen-modes button[aria-pressed="true"] { background: var(--pc-accent-strong); color: var(--canvas); font-weight: 700; }
+.html-screen-modes button[aria-pressed="true"]::before { visibility: visible; }
+.html-screen-modes button:focus-visible { outline-offset: 1px; }
+body:has(#screens-toggle[aria-expanded="true"]) .html-screen-modes,
+.canvas:has(.canvas-batch:not([hidden])) .html-screen-modes { visibility: hidden; }
 .chat-resize { display: none; }
 .frame-empty { display: grid; place-items: center; height: 100%; color: var(--muted); }
 .canvas-status { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 38px); width: max-content; border: 1px solid var(--line); border-radius: 5px; padding: 8px 12px; box-shadow: 0 4px 18px rgb(var(--pc-shadow-rgb) / 10%); background: var(--paper); color: var(--ink); font-size: 12px; pointer-events: none; }
+.html-screen-modes:not([hidden]) ~ .canvas-status { bottom: calc(var(--mode-tray-bottom) + 88px); }
 .canvas-status.error { color: var(--alert); }
 /* Keep the request beside the selected region and the running state above the canvas. */
 .canvas-selection {

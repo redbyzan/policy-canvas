@@ -21,7 +21,7 @@ export type FrameDraft = {
 };
 
 export type ScreenFrameMessage =
-  | ({ type: 'policy-canvas:area'; reviewImportId?: number; point?: FramePoint } & FrameArea)
+  | ({ type: 'policy-canvas:area'; reviewImportId?: number; point?: FramePoint; region?: { top: number; bottom: number } } & FrameArea)
   | { type: 'policy-canvas:review-import-miss'; reviewImportId?: number }
   | { type: 'policy-canvas:zoom-wheel'; deltaY: number; x: number; y: number }
   | { type: 'policy-canvas:touch-pan'; dx: number; dy: number }

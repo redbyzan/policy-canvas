@@ -51,7 +51,7 @@ import type { createShell } from './canvas-workspace-view.js';
 type SavedAreaEditor = FrameEditor & { selector: string };
 
 /** Messages the board posts for the area editor; the board owns the contract, so fields are read defensively. */
-type BoardPoint = { x?: unknown; y?: unknown };
+type BoardPoint = { x?: unknown; y?: unknown; region?: { top?: unknown; bottom?: unknown } };
 type BoardAreaItem = {
   frameId: string; anchor?: ScreenSelection['anchor']; section?: ScreenSelection['section']; label?: unknown; point?: BoardPoint;
   inspectHtml?: boolean; reviewImportId?: number; htmlContext?: HtmlContext; view?: AreaViewControl[];
@@ -70,7 +70,9 @@ type SavedEdit = NonNullable<ScreenWork['screenEdit']>;
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 const coarsePointer = () => matchMedia('(pointer: coarse)').matches;
-const isPoint = (value: BoardPoint | undefined): value is { x: number; y: number } => finite(value?.x) && finite(value?.y);
+const isPoint = (value: BoardPoint | undefined): value is NonNullable<typeof editState.areaPoint> =>
+  finite(value?.x) && finite(value?.y) &&
+  (value.region === undefined || (finite(value.region?.top) && finite(value.region?.bottom) && value.region.top <= value.region.bottom));
 const isSize = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 4096;
 const hasComputed = (metrics: AreaMetrics | undefined): metrics is EditMetrics => Boolean(metrics?.computed);
 /** Ids are static markup, so lookups are non-optional; the message box and area fields are narrowed to their tags. */
@@ -84,6 +86,7 @@ const hasSelector = (editor: FrameEditor): editor is SavedAreaEditor => Boolean(
 
 export function createArea({ composerCommands, conversationsCommands, creationCommands, navigationCommands, shellCommands }: AreaCommands) {
   const areaDrafts = new Map<string, string>();
+  const narrow = matchMedia('(max-width: 600px)');
   let preparingArea: AreaSelection | undefined;
   let shownAreaProgress: { frameId: string; selector: string; status: string } | undefined;
   let previewCheckSequence = 0;
@@ -584,10 +587,24 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
     const padding = 8;
     const gap = 12;
     const { offsetWidth, offsetHeight } = areaComposer;
-    const left = x + gap + offsetWidth + padding <= width ? x + gap : x - gap - offsetWidth;
-    const top = y + gap + offsetHeight + padding <= height ? y + gap : y - gap - offsetHeight;
-    areaComposer.style.left = Math.max(padding, Math.min(left, width - offsetWidth - padding)) + 'px';
-    areaComposer.style.top = Math.max(padding, Math.min(top, height - offsetHeight - padding)) + 'px';
+    const preferredLeft = x + gap + offsetWidth + padding <= width ? x + gap : x - gap - offsetWidth;
+    const left = Math.max(padding, Math.min(preferredLeft, width - offsetWidth - padding));
+    const modes = el('html-screen-modes');
+    const overlapsModes = !modes.hidden && left < modes.offsetLeft + modes.offsetWidth && left + offsetWidth > modes.offsetLeft;
+    const aboveModes = modes.offsetTop - gap;
+    const bottomLimit = overlapsModes && aboveModes >= offsetHeight + padding ? aboveModes : height - padding;
+    let top = y + gap + offsetHeight <= bottomLimit ? y + gap : y - gap - offsetHeight;
+    const region = editState.areaPoint?.region;
+    if (narrow.matches && region) {
+      const below = region.bottom + gap;
+      const above = region.top - gap - offsetHeight;
+      const phoneNavigationHeight = 64;
+      if (below + offsetHeight <= Math.min(bottomLimit, height - phoneNavigationHeight)) top = below;
+      else if (above >= padding) top = above;
+      else if (below + offsetHeight <= bottomLimit) top = below;
+    }
+    areaComposer.style.left = left + 'px';
+    areaComposer.style.top = Math.max(padding, Math.min(top, bottomLimit - offsetHeight)) + 'px';
   }
 
   function renderAreaContext() {
@@ -674,11 +691,14 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
   }
 
   const boardMessages = {
-    'board:area-mode'(item: { frameId: string; active?: unknown }) {
-      if (item.frameId === navigationState.selected && editState.areaPicking !== item.active) {
-        editState.areaPicking = item.active === true;
-        shellCommands.renderWork();
-      }
+    'board:area-mode'(item: { frameId: string; active?: unknown; open?: unknown }) {
+      if (item.frameId !== navigationState.selected) return;
+      const frame = item.open === true ? item.frameId : undefined;
+      const active = Boolean(frame && item.active === true);
+      if (editState.htmlPreviewFrame === frame && editState.areaPicking === active) return;
+      editState.htmlPreviewFrame = frame;
+      editState.areaPicking = active;
+      shellCommands.renderWork();
     },
     'board:area'(item: BoardAreaItem) {
       if (item.frameId !== navigationState.selected || !item.anchor?.cssPath || !item.section ||
@@ -862,6 +882,21 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
   }
 
   function mount() {
+    const openHtmlMode = (inspect: boolean) => {
+      if (!inspect) clearAreaSelection();
+      boardAction('workspace:html-open', { id: navigationState.selected, inspect });
+    };
+    el('html-mode-view').addEventListener('click', () => openHtmlMode(false));
+    el('html-mode-inspect').addEventListener('click', () => openHtmlMode(true));
+    el('html-screen-modes').addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || event.isComposing || !editState.areaPicking) return;
+      event.preventDefault();
+      if (editState.areaComposerOpen) clearAreaSelection();
+      else {
+        openHtmlMode(false);
+        el('html-mode-view').focus({ preventScroll: true });
+      }
+    });
     // Delegated listeners on the manual fields: targets are the inputs, selects, textarea and buttons the React view renders.
     manualFields.addEventListener('input', event => previewAreaInput(event.target as AreaField));
 
@@ -910,10 +945,7 @@ export function createArea({ composerCommands, conversationsCommands, creationCo
         return;
       }
       if (editState.screenEditing) exitScreenEdit(false);
-      editState.areaPicking = !editState.areaPicking;
-      if (!editState.areaPicking) clearAreaSelection();
-      boardAction('workspace:html-open', { id: navigationState.selected, inspect: editState.areaPicking });
-      shellCommands.renderWork();
+      openHtmlMode(!editState.areaPicking);
     });
 
     el('resume-screen-edit').addEventListener('click', () => resumeScreenEdit());

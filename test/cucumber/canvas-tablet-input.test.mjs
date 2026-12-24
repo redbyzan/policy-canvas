@@ -19,6 +19,11 @@ test('tablet area composer keeps focus when the keyboard reduces the canvas heig
   const preview = board.contentFrame().frameLocator('iframe.inline-frame');
   const area = preview.locator('main');
   await area.evaluate(element => { element.style.minHeight = '90vh'; });
+  await page.locator('#html-mode-view[aria-pressed="true"]').waitFor();
+  assert.equal(await page.locator('#html-screen-mode-guide').textContent(), '버튼을 누르거나 값을 입력해 보세요.');
+  await page.getByRole('button', { name: '바꿀 곳 고르기', exact: true }).tap();
+  await preview.locator('main[tabindex="0"]').waitFor();
+  assert.equal(await page.locator('#html-screen-mode-guide').textContent(), '바꾸고 싶은 곳을 누르면 AI에 요청할 수 있습니다.');
   await area.tap();
 
   const message = page.locator('#canvas-message');

@@ -126,6 +126,17 @@ export function createShell({
     const selectedFrame = navigationState.selected === undefined ? undefined : navigationState.frames.get(navigationState.selected);
     const html = Boolean(selectedFrame?.html);
     const editingSelection = editState.screenEditing?.editor.frameId === navigationState.selected;
+    const modeVisible = html && !editingSelection && editState.htmlPreviewFrame === navigationState.selected;
+    el('html-screen-modes').hidden = !modeVisible;
+    if (modeVisible) {
+      el('html-mode-view').setAttribute('aria-pressed', String(!editState.areaPicking));
+      el('html-mode-inspect').setAttribute('aria-pressed', String(editState.areaPicking));
+      const guide = el('html-screen-mode-guide');
+      const guidance = editState.areaPicking
+        ? '바꾸고 싶은 곳을 누르면 AI에 요청할 수 있습니다.'
+        : '버튼을 누르거나 값을 입력해 보세요.';
+      if (guide.textContent !== guidance) guide.textContent = guidance;
+    }
     const paused = navigationState.selected === undefined ? undefined
       : editState.pausedScreenEdits.get(navigationState.selected);
     const resumeLabel = paused?.editing.selection?.label;
@@ -145,7 +156,7 @@ export function createShell({
     view.setControls({
       overviewHidden: !navigationState.selected,
       screenEdit: {
-        hidden: !html && (!workspaceState.frameEditor || navigationState.selected !== workspaceState.frameEditor.frameId),
+        hidden: modeVisible || (!html && (!workspaceState.frameEditor || navigationState.selected !== workspaceState.frameEditor.frameId)),
         disabled: activity.busy,
         pressed: editState.areaPicking || editingSelection,
         label: html ? editingSelection ? '수정 닫기'

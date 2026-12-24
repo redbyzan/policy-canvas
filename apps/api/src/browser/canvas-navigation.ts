@@ -128,6 +128,7 @@ export function createNavigation({ areaCommands, composerCommands, conversations
     if (id === undefined || !navigationState.frames.has(id) || id === navigationState.selected) return;
     navigationState.selected = id;
     editState.areaPicking = false;
+    editState.htmlPreviewFrame = undefined;
     bridgeState.pendingBridgeReview = undefined;
     if (!conversationLibrary) {
       const libraryLink = ui['conversation-library-full'] as HTMLAnchorElement;
