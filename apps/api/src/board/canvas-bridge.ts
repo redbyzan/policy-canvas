@@ -1,5 +1,6 @@
 (() => {
   type Point = { x: number; y: number };
+  type AreaPoint = Point & { region?: { top: number; bottom: number } };
   type Edges = { left: number; top: number; right: number; bottom: number };
   type PolicyScenario = { id: string; title: string; frameId: string };
   type PolicyRule = { id: string; title: string; markdown: string; status: string; source: string; scenarios: PolicyScenario[] };
@@ -31,7 +32,7 @@
     loaded?: boolean; editOpen?: Extract<FrameCommand, { type: 'policy-canvas:live-edit-open' }>; editing?: boolean; liveEditing?: boolean;
     designView?: boolean; designConversation?: string; designRevision?: string; pmMode?: string;
     htmlMode?: 'view' | 'inspect'; token?: string; restoredDraft?: string;
-    returnToInspect?: boolean; returnToHtml?: string; areaPoint?: Point; reviewImport?: ReviewImport;
+    returnToInspect?: boolean; returnToHtml?: string; areaPoint?: AreaPoint; reviewImport?: ReviewImport;
   };
   type Marquee = { pointer: number; start: Point; add: boolean; moved: boolean };
   type DragItem = {
@@ -748,12 +749,13 @@
   function endPreview() {
     if (!preview) return;
     if (preview.areaPoint) notify('board:area-closed', { frameId: preview.frameId });
-    if (preview.htmlMode === 'inspect') notify('board:area-mode', { frameId: preview.frameId, active: false });
+    if (preview.htmlMode) notify('board:area-mode', { frameId: preview.frameId, open: false, active: false });
     preview.frame.remove();
     if (preview.image) preview.image.hidden = false;
     preview.hit.hidden = false;
     preview.controls.replaceChildren();
     delete preview.node.dataset.live;
+    delete preview.node.dataset.htmlPreview;
     preview = undefined;
   }
 
@@ -799,7 +801,7 @@
   }
 
   function renderPausedArea(current: Preview, draft: PausedDraft | undefined) {
-    current.status.textContent = current.htmlMode === 'inspect' ? '수정할 요소를 클릭하세요.'
+    current.status.textContent = current.htmlMode === 'inspect' && !hostControls ? '수정할 요소를 클릭하세요.'
       : draft?.patch ? '시안 미리보기 · 적용 전' : '등록된 HTML 화면';
     current.draftConversation.hidden = current.htmlMode !== 'view' || !draft?.conversation;
   }
@@ -844,6 +846,9 @@
         firstVisible = true;
         notify('board:visible', { id: frameId });
         updateImages();
+      }
+      if (preview.htmlMode) {
+        frame.contentWindow!.postMessage({ type: 'policy-canvas:inspect-mode', active: preview.htmlMode === 'inspect' } satisfies FrameCommand, '*');
       }
       syncPausedArea(preview);
       if (preview.editOpen) {
@@ -897,9 +902,13 @@
     const mode = inspect ? 'inspect' : 'view';
     if (preview?.frameId === frameId && preview.htmlMode) {
       if (preview.htmlMode !== mode && !preview.editing) {
+        if (!inspect && preview.areaPoint) {
+          preview.areaPoint = undefined;
+          notify('board:area-closed', { frameId });
+        }
         preview.htmlMode = mode;
         preview.frame.toggleAttribute('data-area-inspect', inspect);
-        notify('board:area-mode', { frameId, active: inspect });
+        notify('board:area-mode', { frameId, open: true, active: inspect });
         preview.frame.contentWindow!.postMessage({ type: 'policy-canvas:inspect-mode', active: inspect } satisfies FrameCommand, '*');
         syncPausedArea(preview);
       }
@@ -908,10 +917,11 @@
     const query = new URLSearchParams({ html: frameId });
     if (inspect) query.set('inspect', '1');
     const result = mountPreview(frameId, projectPath + '/frame?' + query, 'HTML 화면', 'HTML 닫기',
-      inspect ? '수정할 요소를 선택하세요.' : '등록된 HTML 화면');
+      inspect && !hostControls ? '수정할 요소를 선택하세요.' : '등록된 HTML 화면');
     result.htmlMode = mode;
     result.frame.toggleAttribute('data-area-inspect', inspect);
-    notify('board:area-mode', { frameId, active: inspect });
+    if (hostControls) result.node.dataset.htmlPreview = '';
+    notify('board:area-mode', { frameId, open: true, active: inspect });
   }
 
   function selectImportedArea() {
@@ -965,9 +975,12 @@
     notify('board:example');
   }).observe(world, { subtree: true, attributes: true, attributeFilter: ['data-run'] });
 
-  function areaPosition(current: Preview, { x, y }: Point) {
+  function areaPosition(current: Preview, { x, y, region }: AreaPoint): AreaPoint {
     const box = current.frame.getBoundingClientRect();
-    return { x: box.left + x * box.width, y: box.top + y * box.height };
+    return {
+      x: box.left + x * box.width, y: box.top + y * box.height,
+      region: region && { top: box.top + region.top * box.height, bottom: box.top + region.bottom * box.height },
+    };
   }
 
   function publishAreaPosition() {
@@ -1298,12 +1311,16 @@
     }
     if (preview && event.source === preview.frame.contentWindow && event.origin === 'null') {
       if (data?.type === 'policy-canvas:area') {
-        if (preview.pmMode !== 'inspect' && !preview.htmlMode && !preview.editing &&
+        if (preview.pmMode !== 'inspect' && preview.htmlMode !== 'inspect' && !preview.editing &&
             !(preview.designView && frames.get(preview.frameId)?.html)) return;
         const { anchor, section, label, htmlContext, reviewImportId, view } = data;
         const point = data.point as { x?: unknown; y?: unknown } | undefined;
+        const region = data.region as { top?: unknown; bottom?: unknown } | undefined;
         preview.areaPoint = point && finite(point.x) && finite(point.y) && point.x >= 0 && point.x <= 1 && point.y >= 0 && point.y <= 1
           ? { x: point.x, y: point.y } : { x: .5, y: .5 };
+        if (region && finite(region.top) && finite(region.bottom) && region.top >= 0 && region.top <= region.bottom && region.bottom <= 1) {
+          preview.areaPoint.region = { top: region.top, bottom: region.bottom };
+        }
         notify('board:area', { frameId: preview.frameId, anchor, section, label, htmlContext, reviewImportId, view,
           inspectHtml: preview.editing && Boolean(frames.get(preview.frameId)?.html),
           point: areaPosition(preview, preview.areaPoint) });
@@ -1436,7 +1453,7 @@
           preview.designRevision = undefined;
           preview.htmlMode = 'view';
           preview.frame.removeAttribute('data-area-inspect');
-          notify('board:area-mode', { frameId: preview.frameId, active: false });
+          notify('board:area-mode', { frameId: preview.frameId, open: true, active: false });
           renderPausedArea(preview, action.draft);
           preview.controls.querySelector('button')!.textContent = 'HTML 닫기';
           if (preview.areaPoint) {

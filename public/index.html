@@ -95,6 +95,13 @@
       </div>
     </section>
     <section class="canvas" aria-label="제품 화면 캔버스">
+      <div id="html-screen-modes" class="html-screen-modes" role="group" aria-label="화면 모드" hidden>
+        <div class="html-screen-mode-buttons">
+          <button id="html-mode-view" type="button" aria-pressed="false">직접 써 보기</button>
+          <button id="html-mode-inspect" type="button" aria-pressed="false">바꿀 곳 고르기</button>
+        </div>
+        <p id="html-screen-mode-guide" class="html-screen-mode-guide" role="status"></p>
+      </div>
       <iframe title="제품 화면 캔버스" id="board-frame" hidden></iframe>
       <div class="frame-empty" id="frame-empty">
         <p id="frame-message" role="status">제품 화면을 불러오고 있습니다.</p>

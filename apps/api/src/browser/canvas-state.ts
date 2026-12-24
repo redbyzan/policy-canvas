@@ -81,9 +81,10 @@ export interface EditState {
   screenEditing: ScreenEditing | undefined;
   pausedScreenEdits: Map<string, PausedEdit>;
   selectedArea: DialogueArea | undefined;
-  areaPoint: { x: number; y: number } | undefined;
+  areaPoint: { x: number; y: number; region?: { top: number; bottom: number } } | undefined;
   areaComposerOpen: boolean;
   areaPicking: boolean;
+  htmlPreviewFrame: string | undefined;
   openingAreaRequest: { area: DialogueArea; text: string } | undefined;
 }
 
@@ -167,6 +168,7 @@ export const editState: EditState = {
   areaPoint: undefined,
   areaComposerOpen: false,
   areaPicking: false,
+  htmlPreviewFrame: undefined,
   openingAreaRequest: undefined,
 };
 

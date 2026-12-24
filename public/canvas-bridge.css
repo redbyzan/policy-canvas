@@ -87,6 +87,9 @@ body.policy-canvas {
 .canvas-minimap-visible[data-dragging] { cursor: grabbing; }
 .canvas-minimap-visible:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: -4px; }
 [data-compact-canvas] .canvas-minimap { bottom: 68px; }
+@media (max-width: 600px) {
+  [data-compact-canvas] .canvas-layout:has([data-html-preview]) .canvas-minimap { display: none; }
+}
 @media (max-width: 620px) {
   .canvas-minimap { left: 8px; width: 124px; }
   .canvas-minimap-plot { height: 62px; }

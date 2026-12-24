@@ -79,7 +79,11 @@ test('시안을 생성하는 동안 현재 탭과 선택 영역을 유지하고 
   await transcriptTab.press('Enter');
   await transcriptTab.locator('xpath=self::*[@aria-pressed="true"]').waitFor();
   const row = document.locator('article');
-  await row.locator('p').click();
+  await row.locator('p').evaluate(node => node.click());
+  assert.equal(await page.locator('#canvas-selection').isVisible(), false);
+  await page.getByRole('button', { name: '바꿀 곳 고르기', exact: true }).click();
+  await document.locator('#review[tabindex="0"]').waitFor();
+  await row.evaluate(node => node.click());
   await page.locator('#canvas-selection-name').filter({ hasText: /^화자 1$/ }).waitFor();
   const request = '버튼 이름을 기기 승인으로 바꾸고 클릭하면 입력 시작';
   const areaMessage = page.locator('#canvas-message');
@@ -262,7 +266,9 @@ test('시안을 생성하는 동안 현재 탭과 선택 영역을 유지하고 
   await page.reload();
   await document.getByRole('button', { name: '대화 내용' }).evaluate(node => node.click());
   await row.getByRole('button', { name: '기기 승인' }).waitFor();
-  await row.locator('p').evaluate(node => node.click());
+  await page.getByRole('button', { name: '바꿀 곳 고르기', exact: true }).click();
+  await document.locator('#review[tabindex="0"]').waitFor();
+  await row.evaluate(node => node.click());
   await areaMessage.fill('이미 적용된 배치 지정');
   await page.locator('#canvas-selection-send').click();
   await page.getByText('화면에서 표시할 수 있는 변경을 확인하지 못했습니다.', { exact: true }).waitFor();
@@ -288,7 +294,7 @@ test('선택 영역 질문과 반복 섹션의 범위 선택을 실제 시안 �
   await page.goto(server.origin + server.project + '/?screen=target');
   const board = page.frameLocator('#board-frame');
   await board.locator('iframe.inline-frame').waitFor();
-  await page.locator('#edit-screen').click();
+  await page.getByRole('button', { name: '바꿀 곳 고르기', exact: true }).click();
   const inspect = board.locator('iframe.inline-frame[data-area-inspect]');
   await inspect.waitFor();
   const frame = board.frameLocator('iframe.inline-frame');

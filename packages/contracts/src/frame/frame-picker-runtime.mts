@@ -49,7 +49,7 @@ export function runHtmlSectionPicker(config: PickerConfig, deps: PickerDeps): vo
   if (live) installLiveEditing(liveEdits, editing);
 
   function prepareKeyboardSelection(): void {
-    for (const element of document.querySelectorAll<HTMLElement>(sections)) {
+    for (const element of document.querySelectorAll<HTMLElement>(live ? 'main, ' + sections : sections)) {
       if (!element.hasAttribute('tabindex')) {
         element.tabIndex = 0;
         element.setAttribute('data-policy-canvas-tab-stop', '');
@@ -60,9 +60,12 @@ export function runHtmlSectionPicker(config: PickerConfig, deps: PickerDeps): vo
     if (selecting === value) return;
     selecting = value;
     if (selecting) prepareKeyboardSelection();
-    else for (const element of document.querySelectorAll<HTMLElement>('[data-policy-canvas-tab-stop]')) {
-      element.removeAttribute('data-policy-canvas-tab-stop');
-      if (element.tabIndex === 0) element.removeAttribute('tabindex');
+    else {
+      clear();
+      for (const element of document.querySelectorAll<HTMLElement>('[data-policy-canvas-tab-stop]')) {
+        element.removeAttribute('data-policy-canvas-tab-stop');
+        if (element.tabIndex === 0) element.removeAttribute('tabindex');
+      }
     }
   }
   const clear = (): void => {
@@ -100,6 +103,7 @@ export function runHtmlSectionPicker(config: PickerConfig, deps: PickerDeps): vo
       event.stopImmediatePropagation();
       return;
     }
+    if (live && !selecting) return;
     const target = event.target;
     if (!(target instanceof Element) || target.closest('[data-policy-canvas-editor-handle]')) return;
     if (live && selecting && document.querySelector('[data-policy-canvas-working]')) {
@@ -136,7 +140,7 @@ export function runHtmlSectionPicker(config: PickerConfig, deps: PickerDeps): vo
     select(element, cssPath, { x: x / innerWidth, y: y / innerHeight });
   }
 
-  function areaDetails(element: Element, cssPath: string): Omit<AreaMessage, 'type' | 'point' | 'reviewImportId'> {
+  function areaDetails(element: Element, cssPath: string): Omit<AreaMessage, 'type' | 'point' | 'region' | 'reviewImportId'> {
     const rule = rules.find(item => element.matches(item.selector) && document.querySelectorAll(item.selector).length === 1);
     let bridge: { anchor?: AreaMessage['anchor']; section?: object } | undefined;
     try {
@@ -176,7 +180,12 @@ export function runHtmlSectionPicker(config: PickerConfig, deps: PickerDeps): vo
     picked = element as HTMLElement;
     point = position;
     element.setAttribute('data-policy-canvas-area', '');
-    notify({ type: 'policy-canvas:area', ...details, reviewImportId, point: position });
+    const box = element.getBoundingClientRect();
+    const region = live && innerHeight ? {
+      top: Math.max(0, Math.min(1, box.top / innerHeight)),
+      bottom: Math.max(0, Math.min(1, box.bottom / innerHeight)),
+    } : undefined;
+    notify({ type: 'policy-canvas:area', ...details, reviewImportId, point: position, region });
   }
 
   function installLiveEditing(edits: NonNullable<PickerConfig['liveEdits']>, editorDeps: NonNullable<PickerDeps['editing']>): void {
@@ -528,7 +537,7 @@ export function runHtmlSectionPicker(config: PickerConfig, deps: PickerDeps): vo
   addEventListener('click', pick, true);
   addEventListener('keydown', event => { if (selecting && ['Enter', ' '].includes(event.key)) pick(event); }, true);
   // Let the preview handle its own button clicks before offering screen editing.
-  addEventListener('click', event => { if (!selecting) pickViewButton(event); });
+  if (!live) addEventListener('click', event => { if (!selecting) pickViewButton(event); });
   addEventListener('message', event => {
     if (event.source !== parent || event.origin !== origin) return;
     const data = commandOf(event.data);

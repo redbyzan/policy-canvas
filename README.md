@@ -13,7 +13,7 @@
 Node.js 22.13 이상을 사용합니다. 기존 프로젝트를 처음 가져올 때는 프로젝트 루트에서 패키지와 통합 스킬을 설치합니다.
 
 ```sh
-npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.22.0
+npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.23.0
 ```
 
 1. Codex에서 `$policy-canvas`, Claude Code에서 `/policy-canvas`를 실행합니다. 에이전트에게 현재 프로젝트의 화면, 디자인 시스템, 토큰, 컴포넌트와 기존 Gherkin 정책을 조사해 `policy-canvas.manifest.json`을 작성하도록 요청합니다.
@@ -125,7 +125,7 @@ CI는 비교 기준 브랜치를 가져온 뒤 `npm exec -- policy-canvas check 
 Policy Canvas lets a product team review screens, approve Gherkin policies and hand them off for implementation. Use Node.js 22.13 or later and run these commands from your product repository:
 
 ```sh
-npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.22.0
+npm install --save-dev --save-exact --foreground-scripts @redbyzan/policy-canvas@0.23.0
 ```
 
 In a terminal, use `npm install --foreground-scripts` and answer `y` to install the shared project skill and register the Policy Canvas MCP server in `.codex/config.toml`. Use `POLICY_CANVAS_SETUP=1` to opt in to both from automation, or `POLICY_CANVAS_INSTALL_SKILL=1` to install only the skill. If you skip setup, run `npm rebuild --foreground-scripts @redbyzan/policy-canvas`. Existing Policy Canvas MCP entries and locally edited skill files are preserved.
@@ -290,7 +290,9 @@ AI 대화에서는 작업할 화면을 고정합니다. 대화 중 다른 화면
 
 ### 캔버스에서 화면 수정 시안 만들기
 
-등록된 HTML 화면에서 **영역 수정**을 누르고 버튼, 제목, 이미지 또는 컨테이너를 선택합니다. **직접 수정**에서 문구와 글자 모양을 바꾸고, 크기 입력칸 또는 캔버스의 모서리 손잡이로 크기를 조절합니다. **위치**에서 가로·세로 이동량을 입력하거나 캔버스에서 선택한 요소를 직접 끕니다. 자동 배치 안에서는 상위 영역 기준 정렬도 선택할 수 있습니다. **모양과 여백**에서 색상, 모서리 둥글기, 안쪽 여백을 조절합니다. 안쪽 여백은 좌우·위아래를 묶거나 네 방향을 따로 설정할 수 있습니다. **테두리**에서 선 모양, 굵기, 색상과 프로젝트 색상 토큰을 설정합니다. 기존 요소를 감싸는 컨테이너는 **상위 영역**으로 선택합니다. 컨테이너의 자동 배치에서 방향, 정렬, 간격과 줄바꿈을 지정하면 실제 HTML 요소의 위치가 함께 바뀝니다. 자동 배치 컨테이너를 선택하고 자식 요소를 직접 끌면 삽입선이 표시되고 이웃 요소가 바로 자리를 바꿉니다. 요소에 키보드 초점을 두고 방향키로도 순서를 변경할 수 있습니다.
+등록된 HTML 화면을 열면 하단 중앙에서 모드를 바꿀 수 있습니다. **직접 써 보기**에서는 버튼을 누르거나 값을 입력해 화면 동작을 확인합니다. **바꿀 곳 고르기**를 선택한 뒤 버튼, 제목, 이미지 또는 컨테이너를 누르면 해당 영역에 AI 수정을 요청하거나 직접 수정할 수 있습니다.
+
+**직접 수정**에서 문구와 글자 모양을 바꾸고, 크기 입력칸 또는 캔버스의 모서리 손잡이로 크기를 조절합니다. **위치**에서 가로·세로 이동량을 입력하거나 캔버스에서 선택한 요소를 직접 끕니다. 자동 배치 안에서는 상위 영역 기준 정렬도 선택할 수 있습니다. **모양과 여백**에서 색상, 모서리 둥글기, 안쪽 여백을 조절합니다. 안쪽 여백은 좌우·위아래를 묶거나 네 방향을 따로 설정할 수 있습니다. **테두리**에서 선 모양, 굵기, 색상과 프로젝트 색상 토큰을 설정합니다. 기존 요소를 감싸는 컨테이너는 **상위 영역**으로 선택합니다. 컨테이너의 자동 배치에서 방향, 정렬, 간격과 줄바꿈을 지정하면 실제 HTML 요소의 위치가 함께 바뀝니다. 자동 배치 컨테이너를 선택하고 자식 요소를 직접 끌면 삽입선이 표시되고 이웃 요소가 바로 자리를 바꿉니다. 요소에 키보드 초점을 두고 방향키로도 순서를 변경할 수 있습니다.
 
 **AI로 수정**에서 자연어로 요청하면 캔버스는 직접 수정한 시안과 프로젝트의 디자인 시스템, 컴포넌트와 토큰을 이어서 사용합니다. 열린 영역에서 실행 취소와 다시 실행으로 직접 수정과 AI 수정 단계를 오갈 수 있습니다.
 
