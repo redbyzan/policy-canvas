@@ -79,7 +79,7 @@ test('tablet can pan the canvas and use nearby buttons in the larger AI edit pan
   await page.reload();
   await live.waitFor();
   await settle(world);
-  await page.locator('#edit-screen').tap();
+  await page.getByRole('button', { name: '바꿀 곳 고르기', exact: true }).tap();
   const inspect = board.locator('iframe.inline-frame[data-area-inspect]');
   await inspect.waitFor();
   await settle(world);

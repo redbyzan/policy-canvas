@@ -82,7 +82,7 @@ Then('등록 화면을 다시 열면 섹션 여백 편집은 해당 섹션만 �
   const board = page.frameLocator('#board-frame');
   const registeredView = board.locator('iframe[src*="html=' + this.added + '"]');
   await registeredView.contentFrame().locator('#a2ui-details').waitFor();
-  await byId(this, 'edit-screen').click();
+  await page.getByRole('button', { name: '바꿀 곳 고르기', exact: true }).click();
   const inspect = board.locator('iframe[src*="html=' + this.added + '"][data-area-inspect]');
   await inspect.waitFor();
   const inner = inspect.contentFrame();
